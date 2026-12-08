@@ -7,7 +7,7 @@ para não haver texto de marca espalhado pelo código.
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PRODUCT_NAME = "RG Comanda"
@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://rgcomanda:rgcomanda@localhost:5432/rgcomanda"
     redis_url: str = "redis://localhost:6379/0"
 
-    jwt_secret: str = "trocar"
+    jwt_secret: str = "dev-inseguro-trocar-em-producao-0123456789"
     jwt_access_min: int = 30
     jwt_refresh_dias: int = 14
     fernet_key: str = ""
@@ -44,6 +44,15 @@ class Settings(BaseSettings):
     superadmin_senha: str = ""
 
     log_level: str = "INFO"
+
+    @model_validator(mode="after")
+    def _segredos_de_producao(self) -> "Settings":
+        if self.app_env == "prod":
+            if len(self.jwt_secret) < 32 or self.jwt_secret == "trocar":
+                raise ValueError("JWT_SECRET precisa ter pelo menos 32 caracteres em produção.")
+            if not self.fernet_key or self.fernet_key == "gerar_com_cryptography":
+                raise ValueError("FERNET_KEY precisa ser definida em produção.")
+        return self
 
     @property
     def rodape(self) -> str:

@@ -11,7 +11,7 @@ from app.db import engine
 from app.erros import registrar_handlers
 from app.logs import configurar_logs
 from app.redis import close_redis
-from app.routers import health
+from app.routers import admin, auth, health
 
 
 @asynccontextmanager
@@ -42,7 +42,8 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     registrar_handlers(app)
-    app.include_router(health.router, prefix="/api")
+    for r in (health.router, auth.router, admin.router):
+        app.include_router(r, prefix="/api")
     return app
 
 
