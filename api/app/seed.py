@@ -15,11 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.db import SessionLocal, engine
 from app.logs import configurar_logs
-from app.models import Loja, Usuario
+from app.models import Loja, PontoAtendimento, Usuario
 from app.models.loja import CONFIG_PADRAO
 from app.security import hash_senha
 from app.services.cardapio import invalidar_cache
 from app.services.cardapio_exemplo import criar_cardapio_exemplo
+from app.services.qrcodes import gerar_qr_token
 
 log = logging.getLogger("app.seed")
 
@@ -72,6 +73,19 @@ async def seed_usuarios_exemplo(db: AsyncSession, loja: Loja) -> None:
     await db.flush()
 
 
+async def seed_pontos_exemplo(db: AsyncSession, loja: Loja) -> int:
+    """Mesas 01 a 10 e um balcão, se a loja ainda não tiver pontos."""
+    if await db.scalar(select(PontoAtendimento.id).where(PontoAtendimento.loja_id == loja.id)):
+        return 0
+    nomes = [("mesa", f"Mesa {n:02d}") for n in range(1, 11)] + [("balcao", "Balcão")]
+    db.add_all(
+        PontoAtendimento(loja_id=loja.id, tipo=t, identificador=i, qr_token=gerar_qr_token())
+        for t, i in nomes
+    )
+    await db.flush()
+    return len(nomes)
+
+
 async def seed_superadmin(db: AsyncSession, email: str, senha: str) -> Usuario:
     email = email.strip().lower()
     usuario = await db.scalar(
@@ -102,6 +116,8 @@ async def main() -> None:
             await seed_usuarios_exemplo(db, loja)
             if await criar_cardapio_exemplo(db, loja.id):
                 log.info("seed_cardapio_criado", extra={"loja_id": str(loja.id)})
+            if await seed_pontos_exemplo(db, loja):
+                log.info("seed_pontos_criados", extra={"loja_id": str(loja.id)})
         await db.commit()
         if s.is_dev:
             await invalidar_cache(loja.id)
