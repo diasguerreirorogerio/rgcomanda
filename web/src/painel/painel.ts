@@ -1,0 +1,103 @@
+/** Regras de exibição do painel da cozinha (testáveis sem a tela). */
+
+export interface ItemPainel {
+  id: string
+  nome: string
+  quantidade: string
+  unidade: 'un' | 'kg'
+  adicionais: string[]
+  observacao: string | null
+  setor_preparo: string
+}
+
+export interface PedidoPainel {
+  id: string
+  numero: number
+  status: 'recebido' | 'em_preparo' | 'pronto'
+  origem: string
+  ponto: { tipo: string; identificador: string }
+  nome_cliente: string | null
+  observacao: string | null
+  criado_em: string
+  preparo_em: string | null
+  pronto_em: string | null
+  setores: string[]
+  itens: ItemPainel[]
+}
+
+export interface RespostaPainel {
+  pedidos: PedidoPainel[]
+  alerta_amarelo_min: number
+  alerta_vermelho_min: number
+  setores: string[]
+  agora: string
+}
+
+export const COLUNAS = [
+  { status: 'recebido', titulo: 'Recebido' },
+  { status: 'em_preparo', titulo: 'Em preparo' },
+  { status: 'pronto', titulo: 'Pronto' },
+] as const
+
+export const NOME_SETOR: Record<string, string> = {
+  cozinha: 'Cozinha',
+  chapa: 'Chapa',
+  bar: 'Bar',
+  balcao: 'Balcão',
+}
+
+/** Próximo passo pelo toque no cartão. */
+export const AVANCO: Record<string, { para: string; rotulo: string }> = {
+  recebido: { para: 'em_preparo', rotulo: 'Iniciar preparo' },
+  em_preparo: { para: 'pronto', rotulo: 'Marcar pronto' },
+}
+
+export const VOLTA: Record<string, string> = { em_preparo: 'recebido', pronto: 'em_preparo' }
+
+export function minutosDesde(iso: string, agora: number): number {
+  return Math.max(0, Math.floor((agora - new Date(iso).getTime()) / 60_000))
+}
+
+export type Alerta = 'normal' | 'atencao' | 'atrasado'
+
+/** Amarelo após X min e vermelho após Y min (config da loja). Pronto não alerta. */
+export function alertaDoPedido(
+  p: PedidoPainel,
+  agora: number,
+  amareloMin: number,
+  vermelhoMin: number,
+): Alerta {
+  if (p.status === 'pronto') return 'normal'
+  const min = minutosDesde(p.criado_em, agora)
+  if (min >= vermelhoMin) return 'atrasado'
+  if (min >= amareloMin) return 'atencao'
+  return 'normal'
+}
+
+export function textoTempo(min: number): string {
+  if (min < 1) return 'agora'
+  if (min < 60) return `${min} min`
+  const h = Math.floor(min / 60)
+  return `${h} h ${String(min % 60).padStart(2, '0')} min`
+}
+
+export function formatarQtd(i: ItemPainel): string {
+  if (i.unidade === 'kg') return `${i.quantidade.replace(/\.?0+$/, '').replace('.', ',')} kg`
+  return `${Number(i.quantidade)}×`
+}
+
+/** Toca um bipe curto (Web Audio; precisa de um toque do usuário antes). */
+export function bipe(ctx: AudioContext): void {
+  const agora = ctx.currentTime
+  for (const [i, freq] of [880, 1320].entries()) {
+    const osc = ctx.createOscillator()
+    const ganho = ctx.createGain()
+    osc.frequency.value = freq
+    ganho.gain.setValueAtTime(0.0001, agora + i * 0.18)
+    ganho.gain.exponentialRampToValueAtTime(0.4, agora + i * 0.18 + 0.02)
+    ganho.gain.exponentialRampToValueAtTime(0.0001, agora + i * 0.18 + 0.16)
+    osc.connect(ganho).connect(ctx.destination)
+    osc.start(agora + i * 0.18)
+    osc.stop(agora + i * 0.18 + 0.17)
+  }
+}
