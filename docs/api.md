@@ -252,7 +252,9 @@ Internamente: Redis pub/sub, canal `rgcomanda:loja:{loja_id}`.
 ```
 
 Tipos: `pedido.criado`, `pedido.atualizado`, `chamado.criado`
-(com `chamado`, `identificador`), `chamado.atualizado`.
+(com `chamado`, `identificador`), `chamado.atualizado`, `sessao.atualizada`
+(mesa transferida, contas juntadas, pessoas/nome alterados; um aviso por
+ponto envolvido).
 
 **Equipe: `WS /api/ws?token=<access token>`.** Primeira mensagem:
 `{"tipo": "conectado", "perfil": "..."}`; depois avisos e `{"tipo": "ping"}`
@@ -263,7 +265,7 @@ recebem tudo. Fechamentos: `4401` token inválido ou vencido (renove em
 
 **Cliente: `GET /api/publico/{qr_token}/eventos` (SSE).** Balcão/totem:
 `?sessao=<sessao_token>`. Eventos `ola` (ao conectar), `pedido`
-(`{tipo, pedido_id, numero, status}`) e `chamado`; comentário `: ping` a cada
+(`{tipo, pedido_id, numero, status}`), `chamado` e `sessao`; comentário `: ping` a cada
 15 s. Mesa recebe os eventos do ponto; balcão só os da própria sessão. Ids de
 sessão e de ponto não são enviados. A conexão dura até 1 h (o navegador
 reconecta sozinho) e não segura conexão do banco.
@@ -298,11 +300,38 @@ reconecta sozinho) e não segura conexão do banco.
 - A sessão pública traz `chamados` com os tipos em aberto.
 - Limite: 6 chamados/min por ponto e 12/min por IP.
 
+### Atendente (atendente, caixa, gerente, dono)
+
+| Método | Caminho | |
+|---|---|---|
+| GET | `/api/atendente/mesas` | pontos ativos com `situacao` (`livre`, `ocupada`, `conta`, `chamado`) e as sessões abertas (total, pessoas, nome, chamados, `aguardando`, `prontos`, `parada`) |
+| GET | `/api/atendente/pedidos` | pedidos `aguardando_confirmacao` e `pronto` das contas abertas, com ponto e itens (inclusive os sem preparo) |
+| GET | `/api/atendente/cardapio` | o mesmo cardápio do cliente |
+| GET | `/api/atendente/sessoes/{id}` | conta com pedidos, itens (com `motivo_cancelamento`), `pessoas`, `ponto` |
+| PATCH | `/api/atendente/sessoes/{id}` | `{pessoas?, nome_cliente?}` |
+| POST | `/api/atendente/pontos/{ponto_id}/pedidos` | lança pela mesa (usa a conta aberta ou abre); no balcão abre pedido novo. Header `Idempotency-Key` |
+| POST | `/api/atendente/sessoes/{id}/pedidos` | lança numa conta escolhida (ex.: pedido de balcão). Header `Idempotency-Key` |
+| POST | `/api/atendente/pedidos/{id}/confirmar` | aceita pedido do QR; vai para `recebido` (ou `pronto`, se nada precisa de preparo). 409 `pedido_ja_confirmado` |
+| POST | `/api/atendente/pedidos/{id}/cancelar` | `{motivo}`: cancela todos os itens (recusar pedido falso). 409 `pedido_ja_cancelado` |
+| POST | `/api/atendente/itens/{id}/cancelar` | `{motivo}`; cancelar o último item cancela o pedido. 409 `item_ja_cancelado` |
+| POST | `/api/atendente/sessoes/{id}/transferir` | `{ponto_id}`: leva a conta inteira (pedidos e chamados). 409 `mesa_ocupada`, `mesmo_ponto`, `ponto_inativo` |
+| POST | `/api/atendente/sessoes/juntar` | `{destino_id, origens: [...]}`: pedidos e chamados vão para o destino; as origens ficam `cancelada` e zeradas. 409 `mesma_sessao` |
+
+- Pedido lançado pelo atendente tem `origem: "atendente"`, `criado_por` e não
+  passa pela confirmação do primeiro pedido.
+- `motivo` é obrigatório (3 a 200 caracteres). Cancelar e operar exige conta
+  aberta (409 `sessao_encerrada`). Totais e taxa de serviço são recalculados
+  (transferir de balcão para mesa passa a cobrar a taxa).
+- Juntar soma pessoas, desconto e pagamentos; se alguma origem pediu a conta, o
+  destino fica `conta_solicitada`.
+
 ### Auditoria
 
 Tabela `evento` (append-only: a API não pode alterar nem apagar): `tipo`,
 `ref_tabela`, `ref_id`, `usuario_id`, `dados`. Hoje: `pedido.criado`,
-`pedido.status`, `chamado.criado`, `chamado.atendido`.
+`pedido.status`, `pedido.confirmado`, `pedido.cancelado`, `item.cancelado`
+(com motivo, item e valor), `sessao.transferida`, `sessao.juntada`,
+`chamado.criado`, `chamado.atendido`.
 
 ## Isolamento entre lojas
 
