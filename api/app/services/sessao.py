@@ -1,0 +1,145 @@
+"""Sessões de atendimento: abertura, totais e expiração por inatividade."""
+
+import logging
+import secrets
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import and_, exists, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import Loja, Pedido, PedidoItem, PontoAtendimento, Sessao
+from app.models.atendimento import STATUS_SESSAO_ATIVA
+from app.models.loja import CONFIG_PADRAO
+from app.schemas.comum import arredondar
+from app.services.cardapio import dentro_do_horario
+
+log = logging.getLogger(__name__)
+
+DIAS_RETENCAO_NOME = 30
+
+
+def config_da_loja(loja: Loja) -> dict:
+    return {**CONFIG_PADRAO, **(loja.config or {})}
+
+
+def loja_aberta(loja: Loja, agora_utc: datetime | None = None) -> bool:
+    """Horário de funcionamento (config `horario_funcionamento`); vazio = sempre aberta."""
+    horario = config_da_loja(loja).get("horario_funcionamento") or None
+    agora = (agora_utc or datetime.now(UTC)).astimezone(ZoneInfo(loja.fuso))
+    return dentro_do_horario(horario, agora)
+
+
+async def sessao_ativa_do_ponto(db: AsyncSession, ponto: PontoAtendimento) -> Sessao | None:
+    return await db.scalar(
+        select(Sessao)
+        .where(
+            Sessao.loja_id == ponto.loja_id,
+            Sessao.ponto_id == ponto.id,
+            Sessao.status.in_(STATUS_SESSAO_ATIVA),
+        )
+        .order_by(Sessao.aberta_em.desc())
+        .limit(1)
+    )
+
+
+async def sessao_para_pedido(db: AsyncSession, ponto: PontoAtendimento) -> Sessao:
+    """Mesa: reaproveita a sessão aberta (ou conta pedida) ou cria uma.
+    Balcão/totem: cada pedido abre uma sessão nova de pedido único.
+
+    Trava a linha do ponto para que dois celulares na mesma mesa, ao mesmo
+    tempo, não criem duas sessões."""
+    await db.execute(
+        select(PontoAtendimento.id).where(PontoAtendimento.id == ponto.id).with_for_update()
+    )
+    if ponto.tipo == "mesa":
+        existente = await sessao_ativa_do_ponto(db, ponto)
+        if existente is not None:
+            return existente
+    sessao = Sessao(
+        loja_id=ponto.loja_id,
+        ponto_id=ponto.id,
+        status="aberta",
+        token_acesso=secrets.token_urlsafe(24),
+    )
+    db.add(sessao)
+    await db.flush()
+    return sessao
+
+
+async def recalcular_sessao(db: AsyncSession, sessao: Sessao, loja: Loja, tipo_ponto: str) -> None:
+    """Subtotal = itens não cancelados de pedidos não cancelados. Taxa de serviço
+    (% da config) só em mesa. Total = subtotal + taxa − desconto (mínimo 0)."""
+    subtotal = await db.scalar(
+        select(func.coalesce(func.sum(PedidoItem.total), 0))
+        .join(
+            Pedido,
+            and_(Pedido.id == PedidoItem.pedido_id, Pedido.loja_id == PedidoItem.loja_id),
+        )
+        .where(
+            Pedido.loja_id == sessao.loja_id,
+            Pedido.sessao_id == sessao.id,
+            Pedido.status != "cancelado",
+            PedidoItem.status == "normal",
+        )
+    )
+    subtotal = arredondar(Decimal(subtotal))
+    pct = Decimal(str(config_da_loja(loja).get("taxa_servico_pct") or "0"))
+    taxa = arredondar(subtotal * pct / 100) if tipo_ponto == "mesa" else Decimal("0.00")
+    sessao.subtotal = subtotal
+    sessao.taxa_servico = taxa
+    sessao.total = max(Decimal("0.00"), subtotal + taxa - sessao.desconto)
+
+
+async def expirar_sessoes_inativas(db: AsyncSession, loja: Loja, agora: datetime) -> dict[str, int]:
+    """Regra 6.1: sessão parada há X horas (config, padrão 6) é cancelada se
+    não tiver pedidos válidos, ou sinalizada ao caixa se tiver valor em aberto.
+    Também apaga o nome do cliente 30 dias após o fechamento (LGPD).
+    `db` sem RLS (worker) ou restrita à loja; filtra sempre por `loja.id`."""
+    horas = int(config_da_loja(loja).get("sessao_inatividade_horas") or 6)
+    limite = agora - timedelta(hours=horas)
+    parada = and_(
+        Sessao.loja_id == loja.id,
+        Sessao.status.in_(STATUS_SESSAO_ATIVA),
+        Sessao.ultimo_movimento_em < limite,
+    )
+    tem_pedido_valido = exists().where(
+        Pedido.loja_id == Sessao.loja_id,
+        Pedido.sessao_id == Sessao.id,
+        Pedido.status != "cancelado",
+    )
+
+    canceladas = await db.execute(
+        update(Sessao)
+        .where(parada, ~tem_pedido_valido)
+        .values(status="cancelada", fechada_em=agora)
+        .execution_options(synchronize_session=False)
+    )
+    sinalizadas = await db.execute(
+        update(Sessao)
+        .where(
+            parada,
+            tem_pedido_valido,
+            Sessao.total > Sessao.total_pago,
+            Sessao.alerta_inatividade_em.is_(None),
+        )
+        .values(alerta_inatividade_em=agora)
+        .execution_options(synchronize_session=False)
+    )
+    anonimizadas = await db.execute(
+        update(Sessao)
+        .where(
+            Sessao.loja_id == loja.id,
+            Sessao.status.in_(("fechada", "cancelada")),
+            Sessao.fechada_em < agora - timedelta(days=DIAS_RETENCAO_NOME),
+            Sessao.nome_cliente.is_not(None),
+        )
+        .values(nome_cliente=None)
+        .execution_options(synchronize_session=False)
+    )
+    return {
+        "canceladas": canceladas.rowcount,
+        "sinalizadas": sinalizadas.rowcount,
+        "nomes_apagados": anonimizadas.rowcount,
+    }

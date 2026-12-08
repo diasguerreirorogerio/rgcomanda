@@ -1,5 +1,5 @@
 from app.redis import get_redis
-from app.worker import WorkerSettings, heartbeat, ping
+from app.worker import WorkerSettings, expirar_sessoes, heartbeat, ping
 
 
 async def test_ping() -> None:
@@ -15,4 +15,5 @@ async def test_heartbeat_grava_no_redis() -> None:
 
 def test_worker_registra_jobs() -> None:
     assert ping in WorkerSettings.functions
-    assert len(WorkerSettings.cron_jobs) == 1
+    assert expirar_sessoes in WorkerSettings.functions
+    assert len(WorkerSettings.cron_jobs) == 2
