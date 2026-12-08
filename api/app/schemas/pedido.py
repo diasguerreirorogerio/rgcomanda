@@ -80,6 +80,8 @@ class SessaoSaida(BaseModel):
     total: Decimal
     total_pago: Decimal
     pedidos: list[PedidoSaida] = []
+    # Chamados em aberto nesta sessão: "garcom", "conta".
+    chamados: list[str] = []
 
 
 class PedidoCriado(BaseModel):

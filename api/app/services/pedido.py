@@ -46,6 +46,8 @@ from app.schemas.pedido import (
     item_saida,
 )
 from app.services.cardapio import dentro_do_horario
+from app.services.chamados import tipos_abertos
+from app.services.eventos import publicar, registrar
 from app.services.sessao import config_da_loja, recalcular_sessao, sessao_para_pedido
 
 UM = Decimal("1")
@@ -347,11 +349,101 @@ async def criar_pedido(
     await db.flush()
     if entrada.nome_cliente and not sessao.nome_cliente:
         sessao.nome_cliente = entrada.nome_cliente
+    if pedido.status == "pronto":
+        pedido.pronto_em = agora_utc
     sessao.ultimo_movimento_em = agora_utc
     sessao.alerta_inatividade_em = None
     await recalcular_sessao(db, sessao, loja, ponto.tipo)
+    registrar(
+        db,
+        loja.id,
+        "pedido.criado",
+        ref_tabela="pedido",
+        ref_id=pedido.id,
+        usuario_id=criado_por,
+        dados={
+            "numero": numero,
+            "origem": origem,
+            "status": pedido.status,
+            "total": str(pedido.total),
+        },
+    )
     await db.commit()
+    await avisar_pedido(pedido, ponto.id, "pedido.criado")
     return pedido, sessao, True
+
+
+async def avisar_pedido(pedido: Pedido, ponto_id: uuid.UUID, tipo: str) -> None:
+    await publicar(
+        pedido.loja_id,
+        tipo,
+        pedido_id=pedido.id,
+        sessao_id=pedido.sessao_id,
+        ponto_id=ponto_id,
+        status=pedido.status,
+        numero=pedido.numero,
+    )
+
+
+# --- Status (painel da cozinha) ------------------------------------------------------
+
+# Para onde cada status pode ir pelo painel (inclui voltar um passo, para desfazer
+# um toque errado). Entregar é do salão; cancelar entra com o atendente (Fase 6).
+TRANSICOES = {
+    "recebido": ("em_preparo", "pronto"),
+    "em_preparo": ("pronto", "recebido"),
+    "pronto": ("entregue", "em_preparo"),
+}
+VOLTAS = {("em_preparo", "recebido"), ("pronto", "em_preparo")}
+SO_SALAO = {"entregue"}
+MARCOS = {"em_preparo": "preparo_em", "pronto": "pronto_em", "entregue": "entregue_em"}
+
+
+async def mudar_status(
+    db: AsyncSession,
+    *,
+    pedido: Pedido,
+    novo: str,
+    perfil: str,
+    usuario_id: uuid.UUID,
+    agora_utc: datetime | None = None,
+) -> Pedido:
+    agora_utc = agora_utc or datetime.now(UTC)
+    if novo == pedido.status:
+        return pedido
+    if novo not in TRANSICOES.get(pedido.status, ()):
+        raise ErroApi(
+            "transicao_invalida",
+            f"Não dá para mudar o pedido de “{pedido.status}” para “{novo}”.",
+            409,
+            {"status_atual": pedido.status},
+        )
+    if novo in SO_SALAO and perfil == "cozinha":
+        raise ErroApi("sem_permissao", "Quem marca como entregue é o salão.", 403)
+    anterior = pedido.status
+    pedido.status = novo
+    if (anterior, novo) in VOLTAS:
+        # Desfaz o marco do passo desfeito; o anterior continua valendo.
+        setattr(pedido, MARCOS[anterior], None)
+    elif novo in MARCOS:
+        setattr(pedido, MARCOS[novo], agora_utc)
+    registrar(
+        db,
+        pedido.loja_id,
+        "pedido.status",
+        ref_tabela="pedido",
+        ref_id=pedido.id,
+        usuario_id=usuario_id,
+        dados={"de": anterior, "para": novo},
+    )
+    ponto_id = await db.scalar(
+        select(Sessao.ponto_id).where(
+            Sessao.loja_id == pedido.loja_id, Sessao.id == pedido.sessao_id
+        )
+    )
+    await db.commit()
+    await avisar_pedido(pedido, ponto_id, "pedido.atualizado")
+    return pedido
 
 
 async def _devolver_existente(
@@ -418,4 +510,5 @@ async def sessao_saida(db: AsyncSession, sessao: Sessao, com_pedidos: bool = Tru
         total=sessao.total,
         total_pago=sessao.total_pago,
         pedidos=await pedidos_da_sessao(db, sessao) if com_pedidos else [],
+        chamados=await tipos_abertos(db, sessao),
     )
