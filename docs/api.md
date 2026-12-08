@@ -97,6 +97,78 @@ atendente e cozinha (403 `perfil_nao_permitido`). Ninguém altera o próprio
 perfil nem se desativa. Desativar, trocar senha ou trocar perfil derruba as
 sessões do usuário. Usuário de outra loja responde 404.
 
+### Admin: cardápio (dono, gerente)
+
+Dinheiro entra e sai como **texto** decimal com 2 casas (`"12.50"`). Número
+JSON com casas decimais (float) é recusado com 422; inteiro é aceito (`7` vira
+`"7.00"`).
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET/POST | `/api/admin/categorias` | Lista (com `total_produtos`) / cria `{nome, ativo, horario_disponivel}`. |
+| PATCH/DELETE | `/api/admin/categorias/{id}` | Edita / exclui. Excluir com produtos: 409 `categoria_com_produtos`. |
+| PUT | `/api/admin/categorias/ordem` | `{ids}` com **todas** as categorias na nova ordem (400 `ordem_incompleta`). |
+| GET | `/api/admin/produtos?categoria_id=` | Lista produtos. |
+| POST | `/api/admin/produtos` | `{categoria_id, nome, descricao, preco, unidade (un\|kg), setor_preparo, disponivel, destaque, codigo}`. 409 `codigo_em_uso`. |
+| GET/PATCH/DELETE | `/api/admin/produtos/{id}` | Detalhe (com `grupo_ids` e `sugestao_ids`) / edita / exclui (apaga as fotos). Trocar de categoria leva o produto para o fim da nova. |
+| PUT | `/api/admin/produtos/ordem` | `{categoria_id, ids}` com todos os produtos da categoria. |
+| PUT | `/api/admin/produtos/{id}/adicionais` | `{ids}` dos grupos de adicionais, na ordem de exibição. |
+| PUT | `/api/admin/produtos/{id}/sugestoes` | `{ids}` do "leve também" (até 10, não pode sugerir a si mesmo). |
+| POST/DELETE | `/api/admin/produtos/{id}/foto` | Envio `multipart/form-data` no campo `arquivo` / remove. |
+| GET/POST | `/api/admin/adicionais` | Grupos com opções / cria `{nome, min_escolhas, max_escolhas, obrigatorio, opcoes: [{nome, preco_extra, disponivel}]}`. |
+| PATCH/DELETE | `/api/admin/adicionais/{id}` | Edita / exclui o grupo (e suas opções e vínculos). |
+| POST | `/api/admin/adicionais/{id}/opcoes` | Cria opção. |
+| PATCH/DELETE | `/api/admin/adicionais/opcoes/{id}` | Edita / exclui opção. |
+| PUT | `/api/admin/adicionais/{id}/opcoes/ordem` | `{ids}` com todas as opções do grupo. |
+
+**Horário de categoria:** `{"inicio": "06:00", "fim": "11:00", "dias": [0,1,2,3,4]}`
+no fuso da loja (`dias`: 0 = segunda … 6 = domingo; omitido = todos). Fim é
+exclusivo; fim menor que início atravessa a meia-noite (`18:00`–`02:00`).
+
+**Adicionais:** obrigatório ⇔ `min_escolhas ≥ 1`. Marcar obrigatório com
+mínimo 0 sobe o mínimo para 1; desmarcar zera o mínimo. `max_escolhas ≥ 1` e
+`≥ min_escolhas`.
+
+**Fotos:** só JPEG, PNG ou WebP (pelo conteúdo, não pela extensão), até 5 MB
+(413 `arquivo_grande`; formato errado 415 `imagem_invalida`). O servidor
+corrige a rotação, remove metadados (EXIF/GPS), recusa imagens acima de 40
+megapixels e gera WebP de até 800 px (`foto_url`) e 200 px (`foto_thumb_url`),
+servidos em `/api/arquivos/...`.
+
+### Público: cardápio
+
+`GET /api/publico/lojas/{slug}/cardapio`: sem login. Loja inexistente ou
+suspensa: 404 `loja_nao_encontrada`. Na Fase 4 o mesmo conteúdo passa a ser
+servido também por `GET /api/publico/{qr_token}/cardapio`.
+
+```json
+{
+  "loja": { "nome": "…", "slug": "…", "logo_url": null, "cor_primaria": "#C2410C", "fuso": "America/Sao_Paulo", "mensagem_boas_vindas": null },
+  "categorias": [{
+    "id": "…", "nome": "Café da manhã",
+    "horario_disponivel": { "inicio": "06:00", "fim": "11:00", "dias": null },
+    "disponivel_agora": false,
+    "produtos": [{
+      "id": "…", "nome": "Misto quente", "descricao": "…", "preco": "14.00", "unidade": "un",
+      "foto_url": null, "foto_thumb_url": null, "disponivel": true, "destaque": true,
+      "grupos": [{ "id": "…", "nome": "Tipo de pão", "min_escolhas": 1, "max_escolhas": 1, "obrigatorio": true,
+                   "opcoes": [{ "id": "…", "nome": "Integral", "preco_extra": "1.50" }] }],
+      "sugestoes": ["<id de produto>"]
+    }]
+  }],
+  "destaques": ["<id de produto>"]
+}
+```
+
+- Só categorias ativas e com produtos; opções indisponíveis ficam de fora;
+  produto esgotado aparece com `disponivel: false`.
+- Campos internos (`codigo`, `setor_preparo`) não são expostos.
+- `destaques`: produtos em destaque, disponíveis e com a categoria no horário.
+- **Cache:** a estrutura fica no Redis (10 min) e é invalidada a cada escrita
+  no admin do cardápio; `disponivel_agora` é calculado a cada requisição. A
+  resposta tem `ETag` e `Cache-Control: no-cache`: com `If-None-Match` igual, a
+  API devolve 304 sem corpo. Com o Redis fora, o cardápio é lido direto do banco.
+
 ## Isolamento entre lojas
 
 1. **Aplicação:** rotas de loja usam a dependência `db_loja`, que pega o
@@ -106,3 +178,7 @@ sessões do usuário. Usuário de outra loja responde 404.
    aceitam gravar linhas da loja corrente; sem loja definida, nada aparece.
    Toda tabela nova com `loja_id` deve chamar `habilitar_rls()` na migration
    (há um teste que falha se esquecer).
+3. **Chaves estrangeiras compostas:** referências entre tabelas de negócio usam
+   `(loja_id, id)`, então o banco recusa ligar, por exemplo, um produto da
+   loja A a uma categoria da loja B, mesmo que a aplicação erre (a checagem
+   de FK não passa pelo RLS).
