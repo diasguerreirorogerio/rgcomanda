@@ -42,6 +42,17 @@ export async function api<T>(caminho: string, opcoes: OpcoesApi = {}): Promise<T
   return interpretar<T>(resp)
 }
 
+/** Baixa um arquivo autenticado (PDF, PNG). Erros seguem o mesmo formato. */
+export async function apiArquivo(caminho: string): Promise<Blob> {
+  const opcoes: OpcoesApi = { headers: { Accept: '*/*' } }
+  let resp = await requisitar(caminho, opcoes)
+  if (resp.status === 401 && ganchos && ganchos.token()) {
+    if (await ganchos.renovar()) resp = await requisitar(caminho, opcoes)
+  }
+  if (!resp.ok) return interpretar<Blob>(resp)
+  return resp.blob()
+}
+
 async function requisitar(caminho: string, opcoes: OpcoesApi): Promise<Response> {
   const { json, headers, body, ...resto } = opcoes
   const h: Record<string, string> = { Accept: 'application/json' }

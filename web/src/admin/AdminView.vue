@@ -12,6 +12,9 @@ import AreaInterna from '@/shared/components/AreaInterna.vue'
       <RouterLink :to="{ name: 'admin-adicionais' }" class="aba" active-class="ativa">
         Adicionais
       </RouterLink>
+      <RouterLink :to="{ name: 'admin-pontos' }" class="aba" active-class="ativa">
+        Mesas e QR
+      </RouterLink>
       <RouterLink :to="{ name: 'admin-usuarios' }" class="aba" active-class="ativa">
         Usuários
       </RouterLink>
