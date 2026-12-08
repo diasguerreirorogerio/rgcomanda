@@ -1,17 +1,21 @@
 """Ponto de entrada da API do RG Comanda."""
 
+import mimetypes
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.db import engine
 from app.erros import registrar_handlers
 from app.logs import configurar_logs
 from app.redis import close_redis
-from app.routers import admin, auth, health
+from app.routers import admin, admin_cardapio, auth, health, publico
+from app.services.armazenamento import URL_BASE
 
 
 @asynccontextmanager
@@ -42,9 +46,21 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     registrar_handlers(app)
-    for r in (health.router, auth.router, admin.router):
+    for r in (health.router, auth.router, admin.router, admin_cardapio.router, publico.router):
         app.include_router(r, prefix="/api")
+    _montar_arquivos(app, s)
     return app
+
+
+def _montar_arquivos(app: FastAPI, s: Settings) -> None:
+    """Serve os uploads do armazenamento local em /api/arquivos."""
+    if s.storage_backend != "local":
+        return
+    # Imagens slim nem sempre têm /etc/mime.types com WebP.
+    mimetypes.add_type("image/webp", ".webp")
+    pasta = Path(s.storage_path)
+    pasta.mkdir(parents=True, exist_ok=True)
+    app.mount(URL_BASE, StaticFiles(directory=pasta), name="arquivos")
 
 
 app = create_app()

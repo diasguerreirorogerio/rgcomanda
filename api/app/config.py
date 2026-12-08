@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     fernet_key: str = ""
 
     storage_backend: Literal["local", "s3"] = "local"
-    storage_path: str = "/data/uploads"
+    storage_path: str = "uploads"
     s3_endpoint: str = ""
     s3_bucket: str = ""
     s3_access_key: str = ""
