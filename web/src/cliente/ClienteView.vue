@@ -3,13 +3,14 @@
  * Cardápio do cliente (/m/<qr_token>), sem login e sem instalar nada.
  * A marca em destaque é a da loja; a do RG Comanda fica discreta no rodapé.
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api, ErroApi } from '@/shared/api'
 import { gravar, ler } from '@/shared/armazenamento'
 import RodapeMarca from '@/shared/components/RodapeMarca.vue'
 import { formatarReais } from '@/shared/formato'
 import CarrinhoFolha from './CarrinhoFolha.vue'
 import { useCarrinho } from './carrinho'
+import { paraCentavos } from './centavos'
 import ContaSessao from './ContaSessao.vue'
 import { corDoTexto } from './escolhas'
 import ProdutoFolha from './ProdutoFolha.vue'
@@ -44,6 +45,10 @@ const erroEnvio = ref<string | null>(null)
 const errosItens = ref<Record<string, string>>({})
 const enviado = ref<Pedido | null>(null)
 const atualizando = ref(false)
+const aviso = ref<string | null>(null)
+const chamando = ref<'garcom' | 'conta' | null>(null)
+const confirmarConta = ref(false)
+const erroChamado = ref<string | null>(null)
 
 /** Balcão/totem: segredo da sessão deste aparelho, para acompanhar o pedido. */
 const chaveSessao = `rgc:sessao:${props.token}`
@@ -122,6 +127,7 @@ async function carregar(): Promise<void> {
     categoriaAtiva.value = c.categorias[0]?.id ?? null
     document.title = `${i.loja.nome} · ${i.ponto.identificador}`
     estado.value = 'pronto'
+    conectarEventos()
   } catch (e) {
     estado.value = 'erro'
     if (e instanceof ErroApi && e.codigo === 'qr_invalido') {
@@ -147,12 +153,90 @@ async function atualizarSessao(): Promise<void> {
     sessao.value = await api<Sessao>(`/publico/${encodeURIComponent(props.token)}/sessao`, {
       headers: cabecalhoSessao(),
     })
-  } catch {
-    // mantém o que já está na tela
+  } catch (e) {
+    if (e instanceof ErroApi && e.codigo === 'sessao_nao_encontrada') sessao.value = null
+    // outros erros: mantém o que já está na tela
   } finally {
     atualizando.value = false
   }
 }
+
+// --- Tempo real (SSE) -------------------------------------------------------------
+let fonte: EventSource | null = null
+let sondagem: ReturnType<typeof setInterval> | null = null
+let recarga: ReturnType<typeof setTimeout> | null = null
+let avisoTimer: ReturnType<typeof setTimeout> | null = null
+
+function recarregarEmBreve(): void {
+  recarga ??= setTimeout(() => {
+    recarga = null
+    void atualizarSessao()
+  }, 200)
+}
+
+function mostrarAviso(texto: string): void {
+  aviso.value = texto
+  navigator.vibrate?.([200, 100, 200])
+  if (avisoTimer) clearTimeout(avisoTimer)
+  avisoTimer = setTimeout(() => (aviso.value = null), 15_000)
+}
+
+function conectarEventos(): void {
+  fonte?.close()
+  fonte = null
+  if (typeof EventSource === 'undefined') {
+    // Navegador sem SSE: consulta a cada 20 s.
+    sondagem ??= setInterval(() => void atualizarSessao(), 20_000)
+    return
+  }
+  const s = ler(chaveSessao)
+  const q = !ehMesa.value && s ? `?sessao=${encodeURIComponent(s)}` : ''
+  const f = new EventSource(`/api/publico/${encodeURIComponent(props.token)}/eventos${q}`)
+  fonte = f
+  // A cada (re)conexão recarrega: avisos perdidos fora do ar não deixam a tela errada.
+  f.addEventListener('ola', () => recarregarEmBreve())
+  f.addEventListener('pedido', (e) => {
+    recarregarEmBreve()
+    try {
+      const d = JSON.parse((e as MessageEvent).data) as { numero?: number; status?: string }
+      if (d.status === 'pronto' && d.numero) {
+        const n = String(d.numero).padStart(3, '0')
+        mostrarAviso(
+          ehMesa.value
+            ? `Pedido ${n} pronto! Já vai para a sua mesa.`
+            : `Pedido ${n} pronto! Retire no balcão.`,
+        )
+      }
+    } catch {
+      // aviso malformado: a recarga já basta
+    }
+  })
+  f.addEventListener('chamado', () => recarregarEmBreve())
+}
+
+async function chamar(tipo: 'garcom' | 'conta'): Promise<void> {
+  if (chamando.value) return
+  chamando.value = tipo
+  erroChamado.value = null
+  try {
+    const r = await api<{ sessao: Sessao }>(`/publico/${encodeURIComponent(props.token)}/chamados`, {
+      method: 'POST',
+      json: { tipo },
+      headers: cabecalhoSessao(),
+    })
+    const antes = sessao.value
+    sessao.value = r.sessao
+    if (!antes && ehMesa.value) conectarEventos()
+    confirmarConta.value = false
+  } catch (e) {
+    erroChamado.value = e instanceof ErroApi ? e.message : 'Não foi possível chamar. Tente de novo.'
+  } finally {
+    chamando.value = null
+  }
+}
+
+const garcomChamado = computed(() => !!sessao.value?.chamados?.includes('garcom'))
+const contaPedida = computed(() => !!sessao.value?.chamados?.includes('conta'))
 
 function irPara(id: string): void {
   categoriaAtiva.value = id
@@ -183,7 +267,10 @@ async function enviar(): Promise<void> {
       json: carrinho.corpoDoPedido(),
       headers: { 'Idempotency-Key': chave },
     })
-    if (r.sessao_token) gravar(chaveSessao, r.sessao_token)
+    if (r.sessao_token) {
+      gravar(chaveSessao, r.sessao_token)
+      conectarEventos() // acompanha o pedido novo deste aparelho
+    }
     sessao.value = r.sessao
     enviado.value = r.pedido
     carrinho.limpar()
@@ -217,6 +304,12 @@ function verConta(): void {
 }
 
 onMounted(carregar)
+onBeforeUnmount(() => {
+  fonte?.close()
+  if (sondagem) clearInterval(sondagem)
+  if (recarga) clearTimeout(recarga)
+  if (avisoTimer) clearTimeout(avisoTimer)
+})
 </script>
 
 <template>
@@ -238,7 +331,19 @@ onMounted(carregar)
           <h1>{{ info.loja.nome }}</h1>
           <p class="ponto">{{ info.ponto.identificador }}</p>
         </div>
+        <button
+          v-if="ehMesa && info.loja.aberta"
+          type="button"
+          class="chamar"
+          :disabled="garcomChamado || chamando === 'garcom'"
+          @click="chamar('garcom')"
+        >
+          {{ garcomChamado ? '✓ Garçom chamado' : '🙋 Chamar garçom' }}
+        </button>
       </header>
+
+      <p v-if="aviso" class="aviso-pronto" role="alert" @click="aviso = null">🔔 {{ aviso }}</p>
+      <p v-if="erroChamado" class="erro-chamado" role="alert">⚠ {{ erroChamado }}</p>
 
       <p v-if="!info.loja.aberta" class="aviso-fechada" role="status">
         A loja está fechada agora. Você pode ver o cardápio, mas os pedidos voltam no horário de
@@ -349,7 +454,45 @@ onMounted(carregar)
 
       <main v-else-if="sessao" class="cardapio">
         <ContaSessao :sessao="sessao" :atualizando="atualizando" @atualizar="atualizarSessao" />
+        <div v-if="ehMesa" class="acoes-conta">
+          <button
+            type="button"
+            :disabled="garcomChamado || chamando === 'garcom'"
+            @click="chamar('garcom')"
+          >
+            {{ garcomChamado ? '✓ Garçom a caminho' : '🙋 Chamar garçom' }}
+          </button>
+          <button
+            type="button"
+            class="primario"
+            :disabled="contaPedida || paraCentavos(sessao.total) === 0"
+            @click="confirmarConta = true"
+          >
+            {{ contaPedida ? '✓ Conta pedida' : '🧾 Pedir a conta' }}
+          </button>
+        </div>
       </main>
+
+      <div v-if="confirmarConta && sessao" class="fundo-confirmacao" @click.self="confirmarConta = false">
+        <section class="confirmacao" role="dialog" aria-modal="true" aria-labelledby="t-conta">
+          <h2 id="t-conta">Pedir a conta</h2>
+          <p class="total-conta">{{ formatarReais(sessao.total) }}</p>
+          <p v-if="paraCentavos(sessao.taxa_servico) !== 0" class="nota-conta">
+            Inclui taxa de serviço de {{ formatarReais(sessao.taxa_servico) }} (opcional: é só
+            avisar no pagamento).
+          </p>
+          <p>Um atendente vai trazer a conta. Você paga com ele ou no caixa.</p>
+          <button
+            class="primario"
+            type="button"
+            :disabled="chamando === 'conta'"
+            @click="chamar('conta')"
+          >
+            {{ chamando === 'conta' ? 'Enviando…' : 'Pedir a conta' }}
+          </button>
+          <button type="button" @click="confirmarConta = false">Voltar</button>
+        </section>
+      </div>
 
       <div v-if="carrinho.itens.length && aba === 'cardapio'" class="barra-carrinho">
         <button class="primario" type="button" @click="carrinhoAberto = true">
@@ -441,6 +584,50 @@ onMounted(carregar)
   margin: 0;
   font-weight: 600;
   opacity: 0.95;
+}
+.loja > div {
+  flex: 1;
+}
+.chamar {
+  background: rgb(255 255 255 / 92%);
+  color: #1c1917;
+  border: 0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.aviso-pronto {
+  margin: 0.75rem 1rem 0;
+  padding: 0.75rem 1rem;
+  border-radius: var(--raio);
+  background: #dcfce7;
+  color: #14532d;
+  font-weight: 700;
+  font-size: 1.0625rem;
+  cursor: pointer;
+}
+.erro-chamado {
+  margin: 0.75rem 1rem 0;
+  color: #b91c1c;
+  font-weight: 600;
+}
+.acoes-conta {
+  display: flex;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+.acoes-conta button {
+  flex: 1;
+  min-height: 52px;
+}
+.total-conta {
+  font-size: 2rem;
+  font-weight: 800;
+  margin: 0;
+}
+.nota-conta {
+  font-size: 0.875rem;
+  color: var(--cor-texto-suave);
+  margin: 0;
 }
 .logo {
   width: 56px;

@@ -77,6 +77,8 @@ export interface Sessao {
   total: string
   total_pago: string
   pedidos: Pedido[]
+  /** Chamados em aberto: 'garcom', 'conta'. */
+  chamados: string[]
 }
 
 export interface InfoQr {

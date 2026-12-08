@@ -149,6 +149,7 @@ describe('cardápio do cliente', () => {
               total: '14.85',
               total_pago: '0.00',
               pedidos: [pedido],
+              chamados: [],
             },
             sessao_token: null,
           },
@@ -229,5 +230,103 @@ describe('cardápio do cliente', () => {
     expect(w.text()).toContain('A loja está fechada agora')
     await w.get('.produto').trigger('click')
     expect(w.find('.adicionar').exists()).toBe(false)
+  })
+})
+
+describe('acompanhamento ao vivo e chamados', () => {
+  class FonteFalsa {
+    static ultima: FonteFalsa | null = null
+    ouvintes: Record<string, ((e: { data: string }) => void)[]> = {}
+    fechada = false
+    constructor(public url: string) {
+      FonteFalsa.ultima = this
+    }
+    addEventListener(tipo: string, fn: (e: { data: string }) => void) {
+      ;(this.ouvintes[tipo] ??= []).push(fn)
+    }
+    emitir(tipo: string, dados: unknown) {
+      for (const fn of this.ouvintes[tipo] ?? []) fn({ data: JSON.stringify(dados) })
+    }
+    close() {
+      this.fechada = true
+    }
+  }
+
+  const umPedido = {
+    id: 'pd1',
+    numero: 7,
+    status: 'recebido',
+    origem: 'qr',
+    total: '12.00',
+    observacao: null,
+    criado_em: new Date().toISOString(),
+    itens: [],
+  }
+  const sessao = (extra = {}) => ({
+    id: 's1',
+    status: 'aberta',
+    nome_cliente: null,
+    subtotal: '12.00',
+    taxa_servico: '1.20',
+    desconto: '0.00',
+    total: '13.20',
+    total_pago: '0.00',
+    pedidos: [umPedido],
+    chamados: [],
+    ...extra,
+  })
+
+  it('pedido pronto avisa o cliente e recarrega a conta', async () => {
+    vi.stubGlobal('EventSource', FonteFalsa)
+    const f = rotas(() => json({}))
+    const w = await montar(f)
+    expect(FonteFalsa.ultima!.url).toBe('/api/publico/tok-1234567890abcdefghij/eventos')
+    f.mockImplementation(async (url: string) =>
+      url.endsWith('/sessao') ? json(sessao()) : json(info()),
+    )
+    FonteFalsa.ultima!.emitir('pedido', { tipo: 'pedido.atualizado', numero: 7, status: 'pronto' })
+    await new Promise((r) => setTimeout(r, 250))
+    await flushPromises()
+    expect(w.text()).toContain('Pedido 007 pronto! Já vai para a sua mesa.')
+    expect(f).toHaveBeenCalledWith('/api/publico/tok-1234567890abcdefghij/sessao', expect.anything())
+    expect(texto(w)).toContain('Conta da mesa · R$ 13,20')
+    w.unmount()
+    expect(FonteFalsa.ultima!.fechada).toBe(true)
+  })
+
+  it('chamar garçom e pedir a conta', async () => {
+    vi.stubGlobal('EventSource', FonteFalsa)
+    const posts: unknown[] = []
+    let chamados: string[] = []
+    const f = vi.fn(async (url: string, init: RequestInit = {}) => {
+      if (init.method === 'POST') {
+        const corpo = JSON.parse(init.body as string)
+        posts.push(corpo)
+        chamados = [...chamados, corpo.tipo].sort()
+        const s = sessao({ chamados, status: corpo.tipo === 'conta' ? 'conta_solicitada' : 'aberta' })
+        return json({ chamado: { id: 'c', tipo: corpo.tipo, status: 'aberto' }, sessao: s }, 201)
+      }
+      if (url.endsWith('/cardapio')) return json(cardapio)
+      if (url.endsWith('/sessao')) return json(sessao({ chamados }))
+      return json({ ...info(), sessao: sessao() })
+    })
+    const w = await montar(f)
+
+    await w.get('button.chamar').trigger('click')
+    await flushPromises()
+    expect(posts).toEqual([{ tipo: 'garcom' }])
+    expect(w.get('button.chamar').text()).toContain('Garçom chamado')
+    expect(w.get('button.chamar').attributes('disabled')).toBeDefined()
+
+    await w.findAll('.abas button').find((b) => b.text().startsWith('Conta da mesa'))!.trigger('click')
+    const pedir = w.findAll('.acoes-conta button').find((b) => b.text().includes('Pedir a conta'))!
+    await pedir.trigger('click')
+    expect(texto(w.get('[aria-labelledby=t-conta]'))).toContain('R$ 13,20')
+    expect(texto(w.get('[aria-labelledby=t-conta]'))).toContain('taxa de serviço de R$ 1,20')
+    await w.get('[aria-labelledby=t-conta] button.primario').trigger('click')
+    await flushPromises()
+    expect(posts).toEqual([{ tipo: 'garcom' }, { tipo: 'conta' }])
+    expect(w.find('[aria-labelledby=t-conta]').exists()).toBe(false)
+    expect(w.get('.acoes-conta').text()).toContain('✓ Conta pedida')
   })
 })
