@@ -79,3 +79,19 @@ async def dono_logado(client: AsyncClient, db: AsyncSession, perfil: str = "dono
     loja = await criar_loja(db)
     u = await criar_usuario(db, loja, perfil)
     return loja, await logar(client, loja, u)
+
+
+async def criar_ponto(db: AsyncSession, loja: Loja, identificador: str = "Mesa 01", **extra):  # type: ignore[no-untyped-def]
+    from app.models import PontoAtendimento
+    from app.services.qrcodes import gerar_qr_token
+
+    p = PontoAtendimento(
+        loja_id=loja.id, identificador=identificador, qr_token=gerar_qr_token(), **extra
+    )
+    db.add(p)
+    await db.commit()
+    return p
+
+
+def chave() -> dict[str, str]:
+    return {"Idempotency-Key": uuid.uuid4().hex}

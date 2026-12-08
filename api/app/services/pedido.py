@@ -1,0 +1,421 @@
+"""Criação de pedidos (regras 6.2).
+
+- Preço e total sempre recalculados aqui a partir do cardápio vigente; o
+  navegador manda só ids e quantidades.
+- Produto indisponível, categoria oculta ou fora do horário e adicionais
+  inválidos geram um erro por item (`detalhes.itens`).
+- `Idempotency-Key`: a mesma chave devolve o pedido já criado.
+- Confirmação do primeiro pedido (config) e itens que não passam pela cozinha
+  (setor `nenhum`).
+"""
+
+import hashlib
+import uuid
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import and_, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import get_settings
+from app.erros import ErroApi
+from app.models import (
+    Categoria,
+    ContadorPedido,
+    GrupoAdicional,
+    Loja,
+    OpcaoAdicional,
+    Pedido,
+    PedidoItem,
+    PontoAtendimento,
+    Produto,
+    ProdutoGrupoAdicional,
+    Sessao,
+)
+from app.schemas.comum import arredondar
+from app.schemas.pedido import (
+    PedidoEntrada,
+    PedidoSaida,
+    SessaoSaida,
+    item_saida,
+)
+from app.services.cardapio import dentro_do_horario
+from app.services.sessao import config_da_loja, recalcular_sessao, sessao_para_pedido
+
+UM = Decimal("1")
+
+
+@dataclass
+class _ItemValidado:
+    produto: Produto
+    quantidade: Decimal
+    adicionais: list[dict[str, Any]]
+    preco_unitario: Decimal
+    total: Decimal
+    observacao: str | None
+
+
+def hash_dispositivo(ip: str | None, user_agent: str | None) -> str:
+    """Identifica o aparelho sem guardar IP nem user-agent em claro."""
+    base = f"{get_settings().jwt_secret}|{ip or ''}|{user_agent or ''}"
+    return hashlib.sha256(base.encode()).hexdigest()
+
+
+def validar_idempotency_key(chave: str | None) -> str:
+    chave = (chave or "").strip()
+    if not 8 <= len(chave) <= 100 or not chave.isascii() or not chave.isprintable():
+        raise ErroApi(
+            "idempotency_key_obrigatoria",
+            "Envie o header Idempotency-Key (8 a 100 caracteres) para não duplicar o pedido.",
+            400,
+        )
+    return chave
+
+
+async def _validar_itens(
+    db: AsyncSession, loja: Loja, entrada: PedidoEntrada, agora_utc: datetime
+) -> list[_ItemValidado]:
+    produto_ids = {i.produto_id for i in entrada.itens}
+    produtos = {
+        p.id: (p, c)
+        for p, c in (
+            await db.execute(
+                select(Produto, Categoria)
+                .join(
+                    Categoria,
+                    and_(
+                        Categoria.id == Produto.categoria_id, Categoria.loja_id == Produto.loja_id
+                    ),
+                )
+                .where(Produto.loja_id == loja.id, Produto.id.in_(produto_ids))
+            )
+        ).all()
+    }
+    vinculos: dict[uuid.UUID, list[GrupoAdicional]] = defaultdict(list)
+    for v, g in (
+        await db.execute(
+            select(ProdutoGrupoAdicional, GrupoAdicional)
+            .join(
+                GrupoAdicional,
+                and_(
+                    GrupoAdicional.id == ProdutoGrupoAdicional.grupo_id,
+                    GrupoAdicional.loja_id == ProdutoGrupoAdicional.loja_id,
+                ),
+            )
+            .where(
+                ProdutoGrupoAdicional.loja_id == loja.id,
+                ProdutoGrupoAdicional.produto_id.in_(produto_ids),
+            )
+            .order_by(ProdutoGrupoAdicional.ordem)
+        )
+    ).all():
+        vinculos[v.produto_id].append(g)
+    opcao_ids = {o for i in entrada.itens for o in i.opcoes}
+    opcoes = {
+        o.id: o
+        for o in await db.scalars(
+            select(OpcaoAdicional).where(
+                OpcaoAdicional.loja_id == loja.id, OpcaoAdicional.id.in_(opcao_ids)
+            )
+        )
+    }
+
+    agora_loja = agora_utc.astimezone(ZoneInfo(loja.fuso))
+    validados: list[_ItemValidado] = []
+    erros: list[dict[str, Any]] = []
+
+    def erro(indice: int, produto_id: uuid.UUID, codigo: str, mensagem: str) -> None:
+        erros.append(
+            {"indice": indice, "produto_id": str(produto_id), "erro": codigo, "mensagem": mensagem}
+        )
+
+    for indice, item in enumerate(entrada.itens):
+        par = produtos.get(item.produto_id)
+        if par is None:
+            erro(
+                indice,
+                item.produto_id,
+                "produto_inexistente",
+                "Este produto não está mais no cardápio.",
+            )
+            continue
+        produto, categoria = par
+        if not categoria.ativo:
+            erro(indice, produto.id, "produto_indisponivel", f"{produto.nome} não está disponível.")
+            continue
+        if not produto.disponivel:
+            erro(indice, produto.id, "produto_indisponivel", f"{produto.nome} está esgotado.")
+            continue
+        if not dentro_do_horario(categoria.horario_disponivel, agora_loja):
+            h = categoria.horario_disponivel or {}
+            erro(
+                indice,
+                produto.id,
+                "fora_do_horario",
+                f"{produto.nome} só é servido das {h.get('inicio')} às {h.get('fim')}.",
+            )
+            continue
+        if produto.unidade == "un" and item.quantidade != item.quantidade.to_integral_value():
+            erro(
+                indice, produto.id, "quantidade_invalida", f"{produto.nome} é vendido por unidade."
+            )
+            continue
+        if produto.unidade == "un" and item.quantidade > 99:
+            erro(indice, produto.id, "quantidade_invalida", "Máximo de 99 unidades por item.")
+            continue
+
+        # Adicionais: cada opção precisa pertencer a um grupo ligado ao produto.
+        grupos = {g.id: g for g in vinculos.get(produto.id, [])}
+        escolhidas: dict[uuid.UUID, list[OpcaoAdicional]] = defaultdict(list)
+        problema = None
+        if len(set(item.opcoes)) != len(item.opcoes):
+            problema = "Opção repetida."
+        for oid in item.opcoes:
+            o = opcoes.get(oid)
+            if o is None or o.grupo_id not in grupos:
+                problema = "Uma das opções escolhidas não vale para este produto."
+                break
+            if not o.disponivel:
+                problema = f"A opção {o.nome} está esgotada."
+                break
+            escolhidas[o.grupo_id].append(o)
+        if problema is None:
+            for g in grupos.values():
+                n = len(escolhidas.get(g.id, []))
+                if n < g.min_escolhas or n > g.max_escolhas:
+                    if g.min_escolhas == g.max_escolhas:
+                        regra = f"escolha {g.min_escolhas}"
+                    elif g.min_escolhas == 0:
+                        regra = f"escolha até {g.max_escolhas}"
+                    else:
+                        regra = f"escolha de {g.min_escolhas} a {g.max_escolhas}"
+                    problema = f"{g.nome}: {regra}."
+                    break
+        if problema is not None:
+            erro(indice, produto.id, "adicionais_invalidos", f"{produto.nome}: {problema}")
+            continue
+
+        adicionais = [
+            {
+                "grupo": grupos[gid].nome,
+                "opcao_id": str(o.id),
+                "nome": o.nome,
+                "preco_extra": str(o.preco_extra),
+            }
+            for gid in grupos  # na ordem dos grupos do produto
+            for o in escolhidas.get(gid, [])
+        ]
+        extras = sum((o.preco_extra for lista in escolhidas.values() for o in lista), Decimal("0"))
+        unitario = produto.preco + extras
+        validados.append(
+            _ItemValidado(
+                produto=produto,
+                quantidade=item.quantidade,
+                adicionais=adicionais,
+                preco_unitario=produto.preco,
+                total=arredondar(unitario * item.quantidade),
+                observacao=item.observacao,
+            )
+        )
+
+    if erros:
+        raise ErroApi(
+            "itens_invalidos",
+            "Alguns itens do pedido precisam de ajuste.",
+            409,
+            {"itens": erros},
+        )
+    return validados
+
+
+async def _proximo_numero(db: AsyncSession, loja: Loja, agora_utc: datetime):  # type: ignore[no-untyped-def]
+    """Número sequencial por loja e dia (no fuso da loja), atômico."""
+    data_ref = agora_utc.astimezone(ZoneInfo(loja.fuso)).date()
+    stmt = (
+        insert(ContadorPedido)
+        .values(loja_id=loja.id, data_ref=data_ref, ultimo=1)
+        .on_conflict_do_update(
+            index_elements=["loja_id", "data_ref"],
+            set_={"ultimo": ContadorPedido.ultimo + 1},
+        )
+        .returning(ContadorPedido.ultimo)
+    )
+    return data_ref, (await db.execute(stmt)).scalar_one()
+
+
+async def _status_inicial(
+    db: AsyncSession, loja: Loja, sessao: Sessao, origem: str, itens: list[_ItemValidado]
+) -> str:
+    cfg = config_da_loja(loja)
+    if origem == "qr" and cfg.get("exigir_confirmacao_primeiro_pedido"):
+        # Até o atendente aceitar um pedido da sessão, os pedidos pelo QR aguardam.
+        ja_confirmada = await db.scalar(
+            select(Pedido.id)
+            .where(
+                Pedido.loja_id == loja.id,
+                Pedido.sessao_id == sessao.id,
+                Pedido.status.not_in(("aguardando_confirmacao", "cancelado")),
+            )
+            .limit(1)
+        )
+        if ja_confirmada is None:
+            return "aguardando_confirmacao"
+    if all(i.produto.setor_preparo == "nenhum" for i in itens):
+        return "pronto"  # nada para a cozinha preparar (ex.: só bebidas em lata)
+    return "recebido"
+
+
+async def pedido_por_chave(db: AsyncSession, loja_id: uuid.UUID, chave: str) -> Pedido | None:
+    return await db.scalar(
+        select(Pedido).where(Pedido.loja_id == loja_id, Pedido.idempotency_key == chave)
+    )
+
+
+async def criar_pedido(
+    db: AsyncSession,
+    *,
+    loja: Loja,
+    ponto: PontoAtendimento,
+    entrada: PedidoEntrada,
+    origem: str,
+    idempotency_key: str,
+    criado_por: uuid.UUID | None = None,
+    dispositivo_hash: str | None = None,
+    agora_utc: datetime | None = None,
+) -> tuple[Pedido, Sessao, bool]:
+    """Devolve (pedido, sessão, criado). `criado=False` quando a chave já existia.
+    `db` deve estar restrita à loja (RLS)."""
+    agora_utc = agora_utc or datetime.now(UTC)
+
+    existente = await pedido_por_chave(db, loja.id, idempotency_key)
+    if existente is not None:
+        return await _devolver_existente(db, existente, ponto)
+
+    itens = await _validar_itens(db, loja, entrada, agora_utc)
+    sessao = await sessao_para_pedido(db, ponto)
+    data_ref, numero = await _proximo_numero(db, loja, agora_utc)
+    pedido = Pedido(
+        loja_id=loja.id,
+        sessao_id=sessao.id,
+        data_ref=data_ref,
+        numero=numero,
+        origem=origem,
+        status=await _status_inicial(db, loja, sessao, origem, itens),
+        observacao=entrada.observacao,
+        total=sum((i.total for i in itens), Decimal("0.00")),
+        idempotency_key=idempotency_key,
+        criado_por=criado_por,
+        dispositivo_hash=dispositivo_hash,
+    )
+    db.add(pedido)
+    try:
+        await db.flush()
+    except IntegrityError:
+        # Duas requisições com a mesma chave ao mesmo tempo: a outra venceu.
+        # O rollback desfaz também o contador (sem buraco na numeração) e
+        # expira os objetos carregados: recarrega loja e ponto.
+        await db.rollback()
+        await db.refresh(loja)
+        await db.refresh(ponto)
+        existente = await pedido_por_chave(db, loja.id, idempotency_key)
+        if existente is None:
+            raise
+        return await _devolver_existente(db, existente, ponto)
+
+    db.add_all(
+        PedidoItem(
+            loja_id=loja.id,
+            pedido_id=pedido.id,
+            produto_id=i.produto.id,
+            nome_snapshot=i.produto.nome,
+            quantidade=i.quantidade,
+            unidade=i.produto.unidade,
+            preco_unitario_snapshot=i.preco_unitario,
+            adicionais_snapshot=i.adicionais,
+            total=i.total,
+            observacao=i.observacao,
+            setor_preparo=i.produto.setor_preparo,
+        )
+        for i in itens
+    )
+    await db.flush()
+    if entrada.nome_cliente and not sessao.nome_cliente:
+        sessao.nome_cliente = entrada.nome_cliente
+    sessao.ultimo_movimento_em = agora_utc
+    sessao.alerta_inatividade_em = None
+    await recalcular_sessao(db, sessao, loja, ponto.tipo)
+    await db.commit()
+    return pedido, sessao, True
+
+
+async def _devolver_existente(
+    db: AsyncSession, pedido: Pedido, ponto: PontoAtendimento
+) -> tuple[Pedido, Sessao, bool]:
+    sessao = await db.scalar(
+        select(Sessao).where(Sessao.loja_id == pedido.loja_id, Sessao.id == pedido.sessao_id)
+    )
+    if sessao is None or sessao.ponto_id != ponto.id:
+        raise ErroApi(
+            "idempotency_key_em_uso",
+            "Esta chave de pedido já foi usada em outro ponto de atendimento.",
+            409,
+        )
+    return pedido, sessao, False
+
+
+# --- Leitura ------------------------------------------------------------------------
+
+
+async def pedidos_da_sessao(db: AsyncSession, sessao: Sessao) -> list[PedidoSaida]:
+    pedidos = list(
+        await db.scalars(
+            select(Pedido)
+            .where(Pedido.loja_id == sessao.loja_id, Pedido.sessao_id == sessao.id)
+            .order_by(Pedido.criado_em, Pedido.numero)
+        )
+    )
+    itens: dict[uuid.UUID, list[PedidoItem]] = defaultdict(list)
+    if pedidos:
+        for item in await db.scalars(
+            select(PedidoItem)
+            .where(
+                PedidoItem.loja_id == sessao.loja_id,
+                PedidoItem.pedido_id.in_([p.id for p in pedidos]),
+            )
+            .order_by(PedidoItem.criado_em)
+        ):
+            itens[item.pedido_id].append(item)
+    return [pedido_saida(p, itens.get(p.id, [])) for p in pedidos]
+
+
+def pedido_saida(pedido: Pedido, itens: list[PedidoItem]) -> PedidoSaida:
+    return PedidoSaida(
+        id=pedido.id,
+        numero=pedido.numero,
+        status=pedido.status,
+        origem=pedido.origem,
+        total=pedido.total,
+        observacao=pedido.observacao,
+        criado_em=pedido.criado_em,
+        itens=[item_saida(i) for i in itens],
+    )
+
+
+async def sessao_saida(db: AsyncSession, sessao: Sessao, com_pedidos: bool = True) -> SessaoSaida:
+    return SessaoSaida(
+        id=sessao.id,
+        status=sessao.status,
+        nome_cliente=sessao.nome_cliente,
+        subtotal=sessao.subtotal,
+        taxa_servico=sessao.taxa_servico,
+        desconto=sessao.desconto,
+        total=sessao.total,
+        total_pago=sessao.total_pago,
+        pedidos=await pedidos_da_sessao(db, sessao) if com_pedidos else [],
+    )
