@@ -42,7 +42,7 @@ function detalhe(m: Mesa): string {
 <template>
   <section aria-labelledby="t-mesas">
     <div class="cabeca">
-      <h2 id="t-mesas">Mesas <small>{{ ocupadas }} ocupadas</small></h2>
+      <h2 id="t-mesas">Mesas <small>{{ ocupadas }} {{ ocupadas === 1 ? "ocupada" : "ocupadas" }}</small></h2>
       <div class="filtros" role="group" aria-label="Filtrar mesas">
         <button
           v-for="f in (['todas', 'ocupadas', 'livres'] as const)"
