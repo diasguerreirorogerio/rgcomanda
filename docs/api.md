@@ -137,9 +137,9 @@ servidos em `/api/arquivos/...`.
 
 ### Público: cardápio
 
-`GET /api/publico/lojas/{slug}/cardapio`: sem login. Loja inexistente ou
-suspensa: 404 `loja_nao_encontrada`. Na Fase 4 o mesmo conteúdo passa a ser
-servido também por `GET /api/publico/{qr_token}/cardapio`.
+`GET /api/publico/lojas/{slug}/cardapio`: sem login, só leitura (link para
+divulgar o cardápio). Loja inexistente ou suspensa: 404 `loja_nao_encontrada`.
+O mesmo conteúdo sai em `GET /api/publico/{qr_token}/cardapio`.
 
 ```json
 {
@@ -168,6 +168,77 @@ servido também por `GET /api/publico/{qr_token}/cardapio`.
   no admin do cardápio; `disponivel_agora` é calculado a cada requisição. A
   resposta tem `ETag` e `Cache-Control: no-cache`: com `If-None-Match` igual, a
   API devolve 304 sem corpo. Com o Redis fora, o cardápio é lido direto do banco.
+
+### Admin: pontos de atendimento e QR Codes (dono, gerente)
+
+| Método | Caminho | |
+|---|---|---|
+| GET | `/api/admin/pontos` | lista em ordem natural (Mesa 2 antes de Mesa 10), com `qr_token` e `url` |
+| POST | `/api/admin/pontos` | `{tipo: mesa\|balcao\|totem, identificador, ativo}`; nome repetido: 409 `identificador_em_uso` |
+| POST | `/api/admin/pontos/lote` | `{tipo, prefixo, inicio, fim}` → "Mesa 01" … (até 200 por vez; pula os que já existem) |
+| PATCH | `/api/admin/pontos/{id}` | tipo, identificador, ativo |
+| POST | `/api/admin/pontos/{id}/regenerar-token` | QR novo; o antigo para de funcionar |
+| DELETE | `/api/admin/pontos/{id}` | só sem histórico; com sessões: 409 `ponto_com_historico` (desative) |
+| GET | `/api/admin/pontos/{id}/qrcode.png` | PNG com o nome do ponto |
+| GET | `/api/admin/pontos/qrcodes.pdf?ids=…` | A4, 6 por folha, com linhas de corte; sem `ids`, todos os ativos |
+
+O `qr_token` tem 24 caracteres aleatórios (144 bits); a URL do QR é
+`{PUBLIC_BASE_URL}/m/{qr_token}`.
+
+### Público: mesa, balcão e pedido (via `qr_token`)
+
+A loja vem sempre do QR. Token inexistente, ponto inativo ou loja suspensa:
+404 `qr_invalido`.
+
+| Método | Caminho | |
+|---|---|---|
+| GET | `/api/publico/{qr_token}` | `{loja: {nome, logo_url, cor_primaria, mensagem_boas_vindas, aberta, …}, ponto: {tipo, identificador}, sessao}` |
+| GET | `/api/publico/{qr_token}/cardapio` | igual ao cardápio por slug (com ETag) |
+| GET | `/api/publico/{qr_token}/sessao` | sessão com pedidos e totais; sem sessão: 404 `sessao_nao_encontrada` |
+| POST | `/api/publico/{qr_token}/pedidos` | cria o pedido (header `Idempotency-Key` obrigatório) |
+
+**Sessão.** Abrir o QR não cria sessão: ela nasce no primeiro pedido, para que
+quem só olha o cardápio não ocupe a mesa. Mesa reaproveita a sessão `aberta`
+ou `conta_solicitada`; todos na mesa veem a mesma conta. Balcão e totem abrem
+uma sessão por pedido e devolvem `sessao_token`; o aparelho manda esse valor no
+header `X-Sessao` para acompanhar o próprio pedido (sem ele, `sessao` vem nula).
+
+**Pedido.**
+
+```http
+POST /api/publico/{qr_token}/pedidos
+Idempotency-Key: 6f1c…  (8 a 100 caracteres)
+
+{ "itens": [{ "produto_id": "…", "quantidade": "2", "opcoes": ["<id opção>"], "observacao": "sem cebola" }],
+  "observacao": null, "nome_cliente": "Ana" }
+```
+
+Resposta 201 (novo) ou 200 (mesma chave de antes, mesmo pedido):
+`{pedido: {id, numero, status, origem, total, itens: [...]}, sessao: {...}, sessao_token}`.
+
+- Preço e total vêm do cardápio vigente no servidor; qualquer preço enviado é
+  ignorado. Item guarda nome, preço e adicionais da hora (snapshot).
+- Quantidade: `un` inteira de 1 a 99; `kg` maior que zero com até 3 casas.
+  Total do item = (preço + adicionais) × quantidade, half-up em 2 casas.
+- Erros por item (409 `itens_invalidos`, `detalhes.itens[]` com `indice`,
+  `produto_id`, `erro`, `mensagem`): `produto_inexistente`,
+  `produto_indisponivel` (esgotado ou categoria oculta), `fora_do_horario`,
+  `quantidade_invalida`, `adicionais_invalidos` (mínimo/máximo do grupo,
+  opção repetida, esgotada ou de outro produto).
+- Loja fora do horário de funcionamento: 409 `loja_fechada`.
+- Mesma chave usada em outro ponto: 409 `idempotency_key_em_uso`.
+- Número do pedido: sequencial por loja e dia (no fuso da loja).
+- Status inicial: `aguardando_confirmacao` se a loja exige confirmação e a
+  sessão ainda não teve pedido aceito; `pronto` se todos os itens são de setor
+  `nenhum`; senão `recebido`. (Pagamento antecipado entra com o Pix, Fase 8.)
+- Totais da sessão: subtotal dos itens não cancelados; taxa de serviço (% da
+  config) só em mesa; total = subtotal + taxa − desconto.
+- Rate limit: 10 pedidos/min por ponto e 20/min por IP (429).
+
+**Sessões paradas (worker, a cada 10 min).** Sem movimento há
+`sessao_inatividade_horas` (padrão 6): sem pedidos válidos, é cancelada; com
+valor em aberto, ganha `alerta_inatividade_em` para o caixa. O nome do cliente
+é apagado 30 dias após o fechamento.
 
 ## Isolamento entre lojas
 
