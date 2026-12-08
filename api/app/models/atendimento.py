@@ -147,6 +147,11 @@ class Pedido(IdMixin, LojaMixin, TimestampMixin, Base):
     )
     dispositivo_hash: Mapped[str | None] = mapped_column(String(64))
     confirmado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Marcos de tempo (tempo de preparo nos relatórios).
+    preparo_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    pronto_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    entregue_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancelado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class PedidoItem(IdMixin, LojaMixin, TimestampMixin, Base):
@@ -185,3 +190,28 @@ class PedidoItem(IdMixin, LojaMixin, TimestampMixin, Base):
     cancelado_por: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("usuario.id", ondelete="SET NULL")
     )
+
+
+TIPOS_CHAMADO = ("garcom", "conta")
+
+
+class Chamado(IdMixin, LojaMixin, TimestampMixin, Base):
+    """Cliente chamou o garçom ou pediu a conta."""
+
+    __tablename__ = "chamado"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["loja_id", "sessao_id"], ["sessao.loja_id", "sessao.id"], ondelete="CASCADE"
+        ),
+        Index("ix_chamado_loja_id_status", "loja_id", "status"),
+        CheckConstraint(f"tipo IN ({_em(TIPOS_CHAMADO)})", name="tipo"),
+        CheckConstraint("status IN ('aberto', 'atendido')", name="status"),
+    )
+
+    sessao_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    tipo: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(10), server_default="aberto", default="aberto")
+    atendido_por: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("usuario.id", ondelete="SET NULL")
+    )
+    atendido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

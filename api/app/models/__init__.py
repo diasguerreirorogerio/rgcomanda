@@ -1,6 +1,7 @@
 """Importa todos os modelos para que o Alembic os enxergue."""
 
 from app.models.atendimento import (
+    Chamado,
     ContadorPedido,
     Pedido,
     PedidoItem,
@@ -16,13 +17,16 @@ from app.models.cardapio import (
     ProdutoGrupoAdicional,
     Sugestao,
 )
+from app.models.evento import Evento
 from app.models.loja import Loja
 from app.models.usuario import RefreshToken, Usuario
 
 __all__ = [
     "Base",
     "Categoria",
+    "Chamado",
     "ContadorPedido",
+    "Evento",
     "GrupoAdicional",
     "Loja",
     "OpcaoAdicional",
