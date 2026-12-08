@@ -14,7 +14,7 @@ from app.db import engine
 from app.erros import registrar_handlers
 from app.logs import configurar_logs
 from app.redis import close_redis
-from app.routers import admin, admin_cardapio, auth, health, publico
+from app.routers import admin, admin_cardapio, admin_pontos, auth, health, publico
 from app.services.armazenamento import URL_BASE
 
 
@@ -46,7 +46,14 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     registrar_handlers(app)
-    for r in (health.router, auth.router, admin.router, admin_cardapio.router, publico.router):
+    for r in (
+        health.router,
+        auth.router,
+        admin.router,
+        admin_cardapio.router,
+        admin_pontos.router,
+        publico.router,
+    ):
         app.include_router(r, prefix="/api")
     _montar_arquivos(app, s)
     return app
