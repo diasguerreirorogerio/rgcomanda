@@ -6,13 +6,17 @@
   nunca de parâmetro livre.
 """
 
+import asyncio
 import hashlib
 import json
+import time
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Header, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +26,8 @@ from app.models import Loja, PontoAtendimento, Sessao
 from app.ratelimit import limitar
 from app.schemas.pedido import PedidoCriado, PedidoEntrada
 from app.services.cardapio import aplicar_horario, obter_estrutura
+from app.services.chamados import criar_chamado
+from app.services.eventos import assinatura, para_cliente, proxima
 from app.services.pedido import (
     criar_pedido,
     hash_dispositivo,
@@ -196,3 +202,91 @@ async def enviar_pedido(
         sessao_token=sessao.token_acesso if ponto.tipo != "mesa" else None,
     )
     return JSONResponse(corpo.model_dump(mode="json"), status_code=201 if criado else 200)
+
+
+# --- Chamados ------------------------------------------------------------------------
+
+
+class ChamadoEntrada(BaseModel):
+    tipo: Literal["garcom", "conta"]
+
+
+@router.post("/{qr_token}/chamados")
+async def chamar(
+    qr_token: str,
+    entrada: ChamadoEntrada,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    x_sessao: str | None = Header(default=None),
+) -> JSONResponse:
+    """Chamar o garçom ou pedir a conta. Tocar de novo não duplica o chamado."""
+    _, ponto = await _resolver_qr(db, qr_token)
+    await limitar(f"chamado:ponto:{ponto.id}", 6)
+    await limitar(f"chamado:ip:{_ip(request)}", 12)
+    sessao = await _sessao_visivel(db, ponto, x_sessao)
+    chamado, sessao, criado = await criar_chamado(db, ponto=ponto, sessao=sessao, tipo=entrada.tipo)
+    corpo = {
+        "chamado": {"id": str(chamado.id), "tipo": chamado.tipo, "status": chamado.status},
+        "sessao": (await sessao_saida(db, sessao)).model_dump(mode="json"),
+    }
+    return JSONResponse(corpo, status_code=201 if criado else 200)
+
+
+# --- Tempo real (SSE) ----------------------------------------------------------------
+
+SSE_PING_S = 15
+SSE_DURACAO_MAX_S = 3600  # o navegador reconecta sozinho
+
+
+def _sse(evento: str, dados: dict[str, Any]) -> str:
+    return f"event: {evento}\ndata: {json.dumps(dados, ensure_ascii=False)}\n\n"
+
+
+async def fluxo_cliente(
+    request: Request,
+    loja_id: Any,
+    ponto_id: Any,
+    tipo_ponto: str,
+    sessao_id: Any,
+    *,
+    duracao_max_s: float = SSE_DURACAO_MAX_S,
+    espera_s: float = 1.0,
+) -> AsyncIterator[str]:
+    """Eventos do ponto para o cliente. Mensagens curtas: o cliente recarrega
+    a sessão ao receber `pedido` ou `chamado`."""
+    async with assinatura(loja_id) as ps:
+        yield f"retry: 3000\n\n{_sse('ola', {})}"
+        inicio = ultimo_ping = time.monotonic()
+        while time.monotonic() - inicio < duracao_max_s:
+            if await request.is_disconnected():
+                break
+            ev = await proxima(ps, espera_s)
+            if ev is not None:
+                msg = para_cliente(ev, ponto_id, tipo_ponto, sessao_id)
+                if msg is not None:
+                    yield _sse(msg["tipo"].split(".")[0], msg)
+            if time.monotonic() - ultimo_ping >= SSE_PING_S:
+                ultimo_ping = time.monotonic()
+                yield ": ping\n\n"
+            await asyncio.sleep(0)
+
+
+@router.get("/{qr_token}/eventos")
+async def eventos_do_qr(
+    qr_token: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    sessao: str | None = Query(default=None, max_length=64),
+) -> StreamingResponse:
+    """SSE com o andamento dos pedidos e chamados do ponto. Balcão/totem:
+    `?sessao=<sessao_token>` (o EventSource não envia headers)."""
+    loja, ponto = await _resolver_qr(db, qr_token)
+    await limitar(f"sse:ip:{_ip(request)}", 30)
+    s = await _sessao_visivel(db, ponto, sessao)
+    loja_id, ponto_id, tipo, sessao_id = loja.id, ponto.id, ponto.tipo, (s.id if s else None)
+    await db.close()  # conexão longa: não segura conexão do banco
+    return StreamingResponse(
+        fluxo_cliente(request, loja_id, ponto_id, tipo, sessao_id, duracao_max_s=SSE_DURACAO_MAX_S),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

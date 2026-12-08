@@ -17,6 +17,7 @@ rodam com o papel da conexão e não sofrem RLS: use-as só em código de sistem
 
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 
 from fastapi import Depends, Header
 from sqlalchemy import event, select, text
@@ -61,6 +62,7 @@ class Principal:
     perfil: str
     nome: str
     email: str
+    expira_em: datetime | None = None
 
 
 def _extrair_bearer(authorization: str | None) -> str | None:
@@ -70,12 +72,9 @@ def _extrair_bearer(authorization: str | None) -> str | None:
     return token if tipo.lower() == "bearer" and token else None
 
 
-async def principal_atual(
-    authorization: str | None = Header(default=None),
-    db: AsyncSession = Depends(get_db),
-) -> Principal:
-    """Valida o JWT e confere no banco se usuário e loja seguem ativos."""
-    token = _extrair_bearer(authorization)
+async def principal_do_token(db: AsyncSession, token: str | None) -> Principal:
+    """Valida o JWT e confere no banco se usuário e loja seguem ativos.
+    Usado pelas rotas HTTP e pelo WebSocket."""
     claims = decodificar_access_token(token) if token else None
     if claims is None:
         raise ErroApi("nao_autenticado", "Faça login para continuar.", 401)
@@ -106,7 +105,15 @@ async def principal_atual(
         perfil=usuario.perfil,
         nome=usuario.nome,
         email=usuario.email,
+        expira_em=claims.expira_em,
     )
+
+
+async def principal_atual(
+    authorization: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> Principal:
+    return await principal_do_token(db, _extrair_bearer(authorization))
 
 
 def exigir_perfil(*perfis: str):  # type: ignore[no-untyped-def]

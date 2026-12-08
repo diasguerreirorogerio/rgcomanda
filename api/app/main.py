@@ -14,7 +14,17 @@ from app.db import engine
 from app.erros import registrar_handlers
 from app.logs import configurar_logs
 from app.redis import close_redis
-from app.routers import admin, admin_cardapio, admin_pontos, auth, health, publico
+from app.routers import (
+    admin,
+    admin_cardapio,
+    admin_pontos,
+    atendente,
+    auth,
+    health,
+    painel,
+    publico,
+    tempo_real,
+)
 from app.services.armazenamento import URL_BASE
 
 
@@ -53,6 +63,9 @@ def create_app() -> FastAPI:
         admin_cardapio.router,
         admin_pontos.router,
         publico.router,
+        painel.router,
+        atendente.router,
+        tempo_real.router,
     ):
         app.include_router(r, prefix="/api")
     _montar_arquivos(app, s)
