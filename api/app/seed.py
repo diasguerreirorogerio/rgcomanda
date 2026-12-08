@@ -18,6 +18,8 @@ from app.logs import configurar_logs
 from app.models import Loja, Usuario
 from app.models.loja import CONFIG_PADRAO
 from app.security import hash_senha
+from app.services.cardapio import invalidar_cache
+from app.services.cardapio_exemplo import criar_cardapio_exemplo
 
 log = logging.getLogger("app.seed")
 
@@ -98,7 +100,11 @@ async def main() -> None:
         if s.is_dev:
             loja = await seed_loja_exemplo(db)
             await seed_usuarios_exemplo(db, loja)
+            if await criar_cardapio_exemplo(db, loja.id):
+                log.info("seed_cardapio_criado", extra={"loja_id": str(loja.id)})
         await db.commit()
+        if s.is_dev:
+            await invalidar_cache(loja.id)
     await engine.dispose()
 
 
