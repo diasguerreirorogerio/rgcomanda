@@ -1,0 +1,42 @@
+"""Tabela `loja`: cada estabelecimento atendido pela plataforma."""
+
+from typing import Any
+
+from sqlalchemy import Boolean, CheckConstraint, String, text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models.base import Base, IdMixin, TimestampMixin
+
+PLANOS = ("free", "basico", "pro")
+
+CONFIG_PADRAO: dict[str, Any] = {
+    "exigir_pagamento_antecipado": False,
+    "aceitar_pagar_no_caixa": True,
+    "taxa_servico_pct": "10.00",
+    "exigir_confirmacao_primeiro_pedido": False,
+    "cozinha_alerta_amarelo_min": 10,
+    "cozinha_alerta_vermelho_min": 20,
+    "sessao_inatividade_horas": 6,
+    "horario_funcionamento": {},
+    "mensagem_boas_vindas": "",
+}
+
+
+class Loja(IdMixin, TimestampMixin, Base):
+    __tablename__ = "loja"
+    __table_args__ = (CheckConstraint("plano IN ('free', 'basico', 'pro')", name="plano"),)
+
+    nome: Mapped[str] = mapped_column(String(120))
+    slug: Mapped[str] = mapped_column(String(60), unique=True)
+    cnpj: Mapped[str | None] = mapped_column(String(18))
+    telefone: Mapped[str | None] = mapped_column(String(20))
+    endereco: Mapped[str | None] = mapped_column(String(255))
+    logo_url: Mapped[str | None] = mapped_column(String(500))
+    cor_primaria: Mapped[str] = mapped_column(String(7), server_default="#C2410C")
+    fuso: Mapped[str] = mapped_column(String(40), server_default="America/Sao_Paulo")
+    ativo: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    plano: Mapped[str] = mapped_column(String(10), server_default="free")
+    config: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, server_default=text("'{}'::jsonb"), default=dict
+    )
