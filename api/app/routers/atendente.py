@@ -20,7 +20,12 @@ from app.schemas.pedido import PedidoCriado, PedidoEntrada
 from app.services import atendimento
 from app.services.cardapio import aplicar_horario, obter_estrutura
 from app.services.chamados import atender_chamado
-from app.services.pedido import criar_pedido, sessao_saida, validar_idempotency_key
+from app.services.pedido import (
+    criar_pedido,
+    pedido_saida,
+    sessao_saida,
+    validar_idempotency_key,
+)
 from app.tenancy import Principal, db_loja, exigir_perfil
 
 router = APIRouter(prefix="/atendente", tags=["atendente"])
@@ -82,6 +87,60 @@ async def atualizar_chamado(
     chamado, ponto = linha
     await atender_chamado(db, chamado=chamado, usuario_id=ator.usuario_id)
     return _saida(chamado, ponto)
+
+
+# --- Pedidos que pedem ação do salão ---------------------------------------------------
+
+
+@router.get("/pedidos")
+async def pedidos_pendentes(
+    ator: Principal = Depends(salao), db: AsyncSession = Depends(db_loja)
+) -> list[dict[str, Any]]:
+    """Pedidos aguardando confirmação e prontos para entregar, das contas abertas,
+    mais antigos primeiro. Inclui itens sem preparo (ex.: bebidas), que o painel
+    da cozinha não mostra."""
+    linhas = (
+        await db.execute(
+            select(Pedido, Sessao, PontoAtendimento)
+            .join(Sessao, and_(Sessao.loja_id == Pedido.loja_id, Sessao.id == Pedido.sessao_id))
+            .join(
+                PontoAtendimento,
+                and_(
+                    PontoAtendimento.loja_id == Sessao.loja_id,
+                    PontoAtendimento.id == Sessao.ponto_id,
+                ),
+            )
+            .where(
+                Pedido.loja_id == ator.loja_id,
+                Pedido.status.in_(("aguardando_confirmacao", "pronto")),
+                Sessao.status.in_(STATUS_SESSAO_ATIVA),
+            )
+            .order_by(Pedido.criado_em)
+            .limit(200)
+        )
+    ).all()
+    itens: dict[uuid.UUID, list[PedidoItem]] = defaultdict(list)
+    if linhas:
+        for item in await db.scalars(
+            select(PedidoItem)
+            .where(
+                PedidoItem.loja_id == ator.loja_id,
+                PedidoItem.pedido_id.in_([p.id for p, _, _ in linhas]),
+                PedidoItem.status == "normal",
+            )
+            .order_by(PedidoItem.criado_em)
+        ):
+            itens[item.pedido_id].append(item)
+    saida = []
+    for pedido, sessao, ponto in linhas:
+        corpo = pedido_saida(pedido, itens[pedido.id]).model_dump(mode="json")
+        corpo.update(
+            sessao_id=str(sessao.id),
+            pronto_em=pedido.pronto_em.isoformat() if pedido.pronto_em else None,
+            ponto={"id": str(ponto.id), "tipo": ponto.tipo, "identificador": ponto.identificador},
+        )
+        saida.append(corpo)
+    return saida
 
 
 # --- Mesas ---------------------------------------------------------------------------

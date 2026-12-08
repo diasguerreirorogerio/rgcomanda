@@ -470,3 +470,19 @@ async def test_outra_loja_nao_mexe(  # type: ignore[no-untyped-def]
     pedido = await db.get(Pedido, alvo["pedido"]["id"])
     await db.refresh(pedido)
     assert pedido.status == "aguardando_confirmacao"
+
+
+async def test_pedidos_pendentes_do_salao(client: AsyncClient, db: AsyncSession) -> None:
+    _, h, _, burger, refri, m1, m2, _ = await _cenario(
+        db, client, exigir_confirmacao_primeiro_pedido=True
+    )
+    aguardando = (await _pedido_qr(client, m1, burger))["pedido"]
+    pronto = (await _lancar(client, h, m2, refri))["pedido"]  # só bebida: já nasce pronto
+    await _lancar(client, h, m2, burger)  # recebido: não aparece
+    r = await client.get("/api/atendente/pedidos", headers=h)
+    assert r.status_code == 200
+    por_id = {p["id"]: p for p in r.json()}
+    assert set(por_id) == {aguardando["id"], pronto["id"]}
+    assert por_id[aguardando["id"]]["ponto"]["identificador"] == "Mesa 01"
+    assert por_id[pronto["id"]]["itens"][0]["nome"] == "Refri"
+    assert por_id[pronto["id"]]["pronto_em"] is not None
