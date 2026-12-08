@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import and_, exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.erros import ErroApi
 from app.models import Loja, Pedido, PedidoItem, PontoAtendimento, Sessao
 from app.models.atendimento import STATUS_SESSAO_ATIVA
 from app.models.loja import CONFIG_PADRAO
@@ -44,7 +45,9 @@ async def sessao_ativa_do_ponto(db: AsyncSession, ponto: PontoAtendimento) -> Se
     )
 
 
-async def sessao_para_pedido(db: AsyncSession, ponto: PontoAtendimento) -> Sessao:
+async def sessao_para_pedido(
+    db: AsyncSession, ponto: PontoAtendimento, sessao: Sessao | None = None
+) -> Sessao:
     """Mesa: reaproveita a sessão aberta (ou conta pedida) ou cria uma.
     Balcão/totem: cada pedido abre uma sessão nova de pedido único.
 
@@ -53,6 +56,12 @@ async def sessao_para_pedido(db: AsyncSession, ponto: PontoAtendimento) -> Sessa
     await db.execute(
         select(PontoAtendimento.id).where(PontoAtendimento.id == ponto.id).with_for_update()
     )
+    if sessao is not None:
+        # O atendente lança numa sessão escolhida (ex.: um pedido de balcão).
+        await db.refresh(sessao)
+        if sessao.ponto_id != ponto.id or sessao.status not in STATUS_SESSAO_ATIVA:
+            raise ErroApi("sessao_encerrada", "Este atendimento já foi encerrado.", 409)
+        return sessao
     if ponto.tipo == "mesa":
         existente = await sessao_ativa_do_ponto(db, ponto)
         if existente is not None:

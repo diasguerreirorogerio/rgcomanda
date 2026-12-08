@@ -290,6 +290,7 @@ async def criar_pedido(
     criado_por: uuid.UUID | None = None,
     dispositivo_hash: str | None = None,
     agora_utc: datetime | None = None,
+    sessao: Sessao | None = None,
 ) -> tuple[Pedido, Sessao, bool]:
     """Devolve (pedido, sessão, criado). `criado=False` quando a chave já existia.
     `db` deve estar restrita à loja (RLS)."""
@@ -300,7 +301,7 @@ async def criar_pedido(
         return await _devolver_existente(db, existente, ponto)
 
     itens = await _validar_itens(db, loja, entrada, agora_utc)
-    sessao = await sessao_para_pedido(db, ponto)
+    sessao = await sessao_para_pedido(db, ponto, sessao)
     data_ref, numero = await _proximo_numero(db, loja, agora_utc)
     pedido = Pedido(
         loja_id=loja.id,

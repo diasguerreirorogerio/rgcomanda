@@ -25,11 +25,13 @@ async def chamado_aberto(db: AsyncSession, sessao: Sessao, tipo: str) -> Chamado
 
 async def tipos_abertos(db: AsyncSession, sessao: Sessao) -> list[str]:
     return sorted(
-        await db.scalars(
-            select(Chamado.tipo).where(
-                Chamado.loja_id == sessao.loja_id,
-                Chamado.sessao_id == sessao.id,
-                Chamado.status == "aberto",
+        set(
+            await db.scalars(
+                select(Chamado.tipo).where(
+                    Chamado.loja_id == sessao.loja_id,
+                    Chamado.sessao_id == sessao.id,
+                    Chamado.status == "aberto",
+                )
             )
         )
     )

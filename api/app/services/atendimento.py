@@ -1,0 +1,303 @@
+"""Operações do salão (Fase 6): confirmar e cancelar pedidos, cancelar itens,
+transferir e juntar mesas. Todas geram evento de auditoria e avisam as telas."""
+
+import uuid
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.erros import ErroApi
+from app.models import Chamado, Loja, Pedido, PedidoItem, PontoAtendimento, Sessao
+from app.models.atendimento import STATUS_SESSAO_ATIVA
+from app.services.eventos import publicar, registrar
+from app.services.pedido import avisar_pedido
+from app.services.sessao import recalcular_sessao, sessao_ativa_do_ponto
+
+
+async def _ponto_da_sessao(db: AsyncSession, sessao: Sessao) -> PontoAtendimento:
+    return await db.scalar(
+        select(PontoAtendimento).where(
+            PontoAtendimento.loja_id == sessao.loja_id, PontoAtendimento.id == sessao.ponto_id
+        )
+    )
+
+
+async def obter_sessao(db: AsyncSession, loja_id: uuid.UUID, sessao_id: uuid.UUID) -> Sessao:
+    s = await db.scalar(select(Sessao).where(Sessao.loja_id == loja_id, Sessao.id == sessao_id))
+    if s is None:
+        raise ErroApi("nao_encontrado", "Atendimento não encontrado.", 404)
+    return s
+
+
+def exigir_ativa(sessao: Sessao) -> None:
+    if sessao.status not in STATUS_SESSAO_ATIVA:
+        raise ErroApi("sessao_encerrada", "Este atendimento já foi encerrado.", 409)
+
+
+async def _itens(db: AsyncSession, pedido: Pedido) -> list[PedidoItem]:
+    return list(
+        await db.scalars(
+            select(PedidoItem).where(
+                PedidoItem.loja_id == pedido.loja_id, PedidoItem.pedido_id == pedido.id
+            )
+        )
+    )
+
+
+async def _recalcular(db: AsyncSession, loja: Loja, sessao: Sessao) -> None:
+    ponto = await _ponto_da_sessao(db, sessao)
+    await recalcular_sessao(db, sessao, loja, ponto.tipo)
+
+
+async def avisar_sessao(loja_id: uuid.UUID, sessao: Sessao, *pontos: uuid.UUID) -> None:
+    for ponto_id in dict.fromkeys(pontos):  # sem repetir, na ordem
+        await publicar(loja_id, "sessao.atualizada", sessao_id=sessao.id, ponto_id=ponto_id)
+
+
+# --- Confirmar ------------------------------------------------------------------------
+
+
+async def confirmar_pedido(
+    db: AsyncSession, *, loja: Loja, pedido: Pedido, usuario_id: uuid.UUID
+) -> Pedido:
+    """Pedido pelo QR aguardando aceite vai para a produção (ou direto para
+    pronto, se nada precisa ser preparado)."""
+    if pedido.status != "aguardando_confirmacao":
+        raise ErroApi("pedido_ja_confirmado", "Este pedido não está aguardando confirmação.", 409)
+    agora = datetime.now(UTC)
+    itens = [i for i in await _itens(db, pedido) if i.status == "normal"]
+    pedido.status = "pronto" if all(i.setor_preparo == "nenhum" for i in itens) else "recebido"
+    pedido.confirmado_em = agora
+    if pedido.status == "pronto":
+        pedido.pronto_em = agora
+    registrar(
+        db,
+        loja.id,
+        "pedido.confirmado",
+        ref_tabela="pedido",
+        ref_id=pedido.id,
+        usuario_id=usuario_id,
+        dados={"status": pedido.status},
+    )
+    sessao = await obter_sessao(db, loja.id, pedido.sessao_id)
+    await db.commit()
+    await avisar_pedido(pedido, sessao.ponto_id, "pedido.atualizado")
+    return pedido
+
+
+# --- Cancelar ------------------------------------------------------------------------
+
+
+async def _aplicar_cancelamento(
+    db: AsyncSession,
+    *,
+    loja: Loja,
+    pedido: Pedido,
+    itens: list[PedidoItem],
+    motivo: str,
+    usuario_id: uuid.UUID,
+) -> Sessao:
+    agora = datetime.now(UTC)
+    for item in itens:
+        item.status = "cancelado"
+        item.motivo_cancelamento = motivo
+        item.cancelado_por = usuario_id
+    restantes = [i for i in await _itens(db, pedido) if i.status == "normal"]
+    pedido.total = sum((i.total for i in restantes), Decimal("0.00"))
+    if not restantes:
+        pedido.status = "cancelado"
+        pedido.cancelado_em = agora
+    sessao = await obter_sessao(db, loja.id, pedido.sessao_id)
+    sessao.ultimo_movimento_em = agora
+    await db.flush()
+    await _recalcular(db, loja, sessao)
+    return sessao
+
+
+async def cancelar_item(
+    db: AsyncSession, *, loja: Loja, item: PedidoItem, motivo: str, usuario_id: uuid.UUID
+) -> tuple[Pedido, Sessao]:
+    if item.status == "cancelado":
+        raise ErroApi("item_ja_cancelado", "Este item já foi cancelado.", 409)
+    pedido = await db.scalar(
+        select(Pedido).where(Pedido.loja_id == loja.id, Pedido.id == item.pedido_id)
+    )
+    sessao = await obter_sessao(db, loja.id, pedido.sessao_id)
+    exigir_ativa(sessao)
+    sessao = await _aplicar_cancelamento(
+        db, loja=loja, pedido=pedido, itens=[item], motivo=motivo, usuario_id=usuario_id
+    )
+    registrar(
+        db,
+        loja.id,
+        "item.cancelado",
+        ref_tabela="pedido_item",
+        ref_id=item.id,
+        usuario_id=usuario_id,
+        dados={
+            "pedido_id": str(pedido.id),
+            "numero": pedido.numero,
+            "nome": item.nome_snapshot,
+            "quantidade": str(item.quantidade),
+            "total": str(item.total),
+            "motivo": motivo,
+        },
+    )
+    await db.commit()
+    await avisar_pedido(pedido, sessao.ponto_id, "pedido.atualizado")
+    return pedido, sessao
+
+
+async def cancelar_pedido(
+    db: AsyncSession, *, loja: Loja, pedido: Pedido, motivo: str, usuario_id: uuid.UUID
+) -> tuple[Pedido, Sessao]:
+    """Cancela todos os itens (ex.: recusar um pedido falso pelo QR)."""
+    if pedido.status == "cancelado":
+        raise ErroApi("pedido_ja_cancelado", "Este pedido já foi cancelado.", 409)
+    sessao = await obter_sessao(db, loja.id, pedido.sessao_id)
+    exigir_ativa(sessao)
+    itens = [i for i in await _itens(db, pedido) if i.status == "normal"]
+    anterior = pedido.status
+    sessao = await _aplicar_cancelamento(
+        db, loja=loja, pedido=pedido, itens=itens, motivo=motivo, usuario_id=usuario_id
+    )
+    registrar(
+        db,
+        loja.id,
+        "pedido.cancelado",
+        ref_tabela="pedido",
+        ref_id=pedido.id,
+        usuario_id=usuario_id,
+        dados={
+            "numero": pedido.numero,
+            "status_anterior": anterior,
+            "motivo": motivo,
+            "itens": len(itens),
+        },
+    )
+    await db.commit()
+    await avisar_pedido(pedido, sessao.ponto_id, "pedido.atualizado")
+    return pedido, sessao
+
+
+# --- Transferir e juntar --------------------------------------------------------------
+
+
+async def transferir(
+    db: AsyncSession,
+    *,
+    loja: Loja,
+    sessao: Sessao,
+    destino: PontoAtendimento,
+    usuario_id: uuid.UUID,
+) -> Sessao:
+    """Leva a conta inteira (pedidos e chamados) para outra mesa livre."""
+    exigir_ativa(sessao)
+    if not destino.ativo:
+        raise ErroApi("ponto_inativo", "Esse ponto está desativado.", 409)
+    if destino.id == sessao.ponto_id:
+        raise ErroApi("mesmo_ponto", "O atendimento já está nesse ponto.", 409)
+    # Trava as duas mesas para ninguém abrir conta no destino no meio da troca.
+    await db.execute(
+        select(PontoAtendimento.id)
+        .where(
+            PontoAtendimento.loja_id == loja.id,
+            PontoAtendimento.id.in_([sessao.ponto_id, destino.id]),
+        )
+        .order_by(PontoAtendimento.id)
+        .with_for_update()
+    )
+    if destino.tipo == "mesa" and await sessao_ativa_do_ponto(db, destino) is not None:
+        raise ErroApi(
+            "mesa_ocupada",
+            f"{destino.identificador} já tem conta aberta. Use “Juntar mesas”.",
+            409,
+        )
+    origem_id = sessao.ponto_id
+    sessao.ponto_id = destino.id
+    sessao.ultimo_movimento_em = datetime.now(UTC)
+    await db.flush()
+    await recalcular_sessao(db, sessao, loja, destino.tipo)  # taxa só vale em mesa
+    registrar(
+        db,
+        loja.id,
+        "sessao.transferida",
+        ref_tabela="sessao",
+        ref_id=sessao.id,
+        usuario_id=usuario_id,
+        dados={
+            "de": str(origem_id),
+            "para": str(destino.id),
+            "para_identificador": destino.identificador,
+        },
+    )
+    await db.commit()
+    await avisar_sessao(loja.id, sessao, origem_id, destino.id)
+    return sessao
+
+
+async def juntar(
+    db: AsyncSession,
+    *,
+    loja: Loja,
+    destino: Sessao,
+    origens: list[Sessao],
+    usuario_id: uuid.UUID,
+) -> Sessao:
+    """Junta as contas de outras mesas na conta de destino. As contas de
+    origem ficam canceladas (vazias), com o registro de para onde foram."""
+    exigir_ativa(destino)
+    if not origens:
+        raise ErroApi("sem_origem", "Escolha ao menos uma mesa para juntar.", 400)
+    for o in origens:
+        exigir_ativa(o)
+        if o.id == destino.id:
+            raise ErroApi("mesma_sessao", "Não dá para juntar uma conta com ela mesma.", 409)
+    ids = [o.id for o in origens]
+    agora = datetime.now(UTC)
+    for modelo in (Pedido, Chamado):
+        await db.execute(
+            update(modelo)
+            .where(modelo.loja_id == loja.id, modelo.sessao_id.in_(ids))
+            .values(sessao_id=destino.id)
+            .execution_options(synchronize_session=False)
+        )
+    for o in origens:
+        destino.desconto += o.desconto
+        destino.total_pago += o.total_pago
+        if o.nome_cliente and not destino.nome_cliente:
+            destino.nome_cliente = o.nome_cliente
+        if o.pessoas:
+            destino.pessoas = min(99, (destino.pessoas or 0) + o.pessoas)
+        o.status = "cancelada"
+        o.fechada_em = agora
+        o.subtotal = o.taxa_servico = o.desconto = o.total = o.total_pago = Decimal("0.00")
+    destino.ultimo_movimento_em = agora
+    if await db.scalar(
+        select(func.count())
+        .select_from(Chamado)
+        .where(
+            Chamado.loja_id == loja.id,
+            Chamado.sessao_id == destino.id,
+            Chamado.tipo == "conta",
+            Chamado.status == "aberto",
+        )
+    ):
+        destino.status = "conta_solicitada"
+    await db.flush()
+    await _recalcular(db, loja, destino)
+    registrar(
+        db,
+        loja.id,
+        "sessao.juntada",
+        ref_tabela="sessao",
+        ref_id=destino.id,
+        usuario_id=usuario_id,
+        dados={"origens": [str(i) for i in ids]},
+    )
+    pontos = [o.ponto_id for o in origens]
+    await db.commit()
+    await avisar_sessao(loja.id, destino, destino.ponto_id, *pontos)
+    return destino

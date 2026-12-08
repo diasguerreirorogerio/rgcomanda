@@ -57,6 +57,7 @@ class ItemSaida(BaseModel):
     observacao: str | None
     setor_preparo: str
     status: str
+    motivo_cancelamento: str | None = None
 
 
 class PedidoSaida(BaseModel):
@@ -104,4 +105,5 @@ def item_saida(item: Any) -> ItemSaida:
         observacao=item.observacao,
         setor_preparo=item.setor_preparo,
         status=item.status,
+        motivo_cancelamento=item.motivo_cancelamento,
     )
