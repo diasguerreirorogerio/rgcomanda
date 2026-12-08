@@ -12,6 +12,7 @@ os.environ["DATABASE_URL"] = os.environ.get(
     "postgresql+asyncpg://rgcomanda:rgcomanda@localhost:5432/rgcomanda_test",
 )
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379/15")
+os.environ["JWT_SECRET"] = "segredo-de-teste-com-pelo-menos-32-bytes"
 
 from collections.abc import AsyncIterator  # noqa: E402
 from pathlib import Path  # noqa: E402
@@ -24,6 +25,8 @@ from sqlalchemy import text  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 
 from app.db import SessionLocal, engine  # noqa: E402
+from app.models import Base  # noqa: E402
+from app.redis import get_redis  # noqa: E402
 
 API_DIR = Path(__file__).resolve().parent.parent
 
@@ -50,9 +53,18 @@ def _upgrade(connection) -> None:  # type: ignore[no-untyped-def]
     command.upgrade(cfg, "head")
 
 
+@pytest.fixture(autouse=True)
+async def limpar_estado(banco_migrado: None) -> None:
+    """Cada teste começa com banco vazio e Redis de teste limpo."""
+    tabelas = ", ".join(t.name for t in Base.metadata.sorted_tables)
+    async with engine.begin() as conn:
+        await conn.execute(text(f"TRUNCATE {tabelas} CASCADE"))
+    await get_redis().flushdb()
+
+
 @pytest.fixture
 async def db() -> AsyncIterator[AsyncSession]:
-    """Sessão com rollback ao final: cada teste começa com o banco limpo."""
+    """Sessão "de sistema" (sem RLS) para preparar dados dos testes."""
     async with SessionLocal() as session:
         yield session
         await session.rollback()
