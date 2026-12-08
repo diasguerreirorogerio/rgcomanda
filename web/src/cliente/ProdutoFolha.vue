@@ -135,7 +135,7 @@ function confirmar(): void {
                 @click="tocar(g.id, o.id)"
               />
               <span class="nome-opcao">{{ o.nome }}</span>
-              <span v-if="o.preco_extra !== '0.00'" class="extra">
+              <span v-if="paraCentavos(o.preco_extra) !== 0" class="extra">
                 + {{ formatarReais(o.preco_extra) }}
               </span>
             </label>

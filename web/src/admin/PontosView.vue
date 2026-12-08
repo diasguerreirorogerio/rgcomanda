@@ -253,11 +253,13 @@ onMounted(carregar)
               {{ p.ativo ? 'Ativo' : 'Inativo' }}
             </label>
           </td>
-          <td class="acoes">
-            <button type="button" @click="png(p)">QR (PNG)</button>
-            <button type="button" @click="editar(p)">Renomear</button>
-            <button type="button" @click="regenerar(p)">Gerar QR novo</button>
-            <button type="button" @click="excluir(p)">Excluir</button>
+          <td>
+            <div class="acoes">
+              <button type="button" @click="png(p)">QR (PNG)</button>
+              <button type="button" @click="editar(p)">Renomear</button>
+              <button type="button" @click="regenerar(p)">Gerar QR novo</button>
+              <button type="button" @click="excluir(p)">Excluir</button>
+            </div>
           </td>
         </tr>
       </tbody>
@@ -333,6 +335,13 @@ onMounted(carregar)
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem;
+}
+.tabela input[type='checkbox'] {
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  margin: 11px;
+  accent-color: var(--cor-primaria);
 }
 .situacao {
   display: flex;

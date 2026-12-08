@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Pedidos já enviados neste ponto e o total da conta. */
 import { formatarHora, formatarReais } from '@/shared/formato'
-import { formatarQuantidade } from './centavos'
+import { formatarQuantidade, paraCentavos } from './centavos'
 import { STATUS_PEDIDO, type Sessao } from './tipos'
 
 defineProps<{ sessao: Sessao; fuso?: string; atualizando: boolean }>()
@@ -27,6 +27,7 @@ const emit = defineEmits<{ atualizar: [] }>()
           <li v-for="i in p.itens" :key="i.id" :class="{ cancelado: i.status === 'cancelado' }">
             {{ formatarQuantidade(i.quantidade, i.unidade) }}× {{ i.nome }}
             <small v-if="i.adicionais.length">({{ i.adicionais.map((a) => a.nome).join(', ') }})</small>
+            <small v-if="i.observacao">· {{ i.observacao }}</small>
             <span class="valor">{{ formatarReais(i.total) }}</span>
           </li>
         </ul>
@@ -34,11 +35,11 @@ const emit = defineEmits<{ atualizar: [] }>()
     </ol>
     <dl class="totais">
       <div><dt>Subtotal</dt><dd>{{ formatarReais(sessao.subtotal) }}</dd></div>
-      <div v-if="sessao.taxa_servico !== '0.00'">
+      <div v-if="paraCentavos(sessao.taxa_servico) !== 0">
         <dt>Taxa de serviço (opcional)</dt>
         <dd>{{ formatarReais(sessao.taxa_servico) }}</dd>
       </div>
-      <div v-if="sessao.desconto !== '0.00'">
+      <div v-if="paraCentavos(sessao.desconto) !== 0">
         <dt>Desconto</dt>
         <dd>− {{ formatarReais(sessao.desconto) }}</dd>
       </div>
@@ -49,6 +50,7 @@ const emit = defineEmits<{ atualizar: [] }>()
 
 <style scoped>
 .conta header {
+  margin-top: 1rem;
   display: flex;
   justify-content: space-between;
   align-items: center;

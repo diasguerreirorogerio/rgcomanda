@@ -45,7 +45,7 @@ def _em(valores: tuple[str, ...]) -> str:
 
 
 def _dinheiro() -> Mapped[Decimal]:
-    return mapped_column(Numeric(12, 2), server_default="0", default=Decimal("0"))
+    return mapped_column(Numeric(12, 2), server_default="0", default=Decimal("0.00"))
 
 
 class PontoAtendimento(IdMixin, LojaMixin, TimestampMixin, Base):

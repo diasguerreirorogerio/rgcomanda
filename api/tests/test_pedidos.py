@@ -149,6 +149,7 @@ async def test_pedido_calcula_preco_no_servidor(client: AsyncClient, db):
     s = c["sessao"]
     # taxa de serviço padrão de 10% em mesa
     assert (s["subtotal"], s["taxa_servico"], s["total"]) == ("72.50", "7.25", "79.75")
+    assert (s["desconto"], s["total_pago"]) == ("0.00", "0.00")
     assert c["sessao_token"] is None
 
 
