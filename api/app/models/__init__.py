@@ -2,5 +2,6 @@
 
 from app.models.base import Base
 from app.models.loja import Loja
+from app.models.usuario import RefreshToken, Usuario
 
-__all__ = ["Base", "Loja"]
+__all__ = ["Base", "Loja", "RefreshToken", "Usuario"]
