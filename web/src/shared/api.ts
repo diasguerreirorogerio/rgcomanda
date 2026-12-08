@@ -14,21 +14,55 @@ export class ErroApi extends Error {
 
 const BASE = '/api'
 
-export async function api<T>(caminho: string, init: RequestInit = {}): Promise<T> {
-  let resp: Response
+interface GanchosAuth {
+  /** Access token atual (ou null). */
+  token: () => string | null
+  /** Tenta renovar o access token pelo cookie de refresh. */
+  renovar: () => Promise<boolean>
+}
+
+let ganchos: GanchosAuth | null = null
+
+/** Liga o cliente HTTP à store de autenticação (feito em main.ts). */
+export function configurarAuth(g: GanchosAuth | null): void {
+  ganchos = g
+}
+
+export interface OpcoesApi extends Omit<RequestInit, 'body'> {
+  /** Corpo enviado como JSON. */
+  json?: unknown
+}
+
+export async function api<T>(caminho: string, opcoes: OpcoesApi = {}): Promise<T> {
+  let resp = await requisitar(caminho, opcoes)
+  // Access token vencido: renova uma vez e repete. Rotas de auth não entram.
+  if (resp.status === 401 && ganchos && ganchos.token() && !caminho.startsWith('/auth/')) {
+    if (await ganchos.renovar()) resp = await requisitar(caminho, opcoes)
+  }
+  return interpretar<T>(resp)
+}
+
+async function requisitar(caminho: string, opcoes: OpcoesApi): Promise<Response> {
+  const { json, headers, ...resto } = opcoes
+  const h: Record<string, string> = { Accept: 'application/json' }
+  if (json !== undefined) h['Content-Type'] = 'application/json'
+  const token = ganchos?.token()
+  if (token) h.Authorization = `Bearer ${token}`
   try {
-    resp = await fetch(`${BASE}${caminho}`, {
+    return await fetch(`${BASE}${caminho}`, {
       credentials: 'include',
-      ...init,
-      headers: { Accept: 'application/json', ...(init.headers ?? {}) },
+      ...resto,
+      headers: { ...h, ...(headers as Record<string, string> | undefined) },
+      body: json !== undefined ? JSON.stringify(json) : undefined,
     })
   } catch {
     throw new ErroApi(0, 'sem_conexao', 'Sem conexão com o servidor. Verifique sua internet.')
   }
+}
 
+async function interpretar<T>(resp: Response): Promise<T> {
   const texto = await resp.text()
   const corpo = texto ? safeJson(texto) : null
-
   if (!resp.ok) {
     const c = (corpo ?? {}) as { erro?: string; mensagem?: string; detalhes?: Record<string, unknown> }
     throw new ErroApi(
