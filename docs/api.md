@@ -240,6 +240,70 @@ Resposta 201 (novo) ou 200 (mesma chave de antes, mesmo pedido):
 valor em aberto, ganha `alerta_inatividade_em` para o caixa. O nome do cliente
 é apagado 30 dias após o fechamento.
 
+### Tempo real
+
+Os avisos são curtos; quem recebe recarrega o estado pela API (e sempre
+recarrega ao reconectar), então um aviso perdido nunca deixa a tela errada.
+Internamente: Redis pub/sub, canal `rgcomanda:loja:{loja_id}`.
+
+```json
+{ "tipo": "pedido.criado", "pedido_id": "…", "sessao_id": "…", "ponto_id": "…",
+  "status": "recebido", "numero": 12, "ts": "2026-12-08T23:00:00+00:00" }
+```
+
+Tipos: `pedido.criado`, `pedido.atualizado`, `chamado.criado`
+(com `chamado`, `identificador`), `chamado.atualizado`.
+
+**Equipe: `WS /api/ws?token=<access token>`.** Primeira mensagem:
+`{"tipo": "conectado", "perfil": "..."}`; depois avisos e `{"tipo": "ping"}`
+a cada 25 s. A cozinha só recebe pedidos já liberados para a produção
+(nada de chamados nem de `aguardando_confirmacao`); os demais perfis da loja
+recebem tudo. Fechamentos: `4401` token inválido ou vencido (renove em
+`/auth/refresh` e reconecte), `4403` usuário sem loja.
+
+**Cliente: `GET /api/publico/{qr_token}/eventos` (SSE).** Balcão/totem:
+`?sessao=<sessao_token>`. Eventos `ola` (ao conectar), `pedido`
+(`{tipo, pedido_id, numero, status}`) e `chamado`; comentário `: ping` a cada
+15 s. Mesa recebe os eventos do ponto; balcão só os da própria sessão. Ids de
+sessão e de ponto não são enviados. A conexão dura até 1 h (o navegador
+reconecta sozinho) e não segura conexão do banco.
+
+### Painel da cozinha (cozinha, atendente, caixa, gerente, dono)
+
+| Método | Caminho | |
+|---|---|---|
+| GET | `/api/painel/pedidos?setor=cozinha\|chapa\|bar\|balcao` | recebidos, em preparo e prontos das últimas 2 h, mais antigos primeiro; mais `alerta_amarelo_min`, `alerta_vermelho_min` |
+| PATCH | `/api/painel/pedidos/{id}` | `{status}`: `recebido → em_preparo → pronto → entregue`, pode pular para `pronto` e voltar um passo |
+
+- Itens de setor `nenhum` e itens cancelados não aparecem; pedido só com esses
+  itens não entra no painel. Com `setor`, só os itens daquele setor (o pedido
+  aparece em cada setor que tiver item).
+- `entregue` é do salão: a cozinha recebe 403. Transição inválida: 409
+  `transicao_invalida`.
+- Marcos gravados no pedido: `preparo_em`, `pronto_em`, `entregue_em` (voltar
+  um passo apaga o marco desfeito). Cada mudança gera evento de auditoria
+  `pedido.status` com `{de, para}`.
+
+### Chamados
+
+| Método | Caminho | |
+|---|---|---|
+| POST | `/api/publico/{qr_token}/chamados` | `{tipo: garcom\|conta}` (balcão: header `X-Sessao`); 201 novo, 200 se já havia um aberto do mesmo tipo |
+| GET | `/api/atendente/chamados` | abertos, mais antigos primeiro (atendente, caixa, gerente, dono) |
+| PATCH | `/api/atendente/chamados/{id}` | `{status: "atendido"}` |
+
+- Chamar o garçom numa mesa sem sessão abre a mesa.
+- Pedir a conta exige consumo (409 `sessao_sem_consumo`) e muda a sessão para
+  `conta_solicitada`; a mesa ainda pode pedir mais.
+- A sessão pública traz `chamados` com os tipos em aberto.
+- Limite: 6 chamados/min por ponto e 12/min por IP.
+
+### Auditoria
+
+Tabela `evento` (append-only: a API não pode alterar nem apagar): `tipo`,
+`ref_tabela`, `ref_id`, `usuario_id`, `dados`. Hoje: `pedido.criado`,
+`pedido.status`, `chamado.criado`, `chamado.atendido`.
+
 ## Isolamento entre lojas
 
 1. **Aplicação:** rotas de loja usam a dependência `db_loja`, que pega o
