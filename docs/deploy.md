@@ -11,4 +11,11 @@
 3. `docker compose up -d --build`.
 4. Confira `curl http://localhost:8080/api/health`.
 
-Em `APP_ENV=prod` a API aplica as migrations ao iniciar, mas **não** roda o seed.
+Em `APP_ENV=prod` a API aplica as migrations ao iniciar e cria o superadmin
+(`SUPERADMIN_EMAIL`/`SUPERADMIN_SENHA`), mas **não** cria a loja de exemplo.
+A API se recusa a iniciar em produção com `JWT_SECRET` curto (< 32 caracteres)
+ou sem `FERNET_KEY`.
+
+Banco gerenciado (fora do Compose): use PostgreSQL 16 e um usuário com
+`CREATEROLE`, necessário para a migration criar o papel `rgcomanda_rls` do
+Row Level Security.

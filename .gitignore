@@ -19,3 +19,4 @@ web/node_modules/.tmp/
 .DS_Store
 *.log
 uploads/
+dump.rdb
