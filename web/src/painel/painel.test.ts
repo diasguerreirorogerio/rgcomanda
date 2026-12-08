@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { alertaDoPedido, formatarQtd, minutosDesde, textoTempo, type PedidoPainel } from './painel'
+import {
+  alertaDoPedido,
+  formatarQtd,
+  haQuanto,
+  minutosDesde,
+  textoTempo,
+  type PedidoPainel,
+} from './painel'
 
 const agora = Date.parse('2026-05-10T12:00:00Z')
 const pedido = (min: number, status: PedidoPainel['status'] = 'recebido'): PedidoPainel => ({
@@ -30,6 +37,8 @@ describe('painel', () => {
     expect(textoTempo(0)).toBe('agora')
     expect(textoTempo(12)).toBe('12 min')
     expect(textoTempo(75)).toBe('1 h 15 min')
+    expect(haQuanto(0)).toBe('agora')
+    expect(haQuanto(5)).toBe('há 5 min')
   })
 
   it('quantidade por unidade e por peso', () => {

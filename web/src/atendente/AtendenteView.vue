@@ -7,7 +7,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { api, ErroApi } from '@/shared/api'
 import AreaInterna from '@/shared/components/AreaInterna.vue'
 import { useTempoReal, type AvisoEquipe } from '@/shared/tempoReal'
-import { bipe, minutosDesde, textoTempo, type PedidoPainel, type RespostaPainel } from '@/painel/painel'
+import { bipe, haQuanto, minutosDesde, type PedidoPainel, type RespostaPainel } from '@/painel/painel'
 
 interface Chamado {
   id: string
@@ -119,7 +119,7 @@ onBeforeUnmount(() => {
           <div>
             <strong>{{ c.ponto.identificador }}</strong>
             <span>{{ c.tipo === 'conta' ? '🧾' : '🙋' }} {{ ROTULO[c.tipo] }}</span>
-            <small>há {{ textoTempo(minutosDesde(c.criado_em, agora)) }}</small>
+            <small>{{ haQuanto(minutosDesde(c.criado_em, agora)) }}</small>
           </div>
           <button type="button" class="primario" :disabled="ocupado.has(c.id)" @click="atender(c)">
             Atendido
@@ -136,7 +136,7 @@ onBeforeUnmount(() => {
           <div>
             <strong>{{ p.ponto.identificador }} · #{{ String(p.numero).padStart(3, '0') }}</strong>
             <span>{{ p.itens.map((i) => `${Number(i.quantidade) || i.quantidade}× ${i.nome}`).join(', ') }}</span>
-            <small v-if="p.pronto_em">pronto há {{ textoTempo(minutosDesde(p.pronto_em, agora)) }}</small>
+            <small v-if="p.pronto_em">pronto {{ haQuanto(minutosDesde(p.pronto_em, agora)) }}</small>
           </div>
           <button type="button" class="primario" :disabled="ocupado.has(p.id)" @click="entregar(p)">
             Entregue

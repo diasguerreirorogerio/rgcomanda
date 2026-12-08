@@ -81,6 +81,11 @@ export function textoTempo(min: number): string {
   return `${h} h ${String(min % 60).padStart(2, '0')} min`
 }
 
+/** "agora" ou "há 12 min". */
+export function haQuanto(min: number): string {
+  return min < 1 ? 'agora' : `há ${textoTempo(min)}`
+}
+
 export function formatarQtd(i: ItemPainel): string {
   if (i.unidade === 'kg') return `${i.quantidade.replace(/\.?0+$/, '').replace('.', ',')} kg`
   return `${Number(i.quantidade)}×`

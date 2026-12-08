@@ -194,7 +194,9 @@ function conectarEventos(): void {
   const f = new EventSource(`/api/publico/${encodeURIComponent(props.token)}/eventos${q}`)
   fonte = f
   // A cada (re)conexão recarrega: avisos perdidos fora do ar não deixam a tela errada.
-  f.addEventListener('ola', () => recarregarEmBreve())
+  f.addEventListener('ola', () => {
+    if (sessao.value) recarregarEmBreve()
+  })
   f.addEventListener('pedido', (e) => {
     recarregarEmBreve()
     try {
