@@ -1,4 +1,7 @@
-"""Seed de desenvolvimento: cria uma loja de exemplo (idempotente).
+"""Seed inicial (idempotente).
+
+- Superadmin da plataforma, se `SUPERADMIN_EMAIL` e `SUPERADMIN_SENHA` estiverem definidos.
+- Em `APP_ENV=dev`: loja de exemplo com um usuário por perfil (senha `SENHA_DEV`).
 
 Uso: python -m app.seed
 """
@@ -9,10 +12,12 @@ import logging
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.db import SessionLocal, engine
 from app.logs import configurar_logs
-from app.models import Loja
+from app.models import Loja, Usuario
 from app.models.loja import CONFIG_PADRAO
+from app.security import hash_senha
 
 log = logging.getLogger("app.seed")
 
@@ -26,6 +31,16 @@ LOJA_EXEMPLO = {
     "plano": "free",
 }
 
+# Só para desenvolvimento local; nunca criado fora de APP_ENV=dev.
+SENHA_DEV = "rgcomanda123"
+USUARIOS_EXEMPLO = [
+    ("Dona Maria", "dono@paoquente.dev.br", "dono"),
+    ("Gerson Gerente", "gerente@paoquente.dev.br", "gerente"),
+    ("Carla Caixa", "caixa@paoquente.dev.br", "caixa"),
+    ("Antônio Atendente", "atendente@paoquente.dev.br", "atendente"),
+    ("Cida Cozinha", "cozinha@paoquente.dev.br", "cozinha"),
+]
+
 
 async def seed_loja_exemplo(db: AsyncSession) -> Loja:
     loja = await db.scalar(select(Loja).where(Loja.slug == LOJA_EXEMPLO["slug"]))
@@ -34,15 +49,55 @@ async def seed_loja_exemplo(db: AsyncSession) -> Loja:
         db.add(loja)
         await db.flush()
         log.info("seed_loja_criada", extra={"loja_id": str(loja.id)})
-    else:
-        log.info("seed_loja_existente", extra={"loja_id": str(loja.id)})
     return loja
 
 
+async def seed_usuarios_exemplo(db: AsyncSession, loja: Loja) -> None:
+    for nome, email, perfil in USUARIOS_EXEMPLO:
+        existe = await db.scalar(
+            select(Usuario.id).where(Usuario.loja_id == loja.id, Usuario.email == email)
+        )
+        if existe is None:
+            db.add(
+                Usuario(
+                    loja_id=loja.id,
+                    nome=nome,
+                    email=email,
+                    senha_hash=hash_senha(SENHA_DEV),
+                    perfil=perfil,
+                )
+            )
+    await db.flush()
+
+
+async def seed_superadmin(db: AsyncSession, email: str, senha: str) -> Usuario:
+    email = email.strip().lower()
+    usuario = await db.scalar(
+        select(Usuario).where(Usuario.loja_id.is_(None), Usuario.email == email)
+    )
+    if usuario is None:
+        usuario = Usuario(
+            loja_id=None,
+            nome="Superadmin",
+            email=email,
+            senha_hash=hash_senha(senha),
+            perfil="superadmin",
+        )
+        db.add(usuario)
+        await db.flush()
+        log.info("seed_superadmin_criado")
+    return usuario
+
+
 async def main() -> None:
-    configurar_logs()
+    s = get_settings()
+    configurar_logs(s.log_level)
     async with SessionLocal() as db:
-        await seed_loja_exemplo(db)
+        if s.superadmin_email and s.superadmin_senha:
+            await seed_superadmin(db, s.superadmin_email, s.superadmin_senha)
+        if s.is_dev:
+            loja = await seed_loja_exemplo(db)
+            await seed_usuarios_exemplo(db, loja)
         await db.commit()
     await engine.dispose()
 
