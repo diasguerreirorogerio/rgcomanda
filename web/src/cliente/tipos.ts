@@ -54,6 +54,7 @@ export interface ItemPedido {
   total: string
   observacao: string | null
   status: string
+  motivo_cancelamento?: string | null
 }
 
 export interface Pedido {

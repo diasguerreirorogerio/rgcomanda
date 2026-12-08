@@ -38,9 +38,28 @@ export const routes: RouteRecordRaw[] = [
   },
   {
     path: '/atendente',
-    name: 'atendente',
     component: () => import('./atendente/AtendenteView.vue'),
     meta: { perfis: AREAS.atendente },
+    children: [
+      { path: '', name: 'atendente', component: () => import('./atendente/MesasView.vue') },
+      {
+        path: 'avisos',
+        name: 'atendente-avisos',
+        component: () => import('./atendente/AvisosView.vue'),
+      },
+      {
+        path: 'conta/:id',
+        name: 'atendente-sessao',
+        component: () => import('./atendente/SessaoView.vue'),
+        props: true,
+      },
+      {
+        path: 'lancar/:pontoId',
+        name: 'atendente-lancar',
+        component: () => import('./atendente/LancarView.vue'),
+        props: true,
+      },
+    ],
   },
   {
     path: '/caixa',

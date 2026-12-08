@@ -14,6 +14,7 @@ import { paraCentavos } from './centavos'
 import ContaSessao from './ContaSessao.vue'
 import { corDoTexto } from './escolhas'
 import ProdutoFolha from './ProdutoFolha.vue'
+import { filtrarCardapio } from './busca'
 import type {
   Cardapio,
   Categoria,
@@ -86,23 +87,9 @@ const destaques = computed(() =>
   (cardapio.value?.destaques ?? []).map((id) => porId.value.get(id)).filter((p): p is Produto => !!p),
 )
 
-function normalizar(t: string): string {
-  return t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-}
-
-const categoriasVisiveis = computed(() => {
-  const termo = normalizar(busca.value.trim())
-  const cats = cardapio.value?.categorias ?? []
-  if (!termo) return cats
-  return cats
-    .map((c) => ({
-      ...c,
-      produtos: c.produtos.filter((p) =>
-        normalizar(`${p.nome} ${p.descricao ?? ''}`).includes(termo),
-      ),
-    }))
-    .filter((c) => c.produtos.length)
-})
+const categoriasVisiveis = computed(() =>
+  filtrarCardapio(cardapio.value?.categorias ?? [], busca.value),
+)
 
 function podePedirProduto(p: Produto): boolean {
   return podePedir.value && p.disponivel && !!categoriaDoProduto.value.get(p.id)?.disponivel_agora
@@ -214,6 +201,8 @@ function conectarEventos(): void {
     }
   })
   f.addEventListener('chamado', () => recarregarEmBreve())
+  // Mesa transferida ou contas juntadas pelo atendente.
+  f.addEventListener('sessao', () => recarregarEmBreve())
 }
 
 async function chamar(tipo: 'garcom' | 'conta'): Promise<void> {
