@@ -28,8 +28,8 @@ export function configurarAuth(g: GanchosAuth | null): void {
   ganchos = g
 }
 
-export interface OpcoesApi extends Omit<RequestInit, 'body'> {
-  /** Corpo enviado como JSON. */
+export interface OpcoesApi extends RequestInit {
+  /** Corpo enviado como JSON (tem precedência sobre `body`). */
   json?: unknown
 }
 
@@ -43,7 +43,7 @@ export async function api<T>(caminho: string, opcoes: OpcoesApi = {}): Promise<T
 }
 
 async function requisitar(caminho: string, opcoes: OpcoesApi): Promise<Response> {
-  const { json, headers, ...resto } = opcoes
+  const { json, headers, body, ...resto } = opcoes
   const h: Record<string, string> = { Accept: 'application/json' }
   if (json !== undefined) h['Content-Type'] = 'application/json'
   const token = ganchos?.token()
@@ -53,7 +53,7 @@ async function requisitar(caminho: string, opcoes: OpcoesApi): Promise<Response>
       credentials: 'include',
       ...resto,
       headers: { ...h, ...(headers as Record<string, string> | undefined) },
-      body: json !== undefined ? JSON.stringify(json) : undefined,
+      body: json !== undefined ? JSON.stringify(json) : body,
     })
   } catch {
     throw new ErroApi(0, 'sem_conexao', 'Sem conexão com o servidor. Verifique sua internet.')

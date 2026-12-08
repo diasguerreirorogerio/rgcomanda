@@ -55,6 +55,16 @@ export const routes: RouteRecordRaw[] = [
     children: [
       { path: '', name: 'admin', component: () => import('./admin/AdminInicio.vue') },
       {
+        path: 'cardapio',
+        name: 'admin-cardapio',
+        component: () => import('./admin/CardapioView.vue'),
+      },
+      {
+        path: 'adicionais',
+        name: 'admin-adicionais',
+        component: () => import('./admin/AdicionaisView.vue'),
+      },
+      {
         path: 'usuarios',
         name: 'admin-usuarios',
         component: () => import('./admin/UsuariosView.vue'),

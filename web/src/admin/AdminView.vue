@@ -6,6 +6,12 @@ import AreaInterna from '@/shared/components/AreaInterna.vue'
   <AreaInterna titulo="Administração">
     <template #menu>
       <RouterLink :to="{ name: 'admin' }" class="aba" exact-active-class="ativa">Início</RouterLink>
+      <RouterLink :to="{ name: 'admin-cardapio' }" class="aba" active-class="ativa">
+        Cardápio
+      </RouterLink>
+      <RouterLink :to="{ name: 'admin-adicionais' }" class="aba" active-class="ativa">
+        Adicionais
+      </RouterLink>
       <RouterLink :to="{ name: 'admin-usuarios' }" class="aba" active-class="ativa">
         Usuários
       </RouterLink>
