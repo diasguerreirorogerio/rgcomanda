@@ -68,13 +68,17 @@ describe('rotas', () => {
   })
 
   it('cliente não exige login e mostra a marca só no rodapé', async () => {
-    const fetch = vi.fn()
+    const fetch = vi.fn(() => new Promise(() => {}))
     vi.stubGlobal('fetch', fetch)
     const { router, wrapper } = await navegar('/m/abc123TOKENxyz456qwe789')
     expect(router.currentRoute.value.params.token).toBe('abc123TOKENxyz456qwe789')
     expect(wrapper.find('header').exists()).toBe(false)
-    expect(wrapper.get('footer').text()).toBe('RG Comanda · uma solução RG Connect')
-    expect(fetch).not.toHaveBeenCalled()
+    expect(wrapper.get('footer.rodape').text()).toBe('RG Comanda · uma solução RG Connect')
+    // Busca os dados da mesa pela API pública, sem token de login.
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/publico/abc123TOKENxyz456qwe789',
+      expect.objectContaining({ headers: expect.not.objectContaining({ Authorization: expect.anything() }) }),
+    )
   })
 
   it('rota desconhecida mostra página amigável', async () => {
