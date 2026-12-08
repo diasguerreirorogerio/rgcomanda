@@ -51,3 +51,31 @@ async def logar(
     r = await client.post("/api/auth/login", json=corpo)
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+async def criar_categoria(db: AsyncSession, loja: Loja, nome: str = "Lanches", **extra):  # type: ignore[no-untyped-def]
+    from app.models import Categoria
+
+    c = Categoria(loja_id=loja.id, nome=nome, **extra)
+    db.add(c)
+    await db.commit()
+    return c
+
+
+async def criar_produto(db: AsyncSession, loja: Loja, categoria, nome: str = "X-Burger", **extra):  # type: ignore[no-untyped-def]
+    from decimal import Decimal
+
+    from app.models import Produto
+
+    extra.setdefault("preco", Decimal("20.00"))
+    p = Produto(loja_id=loja.id, categoria_id=categoria.id, nome=nome, **extra)
+    db.add(p)
+    await db.commit()
+    return p
+
+
+async def dono_logado(client: AsyncClient, db: AsyncSession, perfil: str = "dono"):  # type: ignore[no-untyped-def]
+    """Cria loja + usuário e devolve (loja, headers)."""
+    loja = await criar_loja(db)
+    u = await criar_usuario(db, loja, perfil)
+    return loja, await logar(client, loja, u)

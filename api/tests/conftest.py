@@ -12,6 +12,9 @@ os.environ["DATABASE_URL"] = os.environ.get(
     "postgresql+asyncpg://rgcomanda:rgcomanda@localhost:5432/rgcomanda_test",
 )
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379/15")
+import tempfile  # noqa: E402
+
+os.environ["STORAGE_PATH"] = tempfile.mkdtemp(prefix="rgcomanda-uploads-")
 os.environ["JWT_SECRET"] = "segredo-de-teste-com-pelo-menos-32-bytes"
 
 from collections.abc import AsyncIterator  # noqa: E402
