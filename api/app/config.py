@@ -45,6 +45,11 @@ class Settings(BaseSettings):
 
     log_level: str = "INFO"
 
+    # Limites por IP e por minuto (0 desliga). Clientes no Wi-Fi da loja
+    # saem pelo mesmo IP, por isso os valores são folgados.
+    rate_limit_ip_min: int = 1200
+    rate_limit_pedidos_ip_min: int = 60
+
     @model_validator(mode="after")
     def _segredos_de_producao(self) -> "Settings":
         if self.app_env == "prod":

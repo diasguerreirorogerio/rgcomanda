@@ -46,8 +46,10 @@ from app.tenancy import ativar_loja
 
 router = APIRouter(prefix="/publico", tags=["público"])
 
+# Mesa: um ponto é uma sessão (10 pedidos/min). Balcão e totem atendem muita
+# gente pelo mesmo QR, então o limite do ponto é maior.
 PEDIDOS_POR_MINUTO_PONTO = 10
-PEDIDOS_POR_MINUTO_IP = 20
+PEDIDOS_POR_MINUTO_BALCAO = 30
 
 
 def resposta_com_etag(request: Request, corpo: dict) -> Response:
@@ -193,8 +195,12 @@ async def enviar_pedido(
         raise ErroApi(
             "loja_fechada", "A loja está fechada agora. Volte no horário de atendimento.", 409
         )
-    await limitar(f"pedido:ponto:{ponto.id}", PEDIDOS_POR_MINUTO_PONTO)
-    await limitar(f"pedido:ip:{_ip(request)}", PEDIDOS_POR_MINUTO_IP)
+    await limitar(
+        f"pedido:ponto:{ponto.id}",
+        PEDIDOS_POR_MINUTO_PONTO if ponto.tipo == "mesa" else PEDIDOS_POR_MINUTO_BALCAO,
+    )
+    if limite_ip := get_settings().rate_limit_pedidos_ip_min:
+        await limitar(f"pedido:ip:{_ip(request)}", limite_ip)
 
     pedido, sessao, criado = await criar_pedido(
         db,

@@ -30,6 +30,7 @@ from app.routers import (
     tempo_real,
     webhooks,
 )
+from app.seguranca import SegurancaMiddleware
 from app.services.armazenamento import URL_BASE
 
 
@@ -59,6 +60,11 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+    )
+    app.add_middleware(
+        SegurancaMiddleware,
+        limite_por_min=s.rate_limit_ip_min,
+        hsts=s.app_env == "prod",
     )
     registrar_handlers(app)
     for r in (
