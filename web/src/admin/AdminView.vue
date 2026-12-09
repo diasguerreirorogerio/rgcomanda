@@ -18,6 +18,9 @@ import AreaInterna from '@/shared/components/AreaInterna.vue'
       <RouterLink :to="{ name: 'admin-usuarios' }" class="aba" active-class="ativa">
         Usuários
       </RouterLink>
+      <RouterLink :to="{ name: 'admin-relatorios' }" class="aba" active-class="ativa">
+        Relatórios
+      </RouterLink>
       <RouterLink :to="{ name: 'admin-config' }" class="aba" active-class="ativa">
         Configurações e Pix
       </RouterLink>

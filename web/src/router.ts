@@ -94,6 +94,11 @@ export const routes: RouteRecordRaw[] = [
         component: () => import('./admin/UsuariosView.vue'),
       },
       {
+        path: 'relatorios',
+        name: 'admin-relatorios',
+        component: () => import('./admin/RelatoriosView.vue'),
+      },
+      {
         path: 'config',
         name: 'admin-config',
         component: () => import('./admin/ConfigView.vue'),
