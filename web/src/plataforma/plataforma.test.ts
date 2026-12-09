@@ -81,4 +81,32 @@ describe('plataforma', () => {
     expect(chamadas.at(-1)).toEqual(['/api/plataforma/lojas/l1', 'PATCH', { ativo: false }])
     expect(w.text()).toContain('Suspensa')
   })
+
+  it('edita nome, telefone e endereço da loja', async () => {
+    const chamadas: [string, string | undefined, unknown][] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        const corpo = init.body ? JSON.parse(init.body as string) : null
+        chamadas.push([url, init.method, corpo])
+        if (init.method === 'PATCH') return json(loja({ ...corpo, cnpj: corpo.cnpj || null }))
+        return json([loja()])
+      }),
+    )
+    const w = await montar()
+    await w.get('button[aria-label="Editar dados de Pão Quente"]').trigger('click')
+    await w.get('input[name=edit-nome]').setValue('Pão Quente Centro')
+    await w.get('input[name=edit-telefone]').setValue('(62) 3333-4444')
+    await w.get('input[name=edit-endereco]').setValue('Rua 1, 100')
+    await w.get('form.edicao').trigger('submit')
+    await flushPromises()
+    expect(chamadas.at(-1)).toEqual([
+      '/api/plataforma/lojas/l1',
+      'PATCH',
+      { nome: 'Pão Quente Centro', cnpj: '', telefone: '(62) 3333-4444', endereco: 'Rua 1, 100' },
+    ])
+    expect(w.find('form.edicao').exists()).toBe(false)
+    expect(w.text()).toContain('(62) 3333-4444 · Rua 1, 100')
+    expect(w.text()).toContain('Dados de "Pão Quente Centro" salvos')
+  })
 })

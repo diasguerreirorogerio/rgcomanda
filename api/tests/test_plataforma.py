@@ -118,3 +118,30 @@ async def test_so_superadmin(client: AsyncClient, db: AsyncSession) -> None:
     assert (await client.get("/api/plataforma/lojas")).status_code == 401
     assert await db.scalar(select(func.count()).where(Loja.slug == "lanchonete-ze")) == 0
     assert await db.scalar(select(func.count()).where(Usuario.email == "ze@lanchonete.com")) == 0
+
+
+async def test_editar_dados_da_loja(client: AsyncClient, db: AsyncSession) -> None:
+    h = await _super(client, db)
+    loja = await criar_loja(db)
+    url = f"/api/plataforma/lojas/{loja.id}"
+    r = await client.patch(
+        url,
+        json={
+            "nome": "  Nova Loja ",
+            "telefone": "(62) 3333-4444",
+            "endereco": "Rua 1",
+            "cnpj": "",
+        },
+        headers=h,
+    )
+    assert r.status_code == 200
+    d = r.json()
+    assert (d["nome"], d["telefone"], d["endereco"], d["cnpj"]) == (
+        "Nova Loja",
+        "(62) 3333-4444",
+        "Rua 1",
+        None,
+    )
+    # apagar telefone com texto vazio; nome vazio é recusado
+    assert (await client.patch(url, json={"telefone": ""}, headers=h)).json()["telefone"] is None
+    assert (await client.patch(url, json={"nome": ""}, headers=h)).status_code == 422
