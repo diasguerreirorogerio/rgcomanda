@@ -257,12 +257,14 @@ Tipos: `pedido.criado`, `pedido.atualizado`, `chamado.criado`
 taxa, desconto, conta fechada; um aviso por ponto envolvido),
 `turno.atualizado`.
 
-**Equipe: `WS /api/ws?token=<access token>`.** Primeira mensagem:
+**Equipe: `WS /api/ws?ticket=<ticket>`.** O ticket vem de
+`POST /api/ws/ticket` (com o token de acesso no header): vale uma única
+conexão e expira em 30 s, para o token nunca ir na URL. Primeira mensagem:
 `{"tipo": "conectado", "perfil": "..."}`; depois avisos e `{"tipo": "ping"}`
 a cada 25 s. A cozinha só recebe pedidos já liberados para a produção
 (nada de chamados nem de `aguardando_confirmacao`); os demais perfis da loja
-recebem tudo. Fechamentos: `4401` token inválido ou vencido (renove em
-`/auth/refresh` e reconecte), `4403` usuário sem loja.
+recebem tudo. Fechamentos: `4401` ticket inválido ou token vencido (renove em
+`/auth/refresh`, peça outro ticket e reconecte), `4403` usuário sem loja.
 
 **Cliente: `GET /api/publico/{qr_token}/eventos` (SSE).** Balcão/totem:
 `?sessao=<sessao_token>`. Eventos `ola` (ao conectar), `pedido`

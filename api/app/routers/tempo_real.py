@@ -1,4 +1,7 @@
-"""WebSocket da equipe: `WS /api/ws?token=<access token>`.
+"""WebSocket da equipe: `WS /api/ws?ticket=<ticket>`.
+
+O ticket vem de `POST /api/ws/ticket` (autenticado): vale uma única conexão e
+expira em 30 s, para o token de acesso nunca aparecer em URL nem em log.
 
 Canal por loja, filtrado por perfil (a cozinha só recebe pedidos em
 produção). As mensagens são avisos curtos; a tela recarrega o estado pela API
@@ -11,23 +14,46 @@ Códigos de fechamento: 4401 token inválido ou vencido (renove e reconecte),
 import asyncio
 import contextlib
 import logging
+import secrets
 import time
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Header, Query, WebSocket, WebSocketDisconnect
 
 from app.db import SessionLocal
 from app.erros import ErroApi
+from app.redis import get_redis
 from app.services.eventos import assinatura, proxima, visivel_para_equipe
-from app.tenancy import Principal, principal_do_token
+from app.tenancy import Principal, principal_atual, principal_do_token
 
 router = APIRouter(tags=["tempo real"])
 log = logging.getLogger(__name__)
 
 PING_S = 25
+TICKET_S = 30
+_TICKET = "rgcomanda:ws:ticket:"
 
 
-async def _autenticar(token: str) -> Principal | None:
+@router.post("/ws/ticket")
+async def criar_ticket(
+    _: Principal = Depends(principal_atual),
+    authorization: str = Header(default=""),
+) -> dict[str, str]:
+    """Troca o token de acesso por um ticket de uso único para o WebSocket."""
+    ticket = secrets.token_urlsafe(24)
+    token = authorization.removeprefix("Bearer ").strip()
+    await get_redis().set(_TICKET + ticket, token, ex=TICKET_S)
+    return {"ticket": ticket}
+
+
+async def _autenticar(ticket: str) -> Principal | None:
+    if not ticket:
+        return None
+    token = await get_redis().getdel(_TICKET + ticket)
+    if not token:
+        return None
+    if isinstance(token, bytes):
+        token = token.decode()
     async with SessionLocal() as db:
         try:
             return await principal_do_token(db, token)
@@ -36,8 +62,8 @@ async def _autenticar(token: str) -> Principal | None:
 
 
 @router.websocket("/ws")
-async def ws_equipe(websocket: WebSocket, token: str = Query(default="")) -> None:
-    principal = await _autenticar(token)
+async def ws_equipe(websocket: WebSocket, ticket: str = Query(default="")) -> None:
+    principal = await _autenticar(ticket)
     await websocket.accept()
     if principal is None:
         await websocket.close(code=4401, reason="token")

@@ -7,6 +7,7 @@
  *   (avisos perdidos enquanto estava fora nunca deixam a tela desatualizada).
  */
 import { onBeforeUnmount, ref, type Ref } from 'vue'
+import { api } from './api'
 import { useAuth } from './auth'
 
 export interface AvisoEquipe {
@@ -27,11 +28,18 @@ export interface OpcoesTempoReal {
   aoConectar?: () => void
   /** Para testes. */
   criarSocket?: (url: string) => WebSocket
+  /** Para testes: troca o token de acesso por um ticket de uso único. */
+  obterTicket?: () => Promise<string>
 }
 
-export function urlDoWs(token: string, loc: Location = window.location): string {
+/** O token nunca vai na URL: a API troca o token por um ticket de 30 s e uso único. */
+export function urlDoWs(ticket: string, loc: Location = window.location): string {
   const proto = loc.protocol === 'https:' ? 'wss:' : 'ws:'
-  return `${proto}//${loc.host}/api/ws?token=${encodeURIComponent(token)}`
+  return `${proto}//${loc.host}/api/ws?ticket=${encodeURIComponent(ticket)}`
+}
+
+async function ticketPadrao(): Promise<string> {
+  return (await api<{ ticket: string }>('/ws/ticket', { method: 'POST' })).ticket
 }
 
 export function esperaParaTentativa(n: number): number {
@@ -53,7 +61,15 @@ export function useTempoReal(op: OpcoesTempoReal): { estado: Ref<EstadoConexao>;
       estado.value = 'desconectado'
       return agendar()
     }
-    const ws = (op.criarSocket ?? ((u) => new WebSocket(u)))(urlDoWs(auth.token!))
+    let ticket: string
+    try {
+      ticket = await (op.obterTicket ?? ticketPadrao)()
+    } catch {
+      estado.value = 'desconectado'
+      return agendar()
+    }
+    if (parado) return
+    const ws = (op.criarSocket ?? ((u) => new WebSocket(u)))(urlDoWs(ticket))
     socket = ws
     ws.onmessage = (e) => {
       let msg: AvisoEquipe
