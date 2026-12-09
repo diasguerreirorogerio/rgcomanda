@@ -244,19 +244,17 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
           <dt>Subtotal</dt>
           <dd>{{ formatarReais(conta.subtotal) }}</dd>
           <template v-if="conta.ponto.tipo === 'mesa'">
-            <dt>
-              Taxa de serviço
-              <label v-if="ativa" class="recusa">
-                <input
-                  type="checkbox"
-                  :checked="!conta.cobrar_taxa"
-                  :disabled="ocupado"
-                  @change="definirTaxa(!($event.target as HTMLInputElement).checked)"
-                />
-                cliente recusou
-              </label>
-            </dt>
+            <dt>Taxa de serviço</dt>
             <dd>{{ formatarReais(conta.taxa_servico) }}</dd>
+            <label v-if="ativa" class="recusa">
+              <input
+                type="checkbox"
+                :checked="!conta.cobrar_taxa"
+                :disabled="ocupado"
+                @change="definirTaxa(!($event.target as HTMLInputElement).checked)"
+              />
+              Cliente recusou a taxa de serviço
+            </label>
           </template>
           <dt>
             Desconto
@@ -500,9 +498,18 @@ h3 {
   color: var(--cor-primaria-escura);
 }
 .recusa {
-  font-size: 0.8125rem;
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--toque-min);
+  font-size: 0.875rem;
   color: var(--cor-texto-suave);
-  margin-left: 0.5rem;
+}
+.recusa input {
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 0;
 }
 .link {
   min-height: auto;
