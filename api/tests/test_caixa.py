@@ -74,6 +74,34 @@ async def test_abrir_turno_unico(client: AsyncClient, db: AsyncSession) -> None:
     assert (await client.get("/api/caixa/turnos/atual", headers=h)).json()["id"] == t["id"]
 
 
+async def test_um_caixa_por_operador(client: AsyncClient, db: AsyncSession) -> None:
+    loja, h1, _, burger, _, mesa, _ = await _cenario(db, client)
+    h2 = await logar(client, loja, await criar_usuario(db, loja, "caixa"))
+    t1 = await _abrir(client, h1, "100.00")
+    t2 = await _abrir(client, h2, "80.00")
+    assert t1["id"] != t2["id"]
+    abertos = (await client.get("/api/caixa/turnos/abertos", headers=h1)).json()
+    assert {t["id"] for t in abertos} == {t1["id"], t2["id"]}
+    # Cada pagamento cai na gaveta de quem registrou.
+    sid = (await _pedido(client, mesa, (burger, "2")))["sessao"]["id"]  # 44.00
+    assert (await _pagar(client, h1, sid, "dinheiro", "20.00")).status_code == 201
+    assert (await _pagar(client, h2, sid, "dinheiro", "24.00")).status_code == 201
+    r1 = (await client.get("/api/caixa/turnos/atual", headers=h1)).json()["resumo"]
+    r2 = (await client.get("/api/caixa/turnos/atual", headers=h2)).json()["resumo"]
+    assert (r1["dinheiro_esperado"], r2["dinheiro_esperado"]) == ("120.00", "104.00")
+    # Um operador não fecha o caixa do outro; o gerente fecha.
+    r = await client.post(
+        f"/api/caixa/turnos/{t1['id']}/fechar", json={"valor_contado": "120.00"}, headers=h2
+    )
+    assert r.status_code == 403 and r.json()["erro"] == "turno_de_outro_operador"
+    hg = await logar(client, loja, await criar_usuario(db, loja, "gerente"))
+    r = await client.post(
+        f"/api/caixa/turnos/{t1['id']}/fechar", json={"valor_contado": "120.00"}, headers=hg
+    )
+    assert r.status_code == 200 and r.json()["diferenca"] == "0.00"
+    assert (await client.get("/api/caixa/turnos/atual", headers=h2)).json()["id"] == t2["id"]
+
+
 async def test_pagamento_exige_turno(client: AsyncClient, db: AsyncSession) -> None:
     _, h, _, burger, _, mesa, _ = await _cenario(db, client)
     sid = (await _pedido(client, mesa, (burger, "1")))["sessao"]["id"]
@@ -380,14 +408,31 @@ async def test_fechamento_do_turno_bate_por_metodo(client: AsyncClient, db: Asyn
         f"/api/caixa/turnos/{turno['id']}/fechar", json={"valor_contado": "1.00"}, headers=h
     )
     assert r.json()["erro"] == "turno_ja_fechado"
-    # Estorno de pagamento de turno fechado: recusado.
+
+    # Estorno de pagamento de turno já fechado (conta ainda aberta): permitido,
+    # sem mexer no fechamento já feito.
     hg = await logar(client, loja, await criar_usuario(db, loja, "gerente"))
-    await _abrir(client, h)
-    pid = await db.scalar(select(Pagamento.id).where(Pagamento.metodo == "credito"))
-    r = await client.post(
-        f"/api/caixa/pagamentos/{pid}/estornar", json={"motivo": "Errado"}, headers=hg
-    )
-    assert r.json()["erro"] == "turno_encerrado"
+    url = "/api/caixa/pagamentos/{}/estornar"
+    cred = await db.scalar(select(Pagamento.id).where(Pagamento.metodo == "credito"))
+    r = await client.post(url.format(cred), json={"motivo": "Lançado errado"}, headers=hg)
+    assert r.status_code == 200, r.text
+    din = await db.scalar(select(Pagamento.id).where(Pagamento.metodo == "dinheiro"))
+    # Dinheiro precisa sair de uma gaveta: o gerente abre o caixa dele.
+    r = await client.post(url.format(din), json={"motivo": "Devolver"}, headers=hg)
+    assert r.json()["erro"] == "turno_fechado"
+    tg = await _abrir(client, hg, "50.00")
+    r = await client.post(url.format(din), json={"motivo": "Devolver"}, headers=hg)
+    assert r.status_code == 200, r.text
+    atual = (await client.get("/api/caixa/turnos/atual", headers=hg)).json()
+    assert atual["id"] == tg["id"]
+    assert atual["resumo"]["estornos_dinheiro"] == "24.00"
+    assert atual["resumo"]["dinheiro_esperado"] == "26.00"  # 50 − 24 devolvidos
+    assert [m["tipo"] for m in atual["movimentos"]] == ["estorno"]
+    # o turno fechado continua com o resumo do fechamento
+    antigo = (await client.get(f"/api/caixa/turnos/{turno['id']}", headers=h)).json()
+    assert antigo["resumo"]["total_recebido"] == "57.00"
+    sessao = (await client.get(f"/api/caixa/sessoes/{s1}", headers=h)).json()
+    assert sessao["total_pago"] == "0.00"
 
 
 # --- Listas, perfis e isolamento ---------------------------------------------

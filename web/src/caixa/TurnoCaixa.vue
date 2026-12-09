@@ -147,6 +147,9 @@ const sinal = (v: string | null) => (v && Number(v) > 0 ? `+${formatarReais(v)}`
         Fundo {{ formatarReais(turno.resumo.valor_abertura) }} + dinheiro
         {{ formatarReais(turno.resumo.por_metodo.find((m) => m.metodo === 'dinheiro')?.total ?? '0') }} +
         suprimentos {{ formatarReais(turno.resumo.suprimentos) }} − sangrias {{ formatarReais(turno.resumo.sangrias) }}
+        <template v-if="Number(turno.resumo.estornos_dinheiro ?? 0) > 0">
+          − estornos {{ formatarReais(turno.resumo.estornos_dinheiro!) }}
+        </template>
         = <strong>{{ formatarReais(turno.resumo.dinheiro_esperado) }}</strong> esperados na gaveta.
       </p>
       <label>Dinheiro contado <input v-model="valorTexto" inputmode="decimal" name="contado" /></label>
@@ -204,6 +207,9 @@ const sinal = (v: string | null) => (v && Number(v) > 0 ? `+${formatarReais(v)}`
         <p class="i-linha"><span>Fundo de troco</span><span>{{ formatarReais(relatorio.resumo.valor_abertura) }}</span></p>
         <p class="i-linha"><span>Suprimentos</span><span>{{ formatarReais(relatorio.resumo.suprimentos) }}</span></p>
         <p class="i-linha"><span>Sangrias</span><span>− {{ formatarReais(relatorio.resumo.sangrias) }}</span></p>
+        <p v-if="Number(relatorio.resumo.estornos_dinheiro ?? 0) > 0" class="i-linha">
+          <span>Estornos em dinheiro</span><span>− {{ formatarReais(relatorio.resumo.estornos_dinheiro!) }}</span>
+        </p>
         <p class="i-linha"><span>Esperado em dinheiro</span><span>{{ formatarReais(relatorio.resumo.dinheiro_esperado) }}</span></p>
         <p class="i-linha"><span>Contado</span><span>{{ formatarReais(relatorio.valor_contado ?? '0') }}</span></p>
         <p class="i-linha"><strong>Diferença</strong><strong>{{ sinal(relatorio.diferenca) }}</strong></p>
