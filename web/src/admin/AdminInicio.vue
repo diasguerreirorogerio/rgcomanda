@@ -1,0 +1,18 @@
+<template>
+  <h2>Administração da loja</h2>
+  <ul class="atalhos">
+    <li><RouterLink :to="{ name: 'admin-cardapio' }">Cardápio</RouterLink>: categorias, produtos e fotos.</li>
+    <li><RouterLink :to="{ name: 'admin-adicionais' }">Adicionais</RouterLink>: escolhas como "Ponto da carne" e "Extras".</li>
+    <li><RouterLink :to="{ name: 'admin-pontos' }">Mesas e QR</RouterLink>: pontos de atendimento e impressão dos QR Codes.</li>
+    <li><RouterLink :to="{ name: 'admin-usuarios' }">Usuários</RouterLink>: equipe e perfis.</li>
+    <li><RouterLink :to="{ name: 'admin-config' }">Configurações e Pix</RouterLink>: horário, taxa, confirmação de pedidos e recebimento por Pix.</li>
+  </ul>
+</template>
+
+<style scoped>
+.atalhos {
+  display: grid;
+  gap: 0.75rem;
+  padding-left: 1.25rem;
+}
+</style>

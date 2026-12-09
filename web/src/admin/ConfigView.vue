@@ -1,0 +1,436 @@
+<script setup lang="ts">
+/**
+ * Configurações da loja e do Pix. Segredos do PSP nunca voltam do servidor:
+ * a tela só mostra se já estão preenchidos; deixar o campo vazio mantém o valor.
+ */
+import { computed, onMounted, ref } from 'vue'
+import { api, ErroApi } from '@/shared/api'
+import { paraDecimal, paraTexto } from '@/shared/dinheiro'
+
+interface Config {
+  exigir_pagamento_antecipado: boolean
+  aceitar_pagar_no_caixa: boolean
+  taxa_servico_pct: string
+  exigir_confirmacao_primeiro_pedido: boolean
+  cozinha_alerta_amarelo_min: number
+  cozinha_alerta_vermelho_min: number
+  sessao_inatividade_horas: number
+  horario_funcionamento: { inicio: string; fim: string; dias?: number[] | null } | null
+  mensagem_boas_vindas: string
+  pix_ativo: boolean
+}
+
+interface ConfigPix {
+  modo: 'desligado' | 'estatico' | 'psp'
+  psp: 'fake' | 'efi'
+  chave: string
+  nome_recebedor: string
+  cidade: string
+  credenciais: Record<string, boolean | string | null>
+  url_webhook: string | null
+  psps: { id: string; nome: string }[]
+  ativo: boolean
+}
+
+interface Teste {
+  ok: boolean
+  mensagem: string
+  copia_cola?: string
+  qr_base64?: string
+}
+
+const DIAS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']
+
+const cfg = ref<Config | null>(null)
+const pix = ref<ConfigPix | null>(null)
+const erro = ref('')
+const okGeral = ref('')
+const okPix = ref('')
+const salvando = ref(false)
+const taxaTexto = ref('')
+const temHorario = ref(false)
+const horario = ref({ inicio: '07:00', fim: '22:00', dias: [0, 1, 2, 3, 4, 5, 6] as number[] })
+const segredos = ref<Record<string, string>>({})
+const sandbox = ref(false)
+const teste = ref<Teste | null>(null)
+
+const efi = computed(() => pix.value?.modo === 'psp' && pix.value.psp === 'efi')
+
+function mensagem(e: unknown): string {
+  if (e instanceof ErroApi) {
+    const campos = (e.detalhes?.campos ?? []) as { campo: string; mensagem: string }[]
+    if (campos.length) return campos.map((c) => `${c.campo}: ${c.mensagem}`).join('; ')
+    return e.message
+  }
+  return 'Algo deu errado. Tente novamente.'
+}
+
+function aplicar(c: Config): void {
+  cfg.value = c
+  taxaTexto.value = paraTexto(c.taxa_servico_pct)
+  temHorario.value = !!c.horario_funcionamento
+  if (c.horario_funcionamento) {
+    horario.value = {
+      inicio: c.horario_funcionamento.inicio,
+      fim: c.horario_funcionamento.fim,
+      dias: c.horario_funcionamento.dias ?? [0, 1, 2, 3, 4, 5, 6],
+    }
+  }
+}
+
+function aplicarPix(p: ConfigPix): void {
+  pix.value = p
+  segredos.value = {}
+  sandbox.value = p.credenciais.sandbox === true
+}
+
+async function carregar(): Promise<void> {
+  try {
+    const [c, p] = await Promise.all([api<Config>('/admin/config'), api<ConfigPix>('/admin/pix')])
+    aplicar(c)
+    aplicarPix(p)
+  } catch (e) {
+    erro.value = mensagem(e)
+  }
+}
+
+async function salvarGeral(): Promise<void> {
+  if (!cfg.value) return
+  erro.value = ''
+  okGeral.value = ''
+  const taxa = paraDecimal(taxaTexto.value || '0')
+  if (taxa === null) {
+    erro.value = 'Taxa de serviço inválida.'
+    return
+  }
+  salvando.value = true
+  try {
+    const { pix_ativo: _, ...resto } = cfg.value
+    const dias = horario.value.dias.length === 7 ? null : [...horario.value.dias].sort()
+    const r = await api<Config>('/admin/config', {
+      method: 'PUT',
+      json: {
+        ...resto,
+        taxa_servico_pct: taxa,
+        horario_funcionamento: temHorario.value
+          ? { inicio: horario.value.inicio, fim: horario.value.fim, dias }
+          : null,
+      },
+    })
+    aplicar(r)
+    okGeral.value = 'Configurações salvas.'
+  } catch (e) {
+    erro.value = mensagem(e)
+  } finally {
+    salvando.value = false
+  }
+}
+
+async function salvarPix(): Promise<void> {
+  if (!pix.value) return
+  erro.value = ''
+  okPix.value = ''
+  teste.value = null
+  salvando.value = true
+  try {
+    const credenciais: Record<string, string | boolean> = { ...segredos.value }
+    if (efi.value) credenciais.sandbox = sandbox.value
+    const r = await api<ConfigPix>('/admin/pix', {
+      method: 'PUT',
+      json: {
+        modo: pix.value.modo,
+        psp: pix.value.psp,
+        chave: pix.value.chave,
+        nome_recebedor: pix.value.nome_recebedor,
+        cidade: pix.value.cidade,
+        credenciais,
+      },
+    })
+    aplicarPix(r)
+    okPix.value = 'Pix salvo.'
+    if (cfg.value) cfg.value.pix_ativo = r.ativo
+  } catch (e) {
+    erro.value = mensagem(e)
+  } finally {
+    salvando.value = false
+  }
+}
+
+async function enviarCertificado(ev: Event): Promise<void> {
+  const arquivo = (ev.target as HTMLInputElement).files?.[0]
+  if (!arquivo) return
+  const bytes = new Uint8Array(await arquivo.arrayBuffer())
+  let bin = ''
+  for (const b of bytes) bin += String.fromCharCode(b)
+  segredos.value = { ...segredos.value, certificado: btoa(bin) }
+}
+
+async function testar(): Promise<void> {
+  erro.value = ''
+  teste.value = null
+  salvando.value = true
+  try {
+    teste.value = await api<Teste>('/admin/pix/testar', { method: 'POST' })
+  } catch (e) {
+    erro.value = mensagem(e)
+  } finally {
+    salvando.value = false
+  }
+}
+
+onMounted(carregar)
+</script>
+
+<template>
+  <h2>Configurações</h2>
+  <p v-if="erro" class="erro" role="alert">⚠ {{ erro }}</p>
+
+  <form v-if="cfg" class="bloco" @submit.prevent="salvarGeral">
+    <h3>Pedidos e conta</h3>
+    <label class="marca">
+      <input v-model="cfg.exigir_confirmacao_primeiro_pedido" type="checkbox" />
+      Atendente confirma o primeiro pedido de cada mesa (evita pedido falso por foto do QR)
+    </label>
+    <label class="marca">
+      <input v-model="cfg.exigir_pagamento_antecipado" type="checkbox" />
+      Cliente paga com Pix antes do pedido ir para a cozinha
+    </label>
+    <p v-if="cfg.exigir_pagamento_antecipado && !cfg.pix_ativo" class="aviso">
+      Configure o Pix abaixo: sem ele, os pedidos vão direto para a cozinha.
+    </p>
+    <label class="marca">
+      <input v-model="cfg.aceitar_pagar_no_caixa" type="checkbox" />
+      Cliente pode escolher "vou pagar no caixa"
+    </label>
+    <div class="grade">
+      <label>
+        Taxa de serviço (%)
+        <input v-model="taxaTexto" inputmode="decimal" name="taxa" />
+      </label>
+      <label>
+        Cozinha: alerta amarelo (min)
+        <input v-model.number="cfg.cozinha_alerta_amarelo_min" type="number" min="1" max="240" />
+      </label>
+      <label>
+        Cozinha: alerta vermelho (min)
+        <input v-model.number="cfg.cozinha_alerta_vermelho_min" type="number" min="1" max="480" />
+      </label>
+      <label>
+        Mesa parada encerra após (horas)
+        <input v-model.number="cfg.sessao_inatividade_horas" type="number" min="1" max="72" />
+      </label>
+    </div>
+
+    <h3>Atendimento</h3>
+    <label class="marca">
+      <input v-model="temHorario" type="checkbox" />
+      Receber pedidos só no horário de funcionamento
+    </label>
+    <div v-if="temHorario" class="grade">
+      <label>Abre <input v-model="horario.inicio" type="time" required /></label>
+      <label>Fecha <input v-model="horario.fim" type="time" required /></label>
+      <fieldset class="dias">
+        <legend>Dias</legend>
+        <label v-for="(d, i) in DIAS" :key="d">
+          <input v-model="horario.dias" type="checkbox" :value="i" /> {{ d }}
+        </label>
+      </fieldset>
+    </div>
+    <label>
+      Mensagem de boas-vindas no cardápio
+      <textarea v-model="cfg.mensagem_boas_vindas" maxlength="280" rows="2" />
+    </label>
+    <div class="acoes">
+      <button type="submit" class="primario" :disabled="salvando">Salvar configurações</button>
+      <span v-if="okGeral" class="ok" role="status">✓ {{ okGeral }}</span>
+    </div>
+  </form>
+
+  <form v-if="pix" class="bloco" @submit.prevent="salvarPix">
+    <h3>Pix</h3>
+    <fieldset class="modos">
+      <legend>Como a loja recebe Pix pelo sistema</legend>
+      <label class="marca">
+        <input v-model="pix.modo" type="radio" value="desligado" />
+        <span><strong>Desligado</strong>: o caixa só registra Pix recebidos por fora.</span>
+      </label>
+      <label class="marca">
+        <input v-model="pix.modo" type="radio" value="estatico" />
+        <span>
+          <strong>QR com a chave da loja</strong>: sem banco integrado. O caixa confere o extrato e
+          confirma cada Pix à mão.
+        </span>
+      </label>
+      <label class="marca">
+        <input v-model="pix.modo" type="radio" value="psp" />
+        <span>
+          <strong>Banco integrado</strong>: cobrança com confirmação automática (recomendado).
+        </span>
+      </label>
+    </fieldset>
+
+    <template v-if="pix.modo !== 'desligado'">
+      <div class="grade">
+        <label v-if="pix.modo === 'psp'">
+          Banco (PSP)
+          <select v-model="pix.psp">
+            <option v-for="p in pix.psps" :key="p.id" :value="p.id">{{ p.nome }}</option>
+          </select>
+        </label>
+        <label>
+          Chave Pix da loja
+          <input v-model="pix.chave" name="chave" maxlength="77" autocomplete="off" />
+        </label>
+        <template v-if="pix.modo === 'estatico'">
+          <label>
+            Nome do recebedor
+            <input v-model="pix.nome_recebedor" maxlength="25" placeholder="Como no banco" />
+          </label>
+          <label>
+            Cidade
+            <input v-model="pix.cidade" maxlength="15" />
+          </label>
+        </template>
+      </div>
+      <p v-if="pix.modo === 'psp' && pix.psp === 'fake'" class="aviso">
+        PSP de teste: nenhum dinheiro de verdade. Use só para conhecer o sistema.
+      </p>
+
+      <div v-if="efi" class="grade">
+        <label>
+          Client ID
+          <input
+            v-model="segredos.client_id"
+            autocomplete="off"
+            :placeholder="pix.credenciais.client_id ? '•••••• (gravado)' : ''"
+          />
+        </label>
+        <label>
+          Client Secret
+          <input
+            v-model="segredos.client_secret"
+            type="password"
+            autocomplete="new-password"
+            :placeholder="pix.credenciais.client_secret ? '•••••• (gravado)' : ''"
+          />
+        </label>
+        <label>
+          Certificado (.p12)
+          <input type="file" accept=".p12,.pfx" @change="enviarCertificado" />
+          <small v-if="pix.credenciais.certificado && !segredos.certificado">Já enviado.</small>
+        </label>
+        <label>
+          Senha do certificado (se houver)
+          <input
+            v-model="segredos.senha_certificado"
+            type="password"
+            autocomplete="new-password"
+            :placeholder="pix.credenciais.senha_certificado ? '•••••• (gravada)' : ''"
+          />
+        </label>
+        <label class="marca"><input v-model="sandbox" type="checkbox" /> Ambiente de homologação</label>
+      </div>
+      <p class="dica">As credenciais são gravadas cifradas e nunca aparecem de novo nesta tela.</p>
+      <p v-if="pix.url_webhook" class="dica">
+        Endereço de aviso (webhook): <code>{{ pix.url_webhook }}</code>
+      </p>
+    </template>
+
+    <div class="acoes">
+      <button type="submit" class="primario" :disabled="salvando">Salvar Pix</button>
+      <button v-if="pix.ativo" type="button" :disabled="salvando" @click="testar">Testar</button>
+      <span v-if="okPix" class="ok" role="status">✓ {{ okPix }}</span>
+    </div>
+    <div v-if="teste" class="teste" :class="{ falhou: !teste.ok }" role="status">
+      <p>{{ teste.ok ? '✓' : '⚠' }} {{ teste.mensagem }}</p>
+      <img
+        v-if="teste.qr_base64"
+        :src="`data:image/png;base64,${teste.qr_base64}`"
+        alt="QR Pix de teste de R$ 0,01"
+        width="180"
+        height="180"
+      />
+    </div>
+  </form>
+</template>
+
+<style scoped>
+.bloco {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: 760px;
+  margin-bottom: 2rem;
+}
+h3 {
+  margin: 0.5rem 0 0;
+}
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.marca {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-height: var(--toque-min);
+}
+.marca input {
+  margin-top: 0.25rem;
+}
+.grade {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.75rem;
+  align-items: end;
+}
+fieldset {
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+}
+.dias {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  grid-column: 1 / -1;
+}
+.dias label {
+  flex-direction: row;
+  align-items: center;
+}
+.acoes {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+.ok {
+  color: #15803d;
+}
+.erro {
+  color: #b91c1c;
+}
+.aviso {
+  background: #fef9c3;
+  color: #713f12;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--raio);
+  margin: 0;
+}
+.dica {
+  color: var(--cor-texto-suave);
+  font-size: 0.875rem;
+  margin: 0;
+}
+code {
+  word-break: break-all;
+}
+.teste {
+  border: 1px solid #16a34a;
+  border-radius: var(--raio);
+  padding: 0.75rem;
+}
+.teste.falhou {
+  border-color: #b91c1c;
+}
+</style>

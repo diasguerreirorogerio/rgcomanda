@@ -1,0 +1,132 @@
+<script setup lang="ts">
+/** Pedidos já enviados neste ponto e o total da conta. */
+import { formatarHora, formatarReais } from '@/shared/formato'
+import { formatarQuantidade, paraCentavos } from './centavos'
+import { STATUS_PEDIDO, type Sessao } from './tipos'
+
+defineProps<{ sessao: Sessao; fuso?: string; atualizando: boolean }>()
+const emit = defineEmits<{ atualizar: [] }>()
+</script>
+
+<template>
+  <section class="conta" aria-labelledby="titulo-conta">
+    <header>
+      <h2 id="titulo-conta">Pedidos enviados</h2>
+      <button type="button" :disabled="atualizando" @click="emit('atualizar')">
+        {{ atualizando ? 'Atualizando…' : 'Atualizar' }}
+      </button>
+    </header>
+    <ol class="pedidos">
+      <li v-for="p in sessao.pedidos" :key="p.id" class="pedido">
+        <div class="linha">
+          <strong>Pedido {{ String(p.numero).padStart(3, '0') }}</strong>
+          <span class="status" :class="p.status">{{ STATUS_PEDIDO[p.status] ?? p.status }}</span>
+        </div>
+        <small>{{ formatarHora(p.criado_em, fuso) }}</small>
+        <ul>
+          <li v-for="i in p.itens" :key="i.id" :class="{ cancelado: i.status === 'cancelado' }">
+            {{ formatarQuantidade(i.quantidade, i.unidade) }}× {{ i.nome }}
+            <small v-if="i.adicionais.length">({{ i.adicionais.map((a) => a.nome).join(', ') }})</small>
+            <small v-if="i.observacao">· {{ i.observacao }}</small>
+            <span class="valor">{{ formatarReais(i.total) }}</span>
+          </li>
+        </ul>
+      </li>
+    </ol>
+    <dl class="totais">
+      <div><dt>Subtotal</dt><dd>{{ formatarReais(sessao.subtotal) }}</dd></div>
+      <div v-if="paraCentavos(sessao.taxa_servico) !== 0">
+        <dt>Taxa de serviço (opcional)</dt>
+        <dd>{{ formatarReais(sessao.taxa_servico) }}</dd>
+      </div>
+      <div v-if="paraCentavos(sessao.desconto) !== 0">
+        <dt>Desconto</dt>
+        <dd>− {{ formatarReais(sessao.desconto) }}</dd>
+      </div>
+      <div class="total"><dt>Total</dt><dd>{{ formatarReais(sessao.total) }}</dd></div>
+    </dl>
+  </section>
+</template>
+
+<style scoped>
+.conta header {
+  margin-top: 1rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.conta h2 {
+  font-size: 1.125rem;
+  margin: 0;
+}
+.pedidos {
+  list-style: none;
+  padding: 0;
+}
+.pedido {
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+  padding: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+.linha {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.status {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: var(--cor-fundo-suave);
+}
+.status.pronto,
+.status.entregue {
+  background: #dcfce7;
+  color: #14532d;
+}
+.status.aguardando_confirmacao,
+.status.aguardando_pagamento {
+  background: #fef9c3;
+  color: #713f12;
+}
+.status.cancelado {
+  background: #fee2e2;
+  color: #7f1d1d;
+}
+.pedido ul {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 0;
+}
+.pedido li {
+  display: flex;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+}
+.pedido li small {
+  color: var(--cor-texto-suave);
+}
+.valor {
+  margin-left: auto;
+}
+.cancelado {
+  text-decoration: line-through;
+  color: var(--cor-texto-suave);
+}
+.totais div {
+  display: flex;
+  justify-content: space-between;
+}
+.totais dd {
+  margin: 0;
+}
+.totais .total {
+  font-weight: 700;
+  font-size: 1.125rem;
+  border-top: 1px solid var(--cor-borda);
+  padding-top: 0.5rem;
+  margin-top: 0.25rem;
+}
+</style>

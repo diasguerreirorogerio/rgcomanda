@@ -1,0 +1,422 @@
+# API do RG Comanda
+
+Prefixo `/api`. A documentação interativa (OpenAPI) fica em `/api/docs` e o
+esquema em `/api/openapi.json`.
+
+## Formato de erro
+
+Toda resposta de erro segue:
+
+```json
+{ "erro": "codigo_estavel", "mensagem": "Texto legível em português.", "detalhes": {} }
+```
+
+| HTTP | `erro` | Quando |
+|---|---|---|
+| 400 | `requisicao_invalida` ou código de negócio | Regra de negócio violada |
+| 401 | `nao_autenticado` | Sem token ou token inválido |
+| 403 | `proibido` | Perfil sem permissão |
+| 404 | `nao_encontrado` | Recurso inexistente (ou de outra loja) |
+| 409 | `conflito` ou código de negócio | Estado incompatível |
+| 422 | `validacao` | Corpo/parâmetros inválidos; `detalhes.campos` lista `{campo, mensagem}` |
+| 429 | `muitas_requisicoes` | Rate limit |
+| 500 | `erro_interno` | Erro inesperado (detalhes só no log) |
+
+Valores monetários trafegam como string decimal (`"12.50"`), nunca como float.
+
+## Endpoints
+
+### Infra
+
+`GET /api/health`: verifica banco e Redis.
+
+```json
+{ "status": "ok", "produto": "RG Comanda", "checks": { "banco": "ok", "redis": "ok" } }
+```
+
+Retorna 503 com `"status": "degradado"` se alguma dependência falhar.
+
+### Autenticação
+
+Access token JWT (30 min) no header `Authorization: Bearer <token>`. O refresh
+token é opaco, rotativo e fica no cookie httpOnly `rgc_refresh`
+(`Path=/api/auth`, `SameSite=Strict`, `Secure` em produção). O front nunca lê
+esse cookie.
+
+| Método | Rota | Descrição |
+|---|---|---|
+| POST | `/api/auth/login` | `{loja, email, senha}`. `loja` é o slug; omita só no login do superadmin. Limite: 5 tentativas/min por IP (429). |
+| POST | `/api/auth/refresh` | Troca o cookie por um novo access token e um novo cookie. Reusar um refresh já trocado revoga toda a família (todas as sessões daquele login). |
+| POST | `/api/auth/logout` | Revoga a família do cookie e o apaga. 204. |
+| GET | `/api/auth/me` | Usuário do token. |
+
+Resposta de login/refresh:
+
+```json
+{
+  "access_token": "eyJ...",
+  "token_type": "bearer",
+  "expira_em": "2026-12-08T21:30:00Z",
+  "usuario": {
+    "id": "…", "nome": "Dona Maria", "email": "dono@…", "perfil": "dono",
+    "loja": { "id": "…", "nome": "Padaria Pão Quente", "slug": "pao-quente", "cor_primaria": "#C2410C", "logo_url": null }
+  }
+}
+```
+
+Erros: `credenciais_invalidas` (401, sem revelar se o e-mail existe),
+`loja_suspensa` (403), `sessao_expirada` (401), `nao_autenticado` (401),
+`proibido` (403, perfil sem acesso).
+
+A cada requisição o token é conferido contra o banco: usuário desativado ou
+loja suspensa perdem o acesso na hora.
+
+### Perfis
+
+| Área | Perfis |
+|---|---|
+| Cozinha (`/painel`) | cozinha, atendente, caixa, gerente, dono |
+| Atendente | atendente, caixa, gerente, dono |
+| Caixa | caixa, gerente, dono |
+| Admin | gerente, dono |
+| Plataforma | superadmin |
+
+"Atendente ou superior" = atendente, caixa, gerente, dono. O superadmin não
+usa rotas de loja.
+
+### Admin: usuários (dono, gerente)
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/api/admin/usuarios` | Usuários da loja do token. |
+| POST | `/api/admin/usuarios` | `{nome, email, senha (mín. 8), perfil}`. 409 `email_em_uso`. |
+| PATCH | `/api/admin/usuarios/{id}` | Qualquer subconjunto de `{nome, email, senha, perfil, ativo}`. |
+
+Regras: o dono gerencia todos os perfis da loja; o gerente só caixa,
+atendente e cozinha (403 `perfil_nao_permitido`). Ninguém altera o próprio
+perfil nem se desativa. Desativar, trocar senha ou trocar perfil derruba as
+sessões do usuário. Usuário de outra loja responde 404.
+
+### Admin: cardápio (dono, gerente)
+
+Dinheiro entra e sai como **texto** decimal com 2 casas (`"12.50"`). Número
+JSON com casas decimais (float) é recusado com 422; inteiro é aceito (`7` vira
+`"7.00"`).
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET/POST | `/api/admin/categorias` | Lista (com `total_produtos`) / cria `{nome, ativo, horario_disponivel}`. |
+| PATCH/DELETE | `/api/admin/categorias/{id}` | Edita / exclui. Excluir com produtos: 409 `categoria_com_produtos`. |
+| PUT | `/api/admin/categorias/ordem` | `{ids}` com **todas** as categorias na nova ordem (400 `ordem_incompleta`). |
+| GET | `/api/admin/produtos?categoria_id=` | Lista produtos. |
+| POST | `/api/admin/produtos` | `{categoria_id, nome, descricao, preco, unidade (un\|kg), setor_preparo, disponivel, destaque, codigo}`. 409 `codigo_em_uso`. |
+| GET/PATCH/DELETE | `/api/admin/produtos/{id}` | Detalhe (com `grupo_ids` e `sugestao_ids`) / edita / exclui (apaga as fotos). Trocar de categoria leva o produto para o fim da nova. |
+| PUT | `/api/admin/produtos/ordem` | `{categoria_id, ids}` com todos os produtos da categoria. |
+| PUT | `/api/admin/produtos/{id}/adicionais` | `{ids}` dos grupos de adicionais, na ordem de exibição. |
+| PUT | `/api/admin/produtos/{id}/sugestoes` | `{ids}` do "leve também" (até 10, não pode sugerir a si mesmo). |
+| POST/DELETE | `/api/admin/produtos/{id}/foto` | Envio `multipart/form-data` no campo `arquivo` / remove. |
+| GET/POST | `/api/admin/adicionais` | Grupos com opções / cria `{nome, min_escolhas, max_escolhas, obrigatorio, opcoes: [{nome, preco_extra, disponivel}]}`. |
+| PATCH/DELETE | `/api/admin/adicionais/{id}` | Edita / exclui o grupo (e suas opções e vínculos). |
+| POST | `/api/admin/adicionais/{id}/opcoes` | Cria opção. |
+| PATCH/DELETE | `/api/admin/adicionais/opcoes/{id}` | Edita / exclui opção. |
+| PUT | `/api/admin/adicionais/{id}/opcoes/ordem` | `{ids}` com todas as opções do grupo. |
+
+**Horário de categoria:** `{"inicio": "06:00", "fim": "11:00", "dias": [0,1,2,3,4]}`
+no fuso da loja (`dias`: 0 = segunda … 6 = domingo; omitido = todos). Fim é
+exclusivo; fim menor que início atravessa a meia-noite (`18:00`–`02:00`).
+
+**Adicionais:** obrigatório ⇔ `min_escolhas ≥ 1`. Marcar obrigatório com
+mínimo 0 sobe o mínimo para 1; desmarcar zera o mínimo. `max_escolhas ≥ 1` e
+`≥ min_escolhas`.
+
+**Fotos:** só JPEG, PNG ou WebP (pelo conteúdo, não pela extensão), até 5 MB
+(413 `arquivo_grande`; formato errado 415 `imagem_invalida`). O servidor
+corrige a rotação, remove metadados (EXIF/GPS), recusa imagens acima de 40
+megapixels e gera WebP de até 800 px (`foto_url`) e 200 px (`foto_thumb_url`),
+servidos em `/api/arquivos/...`.
+
+### Público: cardápio
+
+`GET /api/publico/lojas/{slug}/cardapio`: sem login, só leitura (link para
+divulgar o cardápio). Loja inexistente ou suspensa: 404 `loja_nao_encontrada`.
+O mesmo conteúdo sai em `GET /api/publico/{qr_token}/cardapio`.
+
+```json
+{
+  "loja": { "nome": "…", "slug": "…", "logo_url": null, "cor_primaria": "#C2410C", "fuso": "America/Sao_Paulo", "mensagem_boas_vindas": null },
+  "categorias": [{
+    "id": "…", "nome": "Café da manhã",
+    "horario_disponivel": { "inicio": "06:00", "fim": "11:00", "dias": null },
+    "disponivel_agora": false,
+    "produtos": [{
+      "id": "…", "nome": "Misto quente", "descricao": "…", "preco": "14.00", "unidade": "un",
+      "foto_url": null, "foto_thumb_url": null, "disponivel": true, "destaque": true,
+      "grupos": [{ "id": "…", "nome": "Tipo de pão", "min_escolhas": 1, "max_escolhas": 1, "obrigatorio": true,
+                   "opcoes": [{ "id": "…", "nome": "Integral", "preco_extra": "1.50" }] }],
+      "sugestoes": ["<id de produto>"]
+    }]
+  }],
+  "destaques": ["<id de produto>"]
+}
+```
+
+- Só categorias ativas e com produtos; opções indisponíveis ficam de fora;
+  produto esgotado aparece com `disponivel: false`.
+- Campos internos (`codigo`, `setor_preparo`) não são expostos.
+- `destaques`: produtos em destaque, disponíveis e com a categoria no horário.
+- **Cache:** a estrutura fica no Redis (10 min) e é invalidada a cada escrita
+  no admin do cardápio; `disponivel_agora` é calculado a cada requisição. A
+  resposta tem `ETag` e `Cache-Control: no-cache`: com `If-None-Match` igual, a
+  API devolve 304 sem corpo. Com o Redis fora, o cardápio é lido direto do banco.
+
+### Admin: pontos de atendimento e QR Codes (dono, gerente)
+
+| Método | Caminho | |
+|---|---|---|
+| GET | `/api/admin/pontos` | lista em ordem natural (Mesa 2 antes de Mesa 10), com `qr_token` e `url` |
+| POST | `/api/admin/pontos` | `{tipo: mesa\|balcao\|totem, identificador, ativo}`; nome repetido: 409 `identificador_em_uso` |
+| POST | `/api/admin/pontos/lote` | `{tipo, prefixo, inicio, fim}` → "Mesa 01" … (até 200 por vez; pula os que já existem) |
+| PATCH | `/api/admin/pontos/{id}` | tipo, identificador, ativo |
+| POST | `/api/admin/pontos/{id}/regenerar-token` | QR novo; o antigo para de funcionar |
+| DELETE | `/api/admin/pontos/{id}` | só sem histórico; com sessões: 409 `ponto_com_historico` (desative) |
+| GET | `/api/admin/pontos/{id}/qrcode.png` | PNG com o nome do ponto |
+| GET | `/api/admin/pontos/qrcodes.pdf?ids=…` | A4, 6 por folha, com linhas de corte; sem `ids`, todos os ativos |
+
+O `qr_token` tem 24 caracteres aleatórios (144 bits); a URL do QR é
+`{PUBLIC_BASE_URL}/m/{qr_token}`.
+
+### Público: mesa, balcão e pedido (via `qr_token`)
+
+A loja vem sempre do QR. Token inexistente, ponto inativo ou loja suspensa:
+404 `qr_invalido`.
+
+| Método | Caminho | |
+|---|---|---|
+| GET | `/api/publico/{qr_token}` | `{loja: {nome, logo_url, cor_primaria, mensagem_boas_vindas, aberta, …}, ponto: {tipo, identificador}, sessao}` |
+| GET | `/api/publico/{qr_token}/cardapio` | igual ao cardápio por slug (com ETag) |
+| GET | `/api/publico/{qr_token}/sessao` | sessão com pedidos e totais; sem sessão: 404 `sessao_nao_encontrada` |
+| POST | `/api/publico/{qr_token}/pedidos` | cria o pedido (header `Idempotency-Key` obrigatório) |
+
+**Sessão.** Abrir o QR não cria sessão: ela nasce no primeiro pedido, para que
+quem só olha o cardápio não ocupe a mesa. Mesa reaproveita a sessão `aberta`
+ou `conta_solicitada`; todos na mesa veem a mesma conta. Balcão e totem abrem
+uma sessão por pedido e devolvem `sessao_token`; o aparelho manda esse valor no
+header `X-Sessao` para acompanhar o próprio pedido (sem ele, `sessao` vem nula).
+
+**Pedido.**
+
+```http
+POST /api/publico/{qr_token}/pedidos
+Idempotency-Key: 6f1c…  (8 a 100 caracteres)
+
+{ "itens": [{ "produto_id": "…", "quantidade": "2", "opcoes": ["<id opção>"], "observacao": "sem cebola" }],
+  "observacao": null, "nome_cliente": "Ana" }
+```
+
+Resposta 201 (novo) ou 200 (mesma chave de antes, mesmo pedido):
+`{pedido: {id, numero, status, origem, total, itens: [...]}, sessao: {...}, sessao_token}`.
+
+- Preço e total vêm do cardápio vigente no servidor; qualquer preço enviado é
+  ignorado. Item guarda nome, preço e adicionais da hora (snapshot).
+- Quantidade: `un` inteira de 1 a 99; `kg` maior que zero com até 3 casas.
+  Total do item = (preço + adicionais) × quantidade, half-up em 2 casas.
+- Erros por item (409 `itens_invalidos`, `detalhes.itens[]` com `indice`,
+  `produto_id`, `erro`, `mensagem`): `produto_inexistente`,
+  `produto_indisponivel` (esgotado ou categoria oculta), `fora_do_horario`,
+  `quantidade_invalida`, `adicionais_invalidos` (mínimo/máximo do grupo,
+  opção repetida, esgotada ou de outro produto).
+- Loja fora do horário de funcionamento: 409 `loja_fechada`.
+- Mesma chave usada em outro ponto: 409 `idempotency_key_em_uso`.
+- Número do pedido: sequencial por loja e dia (no fuso da loja).
+- Status inicial: `aguardando_confirmacao` se a loja exige confirmação e a
+  sessão ainda não teve pedido aceito; `pronto` se todos os itens são de setor
+  `nenhum`; senão `recebido`. (Pagamento antecipado entra com o Pix, Fase 8.)
+- Totais da sessão: subtotal dos itens não cancelados; taxa de serviço (% da
+  config) só em mesa; total = subtotal + taxa − desconto.
+- Rate limit: 10 pedidos/min por ponto e 20/min por IP (429).
+
+**Sessões paradas (worker, a cada 10 min).** Sem movimento há
+`sessao_inatividade_horas` (padrão 6): sem pedidos válidos, é cancelada; com
+valor em aberto, ganha `alerta_inatividade_em` para o caixa. O nome do cliente
+é apagado 30 dias após o fechamento.
+
+### Tempo real
+
+Os avisos são curtos; quem recebe recarrega o estado pela API (e sempre
+recarrega ao reconectar), então um aviso perdido nunca deixa a tela errada.
+Internamente: Redis pub/sub, canal `rgcomanda:loja:{loja_id}`.
+
+```json
+{ "tipo": "pedido.criado", "pedido_id": "…", "sessao_id": "…", "ponto_id": "…",
+  "status": "recebido", "numero": 12, "ts": "2026-12-08T23:00:00+00:00" }
+```
+
+Tipos: `pedido.criado`, `pedido.atualizado`, `chamado.criado`
+(com `chamado`, `identificador`), `chamado.atualizado`, `sessao.atualizada`
+(mesa transferida, contas juntadas, pessoas/nome alterados, pagamento,
+taxa, desconto, conta fechada; um aviso por ponto envolvido),
+`turno.atualizado`.
+
+**Equipe: `WS /api/ws?token=<access token>`.** Primeira mensagem:
+`{"tipo": "conectado", "perfil": "..."}`; depois avisos e `{"tipo": "ping"}`
+a cada 25 s. A cozinha só recebe pedidos já liberados para a produção
+(nada de chamados nem de `aguardando_confirmacao`); os demais perfis da loja
+recebem tudo. Fechamentos: `4401` token inválido ou vencido (renove em
+`/auth/refresh` e reconecte), `4403` usuário sem loja.
+
+**Cliente: `GET /api/publico/{qr_token}/eventos` (SSE).** Balcão/totem:
+`?sessao=<sessao_token>`. Eventos `ola` (ao conectar), `pedido`
+(`{tipo, pedido_id, numero, status}`), `chamado` e `sessao`; comentário `: ping` a cada
+15 s. Mesa recebe os eventos do ponto; balcão só os da própria sessão. Ids de
+sessão e de ponto não são enviados. A conexão dura até 1 h (o navegador
+reconecta sozinho) e não segura conexão do banco.
+
+### Painel da cozinha (cozinha, atendente, caixa, gerente, dono)
+
+| Método | Caminho | |
+|---|---|---|
+| GET | `/api/painel/pedidos?setor=cozinha\|chapa\|bar\|balcao` | recebidos, em preparo e prontos das últimas 2 h, mais antigos primeiro; mais `alerta_amarelo_min`, `alerta_vermelho_min` |
+| PATCH | `/api/painel/pedidos/{id}` | `{status}`: `recebido → em_preparo → pronto → entregue`, pode pular para `pronto` e voltar um passo |
+
+- Itens de setor `nenhum` e itens cancelados não aparecem; pedido só com esses
+  itens não entra no painel. Com `setor`, só os itens daquele setor (o pedido
+  aparece em cada setor que tiver item).
+- `entregue` é do salão: a cozinha recebe 403. Transição inválida: 409
+  `transicao_invalida`.
+- Marcos gravados no pedido: `preparo_em`, `pronto_em`, `entregue_em` (voltar
+  um passo apaga o marco desfeito). Cada mudança gera evento de auditoria
+  `pedido.status` com `{de, para}`.
+
+### Chamados
+
+| Método | Caminho | |
+|---|---|---|
+| POST | `/api/publico/{qr_token}/chamados` | `{tipo: garcom\|conta}` (balcão: header `X-Sessao`); 201 novo, 200 se já havia um aberto do mesmo tipo |
+| GET | `/api/atendente/chamados` | abertos, mais antigos primeiro (atendente, caixa, gerente, dono) |
+| PATCH | `/api/atendente/chamados/{id}` | `{status: "atendido"}` |
+
+- Chamar o garçom numa mesa sem sessão abre a mesa.
+- Pedir a conta exige consumo (409 `sessao_sem_consumo`) e muda a sessão para
+  `conta_solicitada`; a mesa ainda pode pedir mais.
+- A sessão pública traz `chamados` com os tipos em aberto.
+- Limite: 6 chamados/min por ponto e 12/min por IP.
+
+### Atendente (atendente, caixa, gerente, dono)
+
+| Método | Caminho | |
+|---|---|---|
+| GET | `/api/atendente/mesas` | pontos ativos com `situacao` (`livre`, `ocupada`, `conta`, `chamado`) e as sessões abertas (total, pessoas, nome, chamados, `aguardando`, `prontos`, `parada`) |
+| GET | `/api/atendente/pedidos` | pedidos `aguardando_confirmacao` e `pronto` das contas abertas, com ponto e itens (inclusive os sem preparo) |
+| GET | `/api/atendente/cardapio` | o mesmo cardápio do cliente |
+| GET | `/api/atendente/sessoes/{id}` | conta com pedidos, itens (com `motivo_cancelamento`), `pessoas`, `ponto` |
+| PATCH | `/api/atendente/sessoes/{id}` | `{pessoas?, nome_cliente?}` |
+| POST | `/api/atendente/pontos/{ponto_id}/pedidos` | lança pela mesa (usa a conta aberta ou abre); no balcão abre pedido novo. Header `Idempotency-Key` |
+| POST | `/api/atendente/sessoes/{id}/pedidos` | lança numa conta escolhida (ex.: pedido de balcão). Header `Idempotency-Key` |
+| POST | `/api/atendente/pedidos/{id}/confirmar` | aceita pedido do QR; vai para `recebido` (ou `pronto`, se nada precisa de preparo). 409 `pedido_ja_confirmado` |
+| POST | `/api/atendente/pedidos/{id}/cancelar` | `{motivo}`: cancela todos os itens (recusar pedido falso). 409 `pedido_ja_cancelado` |
+| POST | `/api/atendente/itens/{id}/cancelar` | `{motivo}`; cancelar o último item cancela o pedido. 409 `item_ja_cancelado` |
+| POST | `/api/atendente/sessoes/{id}/transferir` | `{ponto_id}`: leva a conta inteira (pedidos e chamados). 409 `mesa_ocupada`, `mesmo_ponto`, `ponto_inativo` |
+| POST | `/api/atendente/sessoes/juntar` | `{destino_id, origens: [...]}`: pedidos e chamados vão para o destino; as origens ficam `cancelada` e zeradas. 409 `mesma_sessao` |
+
+- Pedido lançado pelo atendente tem `origem: "atendente"`, `criado_por` e não
+  passa pela confirmação do primeiro pedido.
+- `motivo` é obrigatório (3 a 200 caracteres). Cancelar e operar exige conta
+  aberta (409 `sessao_encerrada`). Totais e taxa de serviço são recalculados
+  (transferir de balcão para mesa passa a cobrar a taxa).
+- Juntar soma pessoas e desconto e leva os pagamentos; se alguma origem pediu a conta, o
+  destino fica `conta_solicitada`.
+
+### Caixa (caixa, gerente, dono)
+
+| Método | Caminho | |
+|---|---|---|
+| GET | `/api/caixa/turnos/atual` | turno aberto (ou `null`) com `resumo` e movimentos |
+| GET | `/api/caixa/turnos?dias=7` · `/api/caixa/turnos/{id}` | turnos recentes / um turno |
+| POST | `/api/caixa/turnos` | `{valor_abertura}`: abre o caixa (um por loja; 409 `turno_ja_aberto`) |
+| POST | `/api/caixa/turnos/{id}/fechar` | `{valor_contado}`: grava o resumo e a `diferenca` (contado − esperado em dinheiro) |
+| POST | `/api/caixa/movimentos` | `{tipo: sangria\|suprimento, valor, motivo}`; sangria acima do dinheiro esperado: 409 `sangria_maior_que_saldo` |
+| GET | `/api/caixa/sessoes` | contas abertas (conta pedida primeiro) com `pendente` |
+| GET | `/api/caixa/sessoes/{id}` | conta com pedidos, `pagamentos`, `pendente`, `cobrar_taxa` |
+| PUT | `/api/caixa/sessoes/{id}/taxa` | `{cobrar_taxa}`: o cliente pode recusar a taxa de serviço |
+| PUT | `/api/caixa/sessoes/{id}/desconto` | `{valor, motivo?}` em reais; **só gerente ou dono**; 0 remove |
+| GET | `/api/caixa/sessoes/{id}/divisao?pessoas=3` | partes iguais do que falta pagar (centavos que sobram nas primeiras) |
+| POST | `/api/caixa/sessoes/{id}/divisao/itens` | `{itens: [...]}`: valor dos itens com a taxa proporcional e uma `descricao` |
+| POST | `/api/caixa/sessoes/{id}/pagamentos` | `{metodo, valor, recebido?, descricao?}` → `{pagamento_id, troco, conta}` |
+| POST | `/api/caixa/pagamentos/{id}/estornar` | `{motivo}`; **só gerente ou dono**, só no turno aberto e com a conta aberta |
+| POST | `/api/caixa/sessoes/{id}/fechar` | fecha se `total_pago >= total` (409 `conta_pendente`) e sem pedido aguardando confirmação (409 `pedido_aguardando`) |
+| GET | `/api/caixa/fechadas` | últimas contas fechadas |
+
+- Métodos no balcão: `dinheiro`, `credito`, `debito`, `pix_balcao`, `voucher`,
+  `outro`. Cartão e Pix no balcão são só registrados (maquininha e app do
+  banco são externos). Pix online do cliente entra na Fase 8.
+- Todo pagamento no balcão exige caixa aberto (409 `turno_fechado`) e não pode
+  passar do que falta pagar (422 `valor_maior_que_pendente`). Em dinheiro,
+  `valor` é o que abate da conta e `troco = recebido − valor`.
+- `total_pago` é sempre a soma dos pagamentos `pago`. Recusar a taxa ou dar
+  desconto depois de pago, deixando o pago acima do total, é recusado (409
+  `pago_maior_que_total`): estorne antes.
+- Fechar a conta dá os chamados abertos como atendidos e libera a mesa.
+- Resumo do turno: total por método, sangrias, suprimentos e
+  `dinheiro_esperado = fundo + dinheiro + suprimentos − sangrias`.
+
+### Auditoria
+
+Tabela `evento` (append-only: a API não pode alterar nem apagar): `tipo`,
+`ref_tabela`, `ref_id`, `usuario_id`, `dados`. Hoje: `pedido.criado`,
+`pedido.status`, `pedido.confirmado`, `pedido.cancelado`, `item.cancelado`
+(com motivo, item e valor), `sessao.transferida`, `sessao.juntada`,
+`chamado.criado`, `chamado.atendido`, `turno.aberto`, `turno.fechado`,
+`caixa.sangria`, `caixa.suprimento`, `pagamento.registrado`,
+`pagamento.estornado`, `sessao.taxa`, `sessao.desconto`, `sessao.fechada`,
+`pix.criado`, `pix.pago`, `pix.cancelado`.
+
+### Pix
+
+Modos por loja (`/admin/pix`): `desligado`, `estatico` (BR Code com a chave
+da loja; o caixa confirma à mão) e `psp` (cobrança no PSP: `fake` em
+desenvolvimento, `efi` em produção). Credenciais cifradas com Fernet
+(`FERNET_KEY`); a API nunca as devolve. Cobrança expira em 10 min; `txid`
+de 32 caracteres alfanuméricos (25 no estático).
+
+**Confirmação só pelo PSP**: webhook ou consulta. O navegador não confirma.
+
+| Método | Rota | Quem |
+|---|---|---|
+| POST | `/publico/{qr}/pagamentos/pix` `{valor?, pedido_id?}` | cliente: total, parte ou pedido antecipado |
+| GET | `/publico/{qr}/pagamentos/{id}` | cliente: status |
+| POST | `/publico/{qr}/pagamentos/{id}/simular` | só `APP_ENV=dev`, PSP `fake` |
+| POST | `/caixa/sessoes/{id}/pagamentos/pix` `{valor}` | caixa: QR na tela (exige turno) |
+| POST | `/caixa/pagamentos/{id}/confirmar` | caixa: só Pix estático |
+| POST | `/caixa/pagamentos/{id}/consultar` | caixa: consulta o PSP |
+| POST | `/caixa/pagamentos/{id}/cancelar` | caixa |
+| POST | `/caixa/pagamentos/{id}/simular` | só dev |
+| POST | `/webhooks/pix/{psp}/{loja_slug}` | PSP (Efí: `?hmac=` na URL) |
+| GET/PUT | `/admin/pix`, POST `/admin/pix/testar` | dono/gerente (Efí: também cadastra o webhook) |
+| GET/PUT | `/admin/config` | dono/gerente: configurações gerais |
+
+- O webhook só indica o `txid`; o servidor consulta o PSP e aplica.
+  Repetir a notificação não muda nada.
+- Worker `conciliar_pix` a cada 2 min: consulta pendentes no PSP e vence o
+  Pix estático expirado (o caixa ainda pode confirmá-lo).
+- Pagamento antecipado (`exigir_pagamento_antecipado` com Pix ativo): pedido
+  pelo QR nasce `aguardando_pagamento`, fica fora da cozinha e vai para
+  `recebido` (ou `pronto`, se nada precisa de preparo) quando o Pix é pago.
+  Pedido lançado pelo atendente não espera Pix.
+- Fechar a conta cancela as cobranças pendentes; estorno de Pix do PSP faz
+  a devolução no próprio PSP.
+- Evento de tempo real `pagamento.atualizado` (SSE `pagamento`, com
+  `pagamento_id` e `status`).
+
+## Isolamento entre lojas
+
+1. **Aplicação:** rotas de loja usam a dependência `db_loja`, que pega o
+   `loja_id` do token (nunca de parâmetro do cliente).
+2. **Banco (RLS):** cada transação dessas rotas roda com `SET LOCAL ROLE
+   rgcomanda_rls` e `app.loja_id` definido. As políticas só mostram e só
+   aceitam gravar linhas da loja corrente; sem loja definida, nada aparece.
+   Toda tabela nova com `loja_id` deve chamar `habilitar_rls()` na migration
+   (há um teste que falha se esquecer).
+3. **Chaves estrangeiras compostas:** referências entre tabelas de negócio usam
+   `(loja_id, id)`, então o banco recusa ligar, por exemplo, um produto da
+   loja A a uma categoria da loja B, mesmo que a aplicação erre (a checagem
+   de FK não passa pelo RLS).

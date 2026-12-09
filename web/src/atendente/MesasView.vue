@@ -1,0 +1,218 @@
+<script setup lang="ts">
+/** Mapa de mesas: situação, valor e o que pede ação. Toque abre a conta ou lança pedido. */
+import { computed, ref } from 'vue'
+import { formatarReais } from '@/shared/formato'
+import {
+  ICONE_SITUACAO,
+  ROTULO_SITUACAO,
+  ordenarMesas,
+  useSalao,
+  valorEmAberto,
+  type Mesa,
+} from './salao'
+
+const salao = useSalao()
+const filtro = ref<'todas' | 'ocupadas' | 'livres'>('todas')
+
+const mesas = computed(() => {
+  const lista = ordenarMesas(salao.mesas.filter((m) => m.tipo === 'mesa'))
+  if (filtro.value === 'ocupadas') return lista.filter((m) => m.situacao !== 'livre')
+  if (filtro.value === 'livres') return lista.filter((m) => m.situacao === 'livre')
+  return lista
+})
+const outros = computed(() => salao.mesas.filter((m) => m.tipo !== 'mesa'))
+const ocupadas = computed(() => salao.mesas.filter((m) => m.tipo === 'mesa' && m.situacao !== 'livre').length)
+
+function destino(m: Mesa) {
+  const s = m.sessoes[0]
+  return s
+    ? { name: 'atendente-sessao', params: { id: s.id } }
+    : { name: 'atendente-lancar', params: { pontoId: m.id } }
+}
+
+function detalhe(m: Mesa): string {
+  const s = m.sessoes[0]
+  if (!s) return 'Toque para lançar'
+  const partes = [formatarReais(valorEmAberto(m))]
+  if (s.pessoas) partes.push(`${s.pessoas} ${s.pessoas === 1 ? 'pessoa' : 'pessoas'}`)
+  return partes.join(' · ')
+}
+</script>
+
+<template>
+  <section aria-labelledby="t-mesas">
+    <div class="cabeca">
+      <h2 id="t-mesas">Mesas <small>{{ ocupadas }} {{ ocupadas === 1 ? "ocupada" : "ocupadas" }}</small></h2>
+      <div class="filtros" role="group" aria-label="Filtrar mesas">
+        <button
+          v-for="f in (['todas', 'ocupadas', 'livres'] as const)"
+          :key="f"
+          type="button"
+          :aria-pressed="filtro === f"
+          @click="filtro = f"
+        >
+          {{ f === 'todas' ? 'Todas' : f === 'ocupadas' ? 'Ocupadas' : 'Livres' }}
+        </button>
+      </div>
+    </div>
+    <p v-if="salao.carregado && !mesas.length" class="vazio">Nenhuma mesa aqui.</p>
+    <ul class="grade">
+      <li v-for="m in mesas" :key="m.id">
+        <RouterLink :to="destino(m)" class="mesa" :class="m.situacao" :data-teste="m.identificador">
+          <strong>{{ m.identificador }}</strong>
+          <span class="situacao">
+            <span aria-hidden="true">{{ ICONE_SITUACAO[m.situacao] }}</span>
+            {{ ROTULO_SITUACAO[m.situacao] }}
+          </span>
+          <span class="valor">{{ detalhe(m) }}</span>
+          <span v-if="m.sessoes[0]?.aguardando" class="marca alerta">
+            {{ m.sessoes[0].aguardando }} a confirmar
+          </span>
+          <span v-if="m.sessoes[0]?.prontos" class="marca">
+            {{ m.sessoes[0].prontos }} pronto{{ m.sessoes[0].prontos > 1 ? 's' : '' }}
+          </span>
+          <span v-if="m.sessoes[0]?.parada" class="marca">Parada há horas</span>
+        </RouterLink>
+      </li>
+    </ul>
+  </section>
+
+  <section v-for="p in outros" :key="p.id" :aria-label="p.identificador" class="balcao">
+    <div class="cabeca">
+      <h2>{{ p.identificador }} <small>{{ p.sessoes.length }} em aberto</small></h2>
+      <RouterLink class="botao primario" :to="{ name: 'atendente-lancar', params: { pontoId: p.id } }">
+        + Novo pedido
+      </RouterLink>
+    </div>
+    <ul class="lista">
+      <li v-for="s in p.sessoes" :key="s.id">
+        <RouterLink :to="{ name: 'atendente-sessao', params: { id: s.id } }" class="linha">
+          <span>{{ s.nome_cliente || 'Sem nome' }}</span>
+          <span>{{ formatarReais(s.total) }}</span>
+          <span v-if="s.aguardando" class="marca alerta">a confirmar</span>
+          <span v-else-if="s.prontos" class="marca">pronto</span>
+        </RouterLink>
+      </li>
+    </ul>
+  </section>
+</template>
+
+<style scoped>
+.cabeca {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+h2 {
+  font-size: 1.125rem;
+  margin: 0.5rem 0;
+}
+h2 small {
+  font-weight: 400;
+  color: var(--cor-texto-suave);
+  font-size: 0.875rem;
+}
+.filtros {
+  display: flex;
+  gap: 0.25rem;
+}
+.filtros button[aria-pressed='true'] {
+  background: var(--cor-primaria);
+  color: #fff;
+  border-color: var(--cor-primaria);
+}
+.vazio {
+  color: var(--cor-texto-suave);
+}
+.grade {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: 0.5rem;
+}
+.mesa {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-height: 6.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--cor-borda);
+  border-top: 6px solid #d6d3d1;
+  border-radius: var(--raio);
+  color: var(--cor-texto);
+  text-decoration: none;
+  background: #fff;
+}
+.mesa strong {
+  font-size: 1.0625rem;
+}
+.mesa.ocupada {
+  border-top-color: #2563eb;
+}
+.mesa.conta {
+  border-top-color: #15803d;
+  background: #f0fdf4;
+}
+.mesa.chamado {
+  border-top-color: #b91c1c;
+  background: #fef2f2;
+}
+.situacao {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.valor {
+  font-size: 0.875rem;
+  color: var(--cor-texto-suave);
+}
+.marca {
+  align-self: flex-start;
+  font-size: 0.75rem;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 0.0625rem 0.5rem;
+  background: var(--cor-fundo-suave);
+}
+.marca.alerta {
+  background: #fef3c7;
+  color: #92400e;
+}
+.balcao {
+  margin-top: 1rem;
+}
+.botao {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--toque-min);
+  padding: 0 1rem;
+  border-radius: var(--raio);
+  text-decoration: none;
+}
+.botao.primario {
+  background: var(--cor-primaria);
+  color: #fff;
+  font-weight: 600;
+}
+.lista {
+  list-style: none;
+  padding: 0;
+}
+.linha {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  min-height: var(--toque-min);
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+  margin-bottom: 0.375rem;
+  color: var(--cor-texto);
+  text-decoration: none;
+}
+.linha span:first-child {
+  flex: 1;
+}
+</style>

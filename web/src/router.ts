@@ -1,0 +1,137 @@
+import {
+  createRouter,
+  createWebHistory,
+  type RouteRecordRaw,
+  type RouterHistory,
+} from 'vue-router'
+import { useAuth } from './shared/auth'
+import { AREAS, type Perfil } from './shared/perfis'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    /** Perfis com acesso. Sem `perfis`, a rota é pública (ex.: cardápio). */
+    perfis?: readonly Perfil[]
+    /** Login da plataforma (sem campo de loja). */
+    plataforma?: boolean
+  }
+}
+
+/**
+ * Todas as áreas são carregadas sob demanda (code splitting por rota), para
+ * que o cardápio do cliente não carregue código de painel, caixa ou admin.
+ */
+export const routes: RouteRecordRaw[] = [
+  { path: '/', name: 'inicio', component: () => import('./shared/InicioView.vue') },
+  {
+    path: '/m/:token',
+    name: 'cliente',
+    component: () => import('./cliente/ClienteView.vue'),
+    props: true,
+  },
+  { path: '/entrar', name: 'entrar', component: () => import('./shared/EntrarView.vue') },
+  { path: '/sem-acesso', name: 'sem-acesso', component: () => import('./shared/SemAcesso.vue') },
+  {
+    path: '/painel',
+    name: 'painel',
+    component: () => import('./painel/PainelView.vue'),
+    meta: { perfis: AREAS.painel },
+  },
+  {
+    path: '/atendente',
+    component: () => import('./atendente/AtendenteView.vue'),
+    meta: { perfis: AREAS.atendente },
+    children: [
+      { path: '', name: 'atendente', component: () => import('./atendente/MesasView.vue') },
+      {
+        path: 'avisos',
+        name: 'atendente-avisos',
+        component: () => import('./atendente/AvisosView.vue'),
+      },
+      {
+        path: 'conta/:id',
+        name: 'atendente-sessao',
+        component: () => import('./atendente/SessaoView.vue'),
+        props: true,
+      },
+      {
+        path: 'lancar/:pontoId',
+        name: 'atendente-lancar',
+        component: () => import('./atendente/LancarView.vue'),
+        props: true,
+      },
+    ],
+  },
+  {
+    path: '/caixa',
+    name: 'caixa',
+    component: () => import('./caixa/CaixaView.vue'),
+    meta: { perfis: AREAS.caixa },
+  },
+  {
+    path: '/admin',
+    component: () => import('./admin/AdminView.vue'),
+    meta: { perfis: AREAS.admin },
+    children: [
+      { path: '', name: 'admin', component: () => import('./admin/AdminInicio.vue') },
+      {
+        path: 'cardapio',
+        name: 'admin-cardapio',
+        component: () => import('./admin/CardapioView.vue'),
+      },
+      {
+        path: 'adicionais',
+        name: 'admin-adicionais',
+        component: () => import('./admin/AdicionaisView.vue'),
+      },
+      {
+        path: 'pontos',
+        name: 'admin-pontos',
+        component: () => import('./admin/PontosView.vue'),
+      },
+      {
+        path: 'usuarios',
+        name: 'admin-usuarios',
+        component: () => import('./admin/UsuariosView.vue'),
+      },
+      {
+        path: 'config',
+        name: 'admin-config',
+        component: () => import('./admin/ConfigView.vue'),
+      },
+    ],
+  },
+  {
+    path: '/plataforma',
+    name: 'plataforma',
+    component: () => import('./plataforma/PlataformaView.vue'),
+    meta: { perfis: AREAS.plataforma, plataforma: true },
+  },
+  {
+    path: '/:caminho(.*)*',
+    name: 'nao-encontrado',
+    component: () => import('./shared/NaoEncontrado.vue'),
+  },
+]
+
+export function criarRouter(history: RouterHistory = createWebHistory()) {
+  const router = createRouter({ history, routes })
+
+  router.beforeEach(async (to) => {
+    const perfis = to.meta.perfis
+    if (!perfis) return true
+
+    const auth = useAuth()
+    // Página recarregada: tenta recuperar a sessão pelo cookie de refresh.
+    if (!auth.autenticado) await auth.renovar()
+    if (!auth.autenticado) {
+      return {
+        name: 'entrar',
+        query: { redirect: to.fullPath, ...(to.meta.plataforma ? { plataforma: '1' } : {}) },
+      }
+    }
+    if (!perfis.includes(auth.usuario!.perfil)) return { name: 'sem-acesso' }
+    return true
+  })
+
+  return router
+}

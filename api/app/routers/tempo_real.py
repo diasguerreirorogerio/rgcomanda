@@ -1,0 +1,78 @@
+"""WebSocket da equipe: `WS /api/ws?token=<access token>`.
+
+Canal por loja, filtrado por perfil (a cozinha só recebe pedidos em
+produção). As mensagens são avisos curtos; a tela recarrega o estado pela API
+ao receber um aviso e sempre que reconecta.
+
+Códigos de fechamento: 4401 token inválido ou vencido (renove e reconecte),
+4403 usuário sem loja.
+"""
+
+import asyncio
+import contextlib
+import logging
+import time
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
+
+from app.db import SessionLocal
+from app.erros import ErroApi
+from app.services.eventos import assinatura, proxima, visivel_para_equipe
+from app.tenancy import Principal, principal_do_token
+
+router = APIRouter(tags=["tempo real"])
+log = logging.getLogger(__name__)
+
+PING_S = 25
+
+
+async def _autenticar(token: str) -> Principal | None:
+    async with SessionLocal() as db:
+        try:
+            return await principal_do_token(db, token)
+        except ErroApi:
+            return None
+
+
+@router.websocket("/ws")
+async def ws_equipe(websocket: WebSocket, token: str = Query(default="")) -> None:
+    principal = await _autenticar(token)
+    await websocket.accept()
+    if principal is None:
+        await websocket.close(code=4401, reason="token")
+        return
+    if principal.loja_id is None:
+        await websocket.close(code=4403, reason="sem_loja")
+        return
+
+    async def ler() -> None:
+        # Só para perceber a desconexão (o cliente não manda nada útil).
+        with contextlib.suppress(WebSocketDisconnect):
+            while True:
+                await websocket.receive_text()
+
+    async def escrever() -> None:
+        async with assinatura(principal.loja_id) as ps:
+            await websocket.send_json({"tipo": "conectado", "perfil": principal.perfil})
+            ultimo_ping = time.monotonic()
+            while True:
+                if principal.expira_em and datetime.now(UTC) >= principal.expira_em:
+                    await websocket.close(code=4401, reason="token_vencido")
+                    return
+                ev = await proxima(ps, 1.0)
+                if ev is not None and visivel_para_equipe(principal.perfil, ev):
+                    await websocket.send_json(ev)
+                if time.monotonic() - ultimo_ping >= PING_S:
+                    ultimo_ping = time.monotonic()
+                    await websocket.send_json({"tipo": "ping"})
+
+    tarefas = [asyncio.create_task(ler()), asyncio.create_task(escrever())]
+    try:
+        await asyncio.wait(tarefas, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for t in tarefas:
+            t.cancel()
+        for t in tarefas:
+            with contextlib.suppress(asyncio.CancelledError, WebSocketDisconnect, RuntimeError):
+                await t

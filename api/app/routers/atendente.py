@@ -1,0 +1,474 @@
+"""Atendente (salão): mesas, lançamento de pedido, confirmação, cancelamento,
+transferência e junção de mesas, chamados."""
+
+import uuid
+from collections import defaultdict
+from datetime import UTC, datetime
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, Header
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import and_, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.erros import ErroApi
+from app.models import Chamado, Loja, Pedido, PedidoItem, PontoAtendimento, Sessao
+from app.models.atendimento import STATUS_SESSAO_ATIVA
+from app.perfis import AREAS
+from app.schemas.pedido import PedidoCriado, PedidoEntrada
+from app.services import atendimento
+from app.services.cardapio import aplicar_horario, obter_estrutura
+from app.services.chamados import atender_chamado
+from app.services.pedido import (
+    criar_pedido,
+    pedido_saida,
+    sessao_saida,
+    validar_idempotency_key,
+)
+from app.tenancy import Principal, db_loja, exigir_perfil
+
+router = APIRouter(prefix="/atendente", tags=["atendente"])
+salao = exigir_perfil(*AREAS["atendente"])
+
+
+class ChamadoAtualizar(BaseModel):
+    status: Literal["atendido"]
+
+
+def _saida(c: Chamado, ponto: PontoAtendimento) -> dict[str, Any]:
+    return {
+        "id": str(c.id),
+        "tipo": c.tipo,
+        "status": c.status,
+        "sessao_id": str(c.sessao_id),
+        "ponto": {"tipo": ponto.tipo, "identificador": ponto.identificador},
+        "criado_em": c.criado_em.isoformat(),
+        "atendido_em": c.atendido_em.isoformat() if c.atendido_em else None,
+    }
+
+
+def _consulta(loja_id: uuid.UUID):  # type: ignore[no-untyped-def]
+    return (
+        select(Chamado, PontoAtendimento)
+        .join(Sessao, and_(Sessao.loja_id == Chamado.loja_id, Sessao.id == Chamado.sessao_id))
+        .join(
+            PontoAtendimento,
+            and_(
+                PontoAtendimento.loja_id == Sessao.loja_id,
+                PontoAtendimento.id == Sessao.ponto_id,
+            ),
+        )
+        .where(Chamado.loja_id == loja_id)
+    )
+
+
+@router.get("/chamados")
+async def listar_chamados(
+    ator: Principal = Depends(salao), db: AsyncSession = Depends(db_loja)
+) -> list[dict[str, Any]]:
+    """Chamados em aberto, mais antigos primeiro."""
+    linhas = await db.execute(
+        _consulta(ator.loja_id).where(Chamado.status == "aberto").order_by(Chamado.criado_em)
+    )
+    return [_saida(c, p) for c, p in linhas.all()]
+
+
+@router.patch("/chamados/{chamado_id}")
+async def atualizar_chamado(
+    chamado_id: uuid.UUID,
+    entrada: ChamadoAtualizar,
+    ator: Principal = Depends(salao),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    linha = (await db.execute(_consulta(ator.loja_id).where(Chamado.id == chamado_id))).first()
+    if linha is None:
+        raise ErroApi("nao_encontrado", "Chamado não encontrado.", 404)
+    chamado, ponto = linha
+    await atender_chamado(db, chamado=chamado, usuario_id=ator.usuario_id)
+    return _saida(chamado, ponto)
+
+
+# --- Pedidos que pedem ação do salão ---------------------------------------------------
+
+
+@router.get("/pedidos")
+async def pedidos_pendentes(
+    ator: Principal = Depends(salao), db: AsyncSession = Depends(db_loja)
+) -> list[dict[str, Any]]:
+    """Pedidos aguardando confirmação e prontos para entregar, das contas abertas,
+    mais antigos primeiro. Inclui itens sem preparo (ex.: bebidas), que o painel
+    da cozinha não mostra."""
+    linhas = (
+        await db.execute(
+            select(Pedido, Sessao, PontoAtendimento)
+            .join(Sessao, and_(Sessao.loja_id == Pedido.loja_id, Sessao.id == Pedido.sessao_id))
+            .join(
+                PontoAtendimento,
+                and_(
+                    PontoAtendimento.loja_id == Sessao.loja_id,
+                    PontoAtendimento.id == Sessao.ponto_id,
+                ),
+            )
+            .where(
+                Pedido.loja_id == ator.loja_id,
+                Pedido.status.in_(("aguardando_confirmacao", "pronto")),
+                Sessao.status.in_(STATUS_SESSAO_ATIVA),
+            )
+            .order_by(Pedido.criado_em)
+            .limit(200)
+        )
+    ).all()
+    itens: dict[uuid.UUID, list[PedidoItem]] = defaultdict(list)
+    if linhas:
+        for item in await db.scalars(
+            select(PedidoItem)
+            .where(
+                PedidoItem.loja_id == ator.loja_id,
+                PedidoItem.pedido_id.in_([p.id for p, _, _ in linhas]),
+                PedidoItem.status == "normal",
+            )
+            .order_by(PedidoItem.criado_em)
+        ):
+            itens[item.pedido_id].append(item)
+    saida = []
+    for pedido, sessao, ponto in linhas:
+        corpo = pedido_saida(pedido, itens[pedido.id]).model_dump(mode="json")
+        corpo.update(
+            sessao_id=str(sessao.id),
+            pronto_em=pedido.pronto_em.isoformat() if pedido.pronto_em else None,
+            ponto={"id": str(ponto.id), "tipo": ponto.tipo, "identificador": ponto.identificador},
+        )
+        saida.append(corpo)
+    return saida
+
+
+# --- Mesas ---------------------------------------------------------------------------
+
+
+async def _loja(db: AsyncSession, ator: Principal) -> Loja:
+    loja = await db.get(Loja, ator.loja_id)
+    if loja is None:
+        raise ErroApi("nao_encontrado", "Loja não encontrada.", 404)
+    return loja
+
+
+def _resumo_sessao(s: Sessao, extras: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": str(s.id),
+        "status": s.status,
+        "aberta_em": s.aberta_em.isoformat(),
+        "nome_cliente": s.nome_cliente,
+        "pessoas": s.pessoas,
+        "total": str(s.total),
+        "total_pago": str(s.total_pago),
+        "parada": s.alerta_inatividade_em is not None,
+        "chamados": sorted(extras.get("chamados", set())),
+        "aguardando": extras.get("aguardando", 0),
+        "prontos": extras.get("prontos", 0),
+    }
+
+
+def _situacao(sessoes: list[dict[str, Any]]) -> str:
+    """livre | ocupada | conta | chamado. Chamado de garçom tem prioridade,
+    porque pede alguém indo à mesa agora."""
+    if not sessoes:
+        return "livre"
+    if any("garcom" in s["chamados"] for s in sessoes):
+        return "chamado"
+    if any(s["status"] == "conta_solicitada" or "conta" in s["chamados"] for s in sessoes):
+        return "conta"
+    return "ocupada"
+
+
+@router.get("/mesas")
+async def listar_mesas(
+    ator: Principal = Depends(salao), db: AsyncSession = Depends(db_loja)
+) -> list[dict[str, Any]]:
+    """Pontos ativos com as sessões abertas. Mesa tem no máximo uma; balcão e
+    totem podem ter várias (um pedido cada)."""
+    pontos = list(
+        await db.scalars(
+            select(PontoAtendimento)
+            .where(PontoAtendimento.loja_id == ator.loja_id, PontoAtendimento.ativo.is_(True))
+            .order_by(PontoAtendimento.tipo, PontoAtendimento.identificador)
+        )
+    )
+    sessoes = list(
+        await db.scalars(
+            select(Sessao)
+            .where(Sessao.loja_id == ator.loja_id, Sessao.status.in_(STATUS_SESSAO_ATIVA))
+            .order_by(Sessao.aberta_em)
+        )
+    )
+    ids = [s.id for s in sessoes]
+    extras: dict[uuid.UUID, dict[str, Any]] = defaultdict(dict)
+    if ids:
+        for sessao_id, tipo in await db.execute(
+            select(Chamado.sessao_id, Chamado.tipo).where(
+                Chamado.loja_id == ator.loja_id,
+                Chamado.sessao_id.in_(ids),
+                Chamado.status == "aberto",
+            )
+        ):
+            extras[sessao_id].setdefault("chamados", set()).add(tipo)
+        for sessao_id, status, n in await db.execute(
+            select(Pedido.sessao_id, Pedido.status, func.count())
+            .where(
+                Pedido.loja_id == ator.loja_id,
+                Pedido.sessao_id.in_(ids),
+                Pedido.status.in_(("aguardando_confirmacao", "pronto")),
+            )
+            .group_by(Pedido.sessao_id, Pedido.status)
+        ):
+            chave = "aguardando" if status == "aguardando_confirmacao" else "prontos"
+            extras[sessao_id][chave] = n
+    por_ponto: dict[uuid.UUID, list[dict[str, Any]]] = defaultdict(list)
+    for s in sessoes:
+        por_ponto[s.ponto_id].append(_resumo_sessao(s, extras[s.id]))
+    return [
+        {
+            "id": str(p.id),
+            "tipo": p.tipo,
+            "identificador": p.identificador,
+            "situacao": _situacao(por_ponto[p.id]),
+            "sessoes": por_ponto[p.id],
+        }
+        for p in pontos
+    ]
+
+
+async def _ponto(db: AsyncSession, loja_id: uuid.UUID, ponto_id: uuid.UUID) -> PontoAtendimento:
+    ponto = await db.scalar(
+        select(PontoAtendimento).where(
+            PontoAtendimento.loja_id == loja_id, PontoAtendimento.id == ponto_id
+        )
+    )
+    if ponto is None:
+        raise ErroApi("nao_encontrado", "Ponto de atendimento não encontrado.", 404)
+    return ponto
+
+
+async def _sessao_detalhe(db: AsyncSession, sessao: Sessao) -> dict[str, Any]:
+    ponto = await _ponto(db, sessao.loja_id, sessao.ponto_id)
+    corpo = (await sessao_saida(db, sessao)).model_dump(mode="json")
+    corpo.update(
+        pessoas=sessao.pessoas,
+        aberta_em=sessao.aberta_em.isoformat(),
+        ponto={"id": str(ponto.id), "tipo": ponto.tipo, "identificador": ponto.identificador},
+    )
+    return corpo
+
+
+@router.get("/sessoes/{sessao_id}")
+async def detalhar_sessao(
+    sessao_id: uuid.UUID, ator: Principal = Depends(salao), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    sessao = await atendimento.obter_sessao(db, ator.loja_id, sessao_id)
+    return await _sessao_detalhe(db, sessao)
+
+
+class SessaoAtualizar(BaseModel):
+    pessoas: int | None = Field(default=None, ge=1, le=99)
+    nome_cliente: str | None = Field(default=None, max_length=60)
+
+    @field_validator("nome_cliente")
+    @classmethod
+    def _limpar(cls, v: str | None) -> str | None:
+        return (v or "").strip() or None
+
+
+@router.patch("/sessoes/{sessao_id}")
+async def atualizar_sessao(
+    sessao_id: uuid.UUID,
+    entrada: SessaoAtualizar,
+    ator: Principal = Depends(salao),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    sessao = await atendimento.obter_sessao(db, ator.loja_id, sessao_id)
+    atendimento.exigir_ativa(sessao)
+    for campo in entrada.model_fields_set:
+        setattr(sessao, campo, getattr(entrada, campo))
+    await db.commit()
+    await atendimento.avisar_sessao(ator.loja_id, sessao, sessao.ponto_id)
+    return await _sessao_detalhe(db, sessao)
+
+
+# --- Cardápio e pedidos ---------------------------------------------------------------
+
+
+@router.get("/cardapio")
+async def cardapio(
+    ator: Principal = Depends(salao), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    """O mesmo cardápio do cliente (com disponibilidade e horários)."""
+    loja = await _loja(db, ator)
+    return aplicar_horario(await obter_estrutura(db, loja), datetime.now(UTC))
+
+
+async def _lancar(
+    db: AsyncSession,
+    ator: Principal,
+    ponto: PontoAtendimento,
+    entrada: PedidoEntrada,
+    chave: str,
+    sessao: Sessao | None = None,
+) -> JSONResponse:
+    if not ponto.ativo:
+        raise ErroApi("ponto_inativo", "Esse ponto está desativado.", 409)
+    loja = await _loja(db, ator)
+    pedido, sessao, criado = await criar_pedido(
+        db,
+        loja=loja,
+        ponto=ponto,
+        entrada=entrada,
+        origem="atendente",
+        idempotency_key=chave,
+        criado_por=ator.usuario_id,
+        sessao=sessao,
+    )
+    saida = await sessao_saida(db, sessao)
+    corpo = PedidoCriado(pedido=next(p for p in saida.pedidos if p.id == pedido.id), sessao=saida)
+    return JSONResponse(corpo.model_dump(mode="json"), status_code=201 if criado else 200)
+
+
+@router.post("/pontos/{ponto_id}/pedidos", response_model=PedidoCriado)
+async def lancar_no_ponto(
+    ponto_id: uuid.UUID,
+    entrada: PedidoEntrada,
+    ator: Principal = Depends(salao),
+    db: AsyncSession = Depends(db_loja),
+    idempotency_key: str | None = Header(default=None),
+) -> JSONResponse:
+    """Lança pela mesa: usa a conta aberta ou abre uma. No balcão, abre um
+    pedido novo."""
+    chave = validar_idempotency_key(idempotency_key)
+    return await _lancar(db, ator, await _ponto(db, ator.loja_id, ponto_id), entrada, chave)
+
+
+@router.post("/sessoes/{sessao_id}/pedidos", response_model=PedidoCriado)
+async def lancar_na_sessao(
+    sessao_id: uuid.UUID,
+    entrada: PedidoEntrada,
+    ator: Principal = Depends(salao),
+    db: AsyncSession = Depends(db_loja),
+    idempotency_key: str | None = Header(default=None),
+) -> JSONResponse:
+    chave = validar_idempotency_key(idempotency_key)
+    sessao = await atendimento.obter_sessao(db, ator.loja_id, sessao_id)
+    ponto = await _ponto(db, ator.loja_id, sessao.ponto_id)
+    return await _lancar(db, ator, ponto, entrada, chave, sessao)
+
+
+async def _pedido(db: AsyncSession, loja_id: uuid.UUID, pedido_id: uuid.UUID) -> Pedido:
+    pedido = await db.scalar(
+        select(Pedido).where(Pedido.loja_id == loja_id, Pedido.id == pedido_id)
+    )
+    if pedido is None:
+        raise ErroApi("nao_encontrado", "Pedido não encontrado.", 404)
+    return pedido
+
+
+@router.post("/pedidos/{pedido_id}/confirmar")
+async def confirmar(
+    pedido_id: uuid.UUID, ator: Principal = Depends(salao), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    pedido = await _pedido(db, ator.loja_id, pedido_id)
+    await atendimento.confirmar_pedido(
+        db, loja=await _loja(db, ator), pedido=pedido, usuario_id=ator.usuario_id
+    )
+    sessao = await atendimento.obter_sessao(db, ator.loja_id, pedido.sessao_id)
+    return await _sessao_detalhe(db, sessao)
+
+
+class Cancelamento(BaseModel):
+    motivo: str = Field(max_length=200)
+
+    @field_validator("motivo")
+    @classmethod
+    def _exigir(cls, v: str) -> str:
+        v = " ".join(v.split())
+        if len(v) < 3:
+            raise ValueError("Informe o motivo do cancelamento.")
+        return v
+
+
+@router.post("/pedidos/{pedido_id}/cancelar")
+async def cancelar_pedido(
+    pedido_id: uuid.UUID,
+    entrada: Cancelamento,
+    ator: Principal = Depends(salao),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    pedido = await _pedido(db, ator.loja_id, pedido_id)
+    _, sessao = await atendimento.cancelar_pedido(
+        db,
+        loja=await _loja(db, ator),
+        pedido=pedido,
+        motivo=entrada.motivo,
+        usuario_id=ator.usuario_id,
+    )
+    return await _sessao_detalhe(db, sessao)
+
+
+@router.post("/itens/{item_id}/cancelar")
+async def cancelar_item(
+    item_id: uuid.UUID,
+    entrada: Cancelamento,
+    ator: Principal = Depends(salao),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    item = await db.scalar(
+        select(PedidoItem).where(PedidoItem.loja_id == ator.loja_id, PedidoItem.id == item_id)
+    )
+    if item is None:
+        raise ErroApi("nao_encontrado", "Item não encontrado.", 404)
+    _, sessao = await atendimento.cancelar_item(
+        db,
+        loja=await _loja(db, ator),
+        item=item,
+        motivo=entrada.motivo,
+        usuario_id=ator.usuario_id,
+    )
+    return await _sessao_detalhe(db, sessao)
+
+
+# --- Transferir e juntar --------------------------------------------------------------
+
+
+class Transferencia(BaseModel):
+    ponto_id: uuid.UUID
+
+
+@router.post("/sessoes/{sessao_id}/transferir")
+async def transferir(
+    sessao_id: uuid.UUID,
+    entrada: Transferencia,
+    ator: Principal = Depends(salao),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    sessao = await atendimento.obter_sessao(db, ator.loja_id, sessao_id)
+    destino = await _ponto(db, ator.loja_id, entrada.ponto_id)
+    await atendimento.transferir(
+        db, loja=await _loja(db, ator), sessao=sessao, destino=destino, usuario_id=ator.usuario_id
+    )
+    return await _sessao_detalhe(db, sessao)
+
+
+class Juncao(BaseModel):
+    destino_id: uuid.UUID
+    origens: list[uuid.UUID] = Field(min_length=1, max_length=20)
+
+
+@router.post("/sessoes/juntar")
+async def juntar(
+    entrada: Juncao, ator: Principal = Depends(salao), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    destino = await atendimento.obter_sessao(db, ator.loja_id, entrada.destino_id)
+    origens = [
+        await atendimento.obter_sessao(db, ator.loja_id, i) for i in dict.fromkeys(entrada.origens)
+    ]
+    await atendimento.juntar(
+        db, loja=await _loja(db, ator), destino=destino, origens=origens, usuario_id=ator.usuario_id
+    )
+    return await _sessao_detalhe(db, destino)

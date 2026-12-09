@@ -1,0 +1,242 @@
+"""Admin: configurações da loja e do Pix.
+
+As credenciais do PSP são gravadas cifradas (Fernet) e nunca voltam na
+resposta: o admin só vê quais campos estão preenchidos.
+"""
+
+import secrets
+from decimal import Decimal
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import get_settings
+from app.erros import ErroApi
+from app.models import Loja
+from app.perfis import AREAS
+from app.schemas.cardapio import HorarioDisponivel
+from app.schemas.comum import Dinheiro
+from app.services import pix
+from app.services.cifra import cifrar, decifrar
+from app.services.pagamento.base import ErroPsp
+from app.services.pagamento.efi import EfiPixProvider
+from app.services.sessao import config_da_loja
+from app.tenancy import Principal, db_loja, exigir_perfil
+
+router = APIRouter(prefix="/admin", tags=["admin"])
+
+admin = exigir_perfil(*AREAS["admin"])
+
+# Campos de credencial por PSP; os marcados como segredo nunca são devolvidos.
+CAMPOS_PSP: dict[str, dict[str, bool]] = {
+    "fake": {},
+    "efi": {
+        "client_id": True,
+        "client_secret": True,
+        "certificado": True,
+        "senha_certificado": True,
+        "sandbox": False,
+    },
+}
+
+
+async def _loja(db: AsyncSession, ator: Principal) -> Loja:
+    loja = await db.scalar(select(Loja).where(Loja.id == ator.loja_id).with_for_update())
+    if loja is None:
+        raise ErroApi("nao_encontrado", "Loja não encontrada.", 404)
+    return loja
+
+
+# --- Configurações gerais --------------------------------------------------------------
+
+
+class ConfigLoja(BaseModel):
+    exigir_pagamento_antecipado: bool
+    aceitar_pagar_no_caixa: bool
+    taxa_servico_pct: Dinheiro = Field(ge=Decimal("0"), le=Decimal("30"))
+    exigir_confirmacao_primeiro_pedido: bool
+    cozinha_alerta_amarelo_min: int = Field(ge=1, le=240)
+    cozinha_alerta_vermelho_min: int = Field(ge=1, le=480)
+    sessao_inatividade_horas: int = Field(ge=1, le=72)
+    horario_funcionamento: HorarioDisponivel | None = None
+    mensagem_boas_vindas: str = Field(default="", max_length=280)
+
+    @field_validator("cozinha_alerta_vermelho_min")
+    @classmethod
+    def _vermelho(cls, v: int, info: Any) -> int:
+        amarelo = info.data.get("cozinha_alerta_amarelo_min")
+        if amarelo is not None and v <= amarelo:
+            raise ValueError("o alerta vermelho deve vir depois do amarelo")
+        return v
+
+
+def _config_saida(loja: Loja) -> dict[str, Any]:
+    cfg = config_da_loja(loja)
+    return {
+        **{k: cfg.get(k) for k in ConfigLoja.model_fields},
+        "taxa_servico_pct": str(
+            Decimal(str(cfg.get("taxa_servico_pct") or "0")).quantize(Decimal("0.01"))
+        ),
+        "horario_funcionamento": cfg.get("horario_funcionamento") or None,
+        "pix_ativo": pix.pix_ativo(loja),
+    }
+
+
+@router.get("/config")
+async def ver_config(
+    ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    return _config_saida(await _loja(db, ator))
+
+
+@router.put("/config")
+async def salvar_config(
+    entrada: ConfigLoja, ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    loja = await _loja(db, ator)
+    dados = entrada.model_dump(mode="json")
+    dados["horario_funcionamento"] = dados["horario_funcionamento"] or {}
+    loja.config = {**(loja.config or {}), **dados}
+    await db.commit()
+    await db.refresh(loja)
+    return _config_saida(loja)
+
+
+# --- Pix ---------------------------------------------------------------------------------
+
+
+def _url_webhook(loja: Loja, psp: str) -> str:
+    base = get_settings().public_base_url.rstrip("/")
+    return f"{base}/api/webhooks/pix/{psp}/{loja.slug}"
+
+
+def _pix_saida(loja: Loja) -> dict[str, Any]:
+    cfg = pix.config_pix(loja)
+    try:
+        cred = decifrar(cfg.get("credenciais"))
+    except ErroApi:
+        cred = {}
+    campos = CAMPOS_PSP.get(cfg["psp"], {})
+    return {
+        "modo": cfg["modo"],
+        "psp": cfg["psp"],
+        "chave": cfg.get("chave") or "",
+        "nome_recebedor": cfg.get("nome_recebedor") or "",
+        "cidade": cfg.get("cidade") or "",
+        # Segredos: só se estão preenchidos.
+        "credenciais": {
+            k: (bool(cred.get(k)) if segredo else cred.get(k)) for k, segredo in campos.items()
+        },
+        "url_webhook": _url_webhook(loja, cfg["psp"]) if cfg["modo"] == "psp" else None,
+        "psps": [{"id": k, "nome": pix.NOME_PSP[k]} for k in CAMPOS_PSP],
+        "ativo": pix.pix_ativo(loja),
+    }
+
+
+class ConfigPix(BaseModel):
+    modo: Literal["desligado", "estatico", "psp"]
+    psp: Literal["fake", "efi"] = "fake"
+    chave: str = Field(default="", max_length=77)
+    nome_recebedor: str = Field(default="", max_length=60)
+    cidade: str = Field(default="", max_length=40)
+    # Só os campos enviados (não vazios) substituem os gravados.
+    credenciais: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("chave", "nome_recebedor", "cidade")
+    @classmethod
+    def _limpar(cls, v: str) -> str:
+        return v.strip()
+
+
+@router.get("/pix")
+async def ver_pix(
+    ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    return _pix_saida(await _loja(db, ator))
+
+
+@router.put("/pix")
+async def salvar_pix(
+    entrada: ConfigPix, ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    if entrada.modo == "psp" and entrada.psp == "fake" and get_settings().app_env == "prod":
+        raise ErroApi("psp_de_teste", "O PSP de teste não pode ser usado em produção.", 422)
+    loja = await _loja(db, ator)
+    atual = pix.config_pix(loja)
+    if (
+        entrada.modo != "desligado"
+        and not entrada.chave
+        and not (entrada.modo == "psp" and entrada.psp == "fake")
+    ):
+        raise ErroApi("chave_obrigatoria", "Informe a chave Pix da loja.", 422)
+    if entrada.modo == "estatico" and get_settings().app_env == "prod" and not entrada.cidade:
+        raise ErroApi("cidade_obrigatoria", "Informe a cidade do recebedor.", 422)
+    try:
+        cred = decifrar(atual.get("credenciais")) if atual.get("psp") == entrada.psp else {}
+    except ErroApi:
+        cred = {}
+    campos = CAMPOS_PSP[entrada.psp]
+    for k, v in entrada.credenciais.items():
+        if k not in campos:
+            continue
+        if isinstance(v, str):
+            v = v.strip()
+            if v:
+                cred[k] = v
+        elif isinstance(v, bool) and not campos[k]:
+            cred[k] = v
+    cred["chave"] = entrada.chave
+    # Segredo do webhook (vai na URL cadastrada no PSP: ?hmac=...).
+    cred.setdefault("webhook_hmac", secrets.token_urlsafe(24))
+    loja.config = {
+        **(loja.config or {}),
+        "pix": {
+            "modo": entrada.modo,
+            "psp": entrada.psp,
+            "chave": entrada.chave,
+            "nome_recebedor": entrada.nome_recebedor,
+            "cidade": entrada.cidade,
+            "credenciais": cifrar(cred),
+        },
+    }
+    await db.commit()
+    await db.refresh(loja)
+    return _pix_saida(loja)
+
+
+@router.post("/pix/testar")
+async def testar_pix(
+    ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    """Confere credenciais no PSP. Na Efí, também cadastra a URL do webhook."""
+    loja = await _loja(db, ator)
+    cfg = pix.config_pix(loja)
+    if cfg["modo"] == "desligado":
+        raise ErroApi("pix_desligado", "Ative o Pix antes de testar.", 409)
+    if cfg["modo"] == "estatico":
+        exemplo = pix.brcode_estatico(
+            chave=cfg["chave"],
+            nome=cfg.get("nome_recebedor") or loja.nome,
+            cidade=cfg.get("cidade") or "BRASIL",
+            valor=Decimal("0.01"),
+        )
+        return {
+            "ok": True,
+            "mensagem": "Pague o Pix de R$ 0,01 e confira se cai na conta da loja.",
+            "copia_cola": exemplo,
+            "qr_base64": pix.qr_base64(exemplo),
+        }
+    provider = pix.provider_da_loja(loja)
+    try:
+        mensagem = await provider.testar()
+        if isinstance(provider, EfiPixProvider):
+            cred = decifrar(cfg.get("credenciais"))
+            url = f"{_url_webhook(loja, 'efi')}?hmac={cred['webhook_hmac']}&ignorar="
+            await provider.registrar_webhook(url)
+            mensagem += " Webhook cadastrado."
+    except ErroPsp as e:
+        return {"ok": False, "mensagem": str(e)}
+    return {"ok": True, "mensagem": mensagem}

@@ -1,0 +1,98 @@
+"""Worker ARQ: jobs em segundo plano.
+
+- `expirar_sessoes`: a cada 10 min, regra 6.1 (sessões paradas) e LGPD.
+- `conciliar_pix`: a cada 2 min, consulta no PSP as cobranças pendentes
+  (caso um webhook se perca) e vence o Pix estático expirado.
+"""
+
+import logging
+from datetime import UTC, datetime
+from typing import Any
+
+from arq import cron
+from arq.connections import RedisSettings
+from sqlalchemy import select
+
+from app.config import get_settings
+from app.db import SessionLocal
+from app.logs import configurar_logs
+from app.models import Loja
+from app.services import pix
+from app.services.sessao import expirar_sessoes_inativas
+from app.tenancy import ativar_loja
+
+log = logging.getLogger("app.worker")
+
+
+async def ping(ctx: dict[str, Any]) -> str:
+    """Job trivial usado para verificar que o worker está processando."""
+    return "pong"
+
+
+async def heartbeat(ctx: dict[str, Any]) -> None:
+    await ctx["redis"].set("rgcomanda:worker:heartbeat", "1", ex=180)
+    log.info("worker_heartbeat")
+
+
+async def expirar_sessoes(ctx: dict[str, Any]) -> dict[str, int]:
+    """Percorre as lojas ativas, uma transação por loja."""
+    totais = {"canceladas": 0, "sinalizadas": 0, "nomes_apagados": 0}
+    async with SessionLocal() as db:
+        lojas = list(await db.scalars(select(Loja).where(Loja.ativo.is_(True))))
+        await db.commit()
+        for loja in lojas:
+            try:
+                r = await expirar_sessoes_inativas(db, loja, datetime.now(UTC))
+                await db.commit()
+            except Exception:
+                await db.rollback()
+                log.exception("expirar_sessoes_falhou", extra={"loja_id": str(loja.id)})
+                continue
+            for k, v in r.items():
+                totais[k] += v
+    if any(totais.values()):
+        log.info("sessoes_expiradas", extra=totais)
+    return totais
+
+
+async def conciliar_pix(ctx: dict[str, Any]) -> dict[str, int]:
+    totais = {"pagos": 0, "expirados": 0}
+    async with SessionLocal() as db:
+        lojas = [
+            loja
+            for loja in await db.scalars(select(Loja).where(Loja.ativo.is_(True)))
+            if pix.config_pix(loja)["modo"] != "desligado"
+        ]
+        await db.commit()
+    for loja in lojas:
+        # Uma sessão por loja: o RLS fica preso à loja ativada.
+        async with SessionLocal() as db:
+            try:
+                await ativar_loja(db, loja.id)
+                loja_db = await db.scalar(select(Loja).where(Loja.id == loja.id))
+                r = await pix.conciliar(db, loja_db)
+            except Exception:
+                await db.rollback()
+                log.exception("conciliar_pix_falhou", extra={"loja_id": str(loja.id)})
+                continue
+        for k, v in r.items():
+            totais[k] += v
+    if any(totais.values()):
+        log.info("pix_conciliado", extra=totais)
+    return totais
+
+
+async def startup(ctx: dict[str, Any]) -> None:
+    configurar_logs(get_settings().log_level)
+    log.info("worker_iniciado")
+
+
+class WorkerSettings:
+    functions = [ping, expirar_sessoes, conciliar_pix]
+    cron_jobs = [
+        cron(heartbeat, second=0),
+        cron(expirar_sessoes, minute=set(range(0, 60, 10)), second=30),
+        cron(conciliar_pix, minute=set(range(0, 60, 2)), second=15),
+    ]
+    on_startup = startup
+    redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
