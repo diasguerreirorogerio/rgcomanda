@@ -23,6 +23,7 @@ from qrcode.constants import ERROR_CORRECT_M
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.erros import ErroApi
 from app.models import Loja, Pagamento, Pedido, PedidoItem, Sessao
 from app.services.cifra import decifrar
@@ -52,7 +53,7 @@ def gerar_txid(tamanho: int = 32) -> str:
 def config_pix(loja: Loja) -> dict[str, Any]:
     cfg = dict((loja.config or {}).get("pix") or {})
     cfg.setdefault("modo", "desligado")
-    cfg.setdefault("psp", "fake")
+    cfg.setdefault("psp", get_settings().pix_provider_padrao)
     return cfg
 
 

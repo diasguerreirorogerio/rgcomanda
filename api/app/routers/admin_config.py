@@ -162,6 +162,8 @@ async def ver_pix(
 async def salvar_pix(
     entrada: ConfigPix, ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
 ) -> dict[str, Any]:
+    if entrada.modo == "psp" and entrada.psp == "fake" and get_settings().app_env == "prod":
+        raise ErroApi("psp_de_teste", "O PSP de teste não pode ser usado em produção.", 422)
     loja = await _loja(db, ator)
     atual = pix.config_pix(loja)
     if (

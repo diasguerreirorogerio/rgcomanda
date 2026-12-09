@@ -258,8 +258,10 @@ async def _conta(db: AsyncSession, sessao: Sessao) -> dict[str, Any]:
         )
     )
     nomes = await _nomes(db, {p.registrado_por for p in pagamentos} | {sessao.fechada_por})
+    loja = await db.scalar(select(Loja).where(Loja.id == sessao.loja_id))
     corpo = (await sessao_saida(db, sessao)).model_dump(mode="json")
     corpo.update(
+        pix_modo=pix.config_pix(loja)["modo"] if pix.pix_ativo(loja) else None,
         pessoas=sessao.pessoas,
         aberta_em=sessao.aberta_em.isoformat(),
         fechada_em=sessao.fechada_em.isoformat() if sessao.fechada_em else None,
