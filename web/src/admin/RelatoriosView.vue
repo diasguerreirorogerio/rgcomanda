@@ -243,12 +243,14 @@ onMounted(carregar)
 .barras {
   display: flex;
   align-items: flex-end;
+  justify-content: center;
   gap: 2px;
   height: 160px;
   border-bottom: 1px solid var(--cor-borda);
 }
 .barra {
   flex: 1;
+  max-width: 48px;
   height: 100%;
   display: flex;
   flex-direction: column;

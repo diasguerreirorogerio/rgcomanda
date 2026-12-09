@@ -128,7 +128,7 @@ onMounted(carregar)
         <label>Nome da loja <input v-model="nova.nome" name="nome" required minlength="2" @input="aoDigitarNome" /></label>
         <label>
           Endereço de acesso (slug)
-          <input v-model="nova.slug" name="slug" required pattern="[a-z0-9][a-z0-9-]*[a-z0-9]" @input="slugEditado = true" />
+          <input v-model="nova.slug" name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" @input="slugEditado = true" />
           <small>Usado no login da equipe.</small>
         </label>
         <label>
