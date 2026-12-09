@@ -1,0 +1,646 @@
+<script setup lang="ts">
+/**
+ * Uma conta no caixa: itens, taxa (o cliente pode recusar), desconto (gerente),
+ * pagamentos mistos e parciais, divisão por pessoas ou por itens, troco,
+ * estorno (gerente), fechamento e impressão da conferência.
+ */
+import { computed, nextTick, ref, watch } from 'vue'
+import { api, ErroApi } from '@/shared/api'
+import { useAuth } from '@/shared/auth'
+import { RODAPE } from '@/shared/brand'
+import { paraDecimal, paraTexto } from '@/shared/dinheiro'
+import { formatarDataHora, formatarHora, formatarReais } from '@/shared/formato'
+import { formatarQuantidade } from '@/cliente/centavos'
+import {
+  METODOS,
+  itensAtivos,
+  sugestoesRecebido,
+  troco,
+  type Conta,
+  type Metodo,
+  type PagamentoConta,
+  type Parte,
+} from './caixa'
+
+const props = defineProps<{ conta: Conta; turnoAberto: boolean; nomeLoja: string }>()
+const emit = defineEmits<{ atualizada: [conta: Conta]; fechada: [conta: Conta] }>()
+const auth = useAuth()
+
+const gerente = computed(() => ['gerente', 'dono'].includes(auth.usuario?.perfil ?? ''))
+const ativa = computed(() => ['aberta', 'conta_solicitada'].includes(props.conta.status))
+const quitada = computed(() => Number(props.conta.pendente) <= 0)
+
+const metodo = ref<Metodo>('dinheiro')
+const valorTexto = ref('')
+const recebidoTexto = ref('')
+const descricao = ref<string | null>(null)
+const erro = ref<string | null>(null)
+const ocupado = ref(false)
+const ultimoTroco = ref<string | null>(null)
+const modoDivisao = ref<'pessoas' | 'itens' | null>(null)
+const pessoas = ref(2)
+const partes = ref<Parte[]>([])
+const itensSel = ref<string[]>([])
+const descontoTexto = ref('')
+const editandoDesconto = ref(false)
+const estornando = ref<PagamentoConta | null>(null)
+const motivoEstorno = ref('')
+const imprimindo = ref(false)
+
+const valor = computed(() => paraDecimal(valorTexto.value))
+const recebido = computed(() => paraDecimal(recebidoTexto.value))
+const trocoPrevia = computed(() => (metodo.value === 'dinheiro' ? troco(valor.value, recebido.value) : null))
+const notas = computed(() => sugestoesRecebido(valor.value))
+const itens = computed(() => itensAtivos(props.conta))
+const pagos = computed(() => props.conta.pagamentos.filter((p) => p.status === 'pago'))
+
+function preencher(v: string, desc: string | null = null): void {
+  valorTexto.value = paraTexto(v)
+  recebidoTexto.value = ''
+  descricao.value = desc
+}
+
+watch(
+  () => [props.conta.id, props.conta.pendente],
+  () => {
+    preencher(props.conta.pendente)
+    erro.value = null
+  },
+  { immediate: true },
+)
+watch(
+  () => props.conta.id,
+  () => {
+    modoDivisao.value = null
+    partes.value = []
+    itensSel.value = []
+    ultimoTroco.value = null
+    pessoas.value = props.conta.pessoas && props.conta.pessoas > 1 ? props.conta.pessoas : 2
+  },
+  { immediate: true },
+)
+
+async function fazer<T>(fn: () => Promise<T>): Promise<T | null> {
+  if (ocupado.value) return null
+  ocupado.value = true
+  erro.value = null
+  try {
+    return await fn()
+  } catch (e) {
+    erro.value = e instanceof ErroApi ? e.message : 'Não foi possível concluir.'
+    return null
+  } finally {
+    ocupado.value = false
+  }
+}
+
+const base = computed(() => `/caixa/sessoes/${props.conta.id}`)
+
+async function pagar(): Promise<void> {
+  if (!valor.value || Number(valor.value) <= 0) {
+    erro.value = 'Informe o valor.'
+    return
+  }
+  if (metodo.value === 'dinheiro' && recebidoTexto.value && !recebido.value) {
+    erro.value = 'Valor recebido inválido.'
+    return
+  }
+  const r = await fazer(() =>
+    api<{ troco: string; conta: Conta }>(`${base.value}/pagamentos`, {
+      method: 'POST',
+      json: {
+        metodo: metodo.value,
+        valor: valor.value,
+        ...(metodo.value === 'dinheiro' && recebido.value ? { recebido: recebido.value } : {}),
+        ...(descricao.value ? { descricao: descricao.value } : {}),
+      },
+    }),
+  )
+  if (!r) return
+  ultimoTroco.value = Number(r.troco) > 0 ? r.troco : null
+  if (descricao.value && partes.value.length) {
+    // Parte recebida sai da lista.
+    const i = partes.value.findIndex((p) => p.descricao === descricao.value)
+    if (i >= 0) partes.value.splice(i, 1)
+  }
+  if (modoDivisao.value === 'itens') itensSel.value = []
+  emit('atualizada', r.conta)
+}
+
+async function definirTaxa(cobrar: boolean): Promise<void> {
+  const c = await fazer(() => api<Conta>(`${base.value}/taxa`, { method: 'PUT', json: { cobrar_taxa: cobrar } }))
+  if (c) emit('atualizada', c)
+}
+
+async function salvarDesconto(): Promise<void> {
+  const v = descontoTexto.value.trim() ? paraDecimal(descontoTexto.value) : '0.00'
+  if (!v) {
+    erro.value = 'Desconto inválido.'
+    return
+  }
+  const c = await fazer(() => api<Conta>(`${base.value}/desconto`, { method: 'PUT', json: { valor: v } }))
+  if (c) {
+    editandoDesconto.value = false
+    emit('atualizada', c)
+  }
+}
+
+async function dividirPessoas(): Promise<void> {
+  const r = await fazer(() =>
+    api<{ partes: Parte[] }>(`${base.value}/divisao?pessoas=${pessoas.value}`),
+  )
+  if (r) {
+    partes.value = r.partes
+    if (r.partes[0]) preencher(r.partes[0].valor, r.partes[0].descricao)
+  }
+}
+
+async function dividirItens(): Promise<void> {
+  if (!itensSel.value.length) return
+  const r = await fazer(() =>
+    api<{ valor: string; descricao: string }>(`${base.value}/divisao/itens`, {
+      method: 'POST',
+      json: { itens: itensSel.value },
+    }),
+  )
+  if (r) preencher(r.valor, r.descricao)
+}
+
+async function estornar(): Promise<void> {
+  const p = estornando.value
+  if (!p || motivoEstorno.value.trim().length < 3) return
+  const c = await fazer(() =>
+    api<Conta>(`/caixa/pagamentos/${p.id}/estornar`, { method: 'POST', json: { motivo: motivoEstorno.value.trim() } }),
+  )
+  if (c) {
+    estornando.value = null
+    motivoEstorno.value = ''
+    emit('atualizada', c)
+  }
+}
+
+async function fechar(): Promise<void> {
+  const c = await fazer(() => api<Conta>(`${base.value}/fechar`, { method: 'POST' }))
+  if (c) emit('fechada', c)
+}
+
+async function imprimir(): Promise<void> {
+  imprimindo.value = true
+  await nextTick()
+  window.print()
+  imprimindo.value = false
+}
+
+const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u) : `${formatarQuantidade(q, u)}×`)
+</script>
+
+<template>
+  <section class="conta" :aria-label="`Conta ${conta.ponto.identificador}`">
+    <header class="topo">
+      <div>
+        <h2>{{ conta.ponto.identificador }}</h2>
+        <p class="sub">
+          <template v-if="conta.status === 'conta_solicitada'">🧾 Conta pedida · </template>
+          <template v-if="conta.status === 'fechada'">✓ Fechada {{ conta.fechada_em ? formatarHora(conta.fechada_em) : '' }} · </template>
+          Aberta às {{ formatarHora(conta.aberta_em) }}
+          <template v-if="conta.pessoas"> · {{ conta.pessoas }} pessoas</template>
+          <template v-if="conta.nome_cliente"> · {{ conta.nome_cliente }}</template>
+        </p>
+      </div>
+      <button type="button" @click="imprimir">🖨 Conferência</button>
+    </header>
+
+    <p v-if="erro" class="erro" role="alert">⚠ {{ erro }}</p>
+
+    <div class="colunas">
+      <div>
+        <h3>Itens</h3>
+        <table class="itens">
+          <tbody>
+            <template v-for="p in conta.pedidos" :key="p.id">
+              <tr v-for="i in p.itens" :key="i.id" :class="{ cancelado: i.status === 'cancelado' || p.status === 'cancelado' }">
+                <td class="sel" v-if="modoDivisao === 'itens'">
+                  <input
+                    v-if="i.status !== 'cancelado' && p.status !== 'cancelado'"
+                    v-model="itensSel"
+                    type="checkbox"
+                    :value="i.id"
+                    :aria-label="`Dividir: ${i.nome}`"
+                  />
+                </td>
+                <td>
+                  {{ qtd(i.quantidade, i.unidade) }} {{ i.nome }}
+                  <small v-if="i.adicionais.length"> + {{ i.adicionais.map((a) => a.nome).join(', ') }}</small>
+                  <small v-if="i.status === 'cancelado'"> (cancelado)</small>
+                </td>
+                <td class="num">{{ formatarReais(i.total) }}</td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+        <p v-if="!itens.length" class="vazio">Nenhum item.</p>
+
+        <dl class="totais">
+          <dt>Subtotal</dt>
+          <dd>{{ formatarReais(conta.subtotal) }}</dd>
+          <template v-if="conta.ponto.tipo === 'mesa'">
+            <dt>
+              Taxa de serviço
+              <label v-if="ativa" class="recusa">
+                <input
+                  type="checkbox"
+                  :checked="!conta.cobrar_taxa"
+                  :disabled="ocupado"
+                  @change="definirTaxa(!($event.target as HTMLInputElement).checked)"
+                />
+                cliente recusou
+              </label>
+            </dt>
+            <dd>{{ formatarReais(conta.taxa_servico) }}</dd>
+          </template>
+          <dt>
+            Desconto
+            <button v-if="ativa && gerente && !editandoDesconto" type="button" class="link" @click="editandoDesconto = true; descontoTexto = paraTexto(conta.desconto)">
+              alterar
+            </button>
+          </dt>
+          <dd>
+            <form v-if="editandoDesconto" class="desconto" @submit.prevent="salvarDesconto">
+              <input v-model="descontoTexto" inputmode="decimal" aria-label="Desconto em reais" placeholder="0,00" />
+              <button type="submit" :disabled="ocupado">OK</button>
+            </form>
+            <template v-else>− {{ formatarReais(conta.desconto) }}</template>
+          </dd>
+          <dt class="total">Total</dt>
+          <dd class="total">{{ formatarReais(conta.total) }}</dd>
+          <dt>Pago</dt>
+          <dd>{{ formatarReais(conta.total_pago) }}</dd>
+          <dt class="falta">Falta</dt>
+          <dd class="falta" data-teste="pendente">{{ formatarReais(conta.pendente) }}</dd>
+        </dl>
+
+        <h3 v-if="conta.pagamentos.length">Pagamentos</h3>
+        <ul class="pagamentos">
+          <li v-for="p in conta.pagamentos" :key="p.id" :class="p.status">
+            <span>
+              {{ p.metodo_nome }}
+              <small v-if="p.descricao">· {{ p.descricao }}</small>
+              <small v-if="Number(p.troco) > 0">· recebido {{ formatarReais(p.recebido!) }}, troco {{ formatarReais(p.troco) }}</small>
+              <small v-if="p.status === 'estornado'">· estornado: {{ p.motivo_estorno }}</small>
+            </span>
+            <span class="num">{{ formatarReais(p.valor) }}</span>
+            <button
+              v-if="gerente && ativa && p.status === 'pago' && p.metodo !== 'pix_online'"
+              type="button"
+              class="link"
+              :aria-label="`Estornar ${p.metodo_nome} ${formatarReais(p.valor)}`"
+              @click="estornando = p"
+            >
+              estornar
+            </button>
+          </li>
+        </ul>
+        <form v-if="estornando" class="estorno" @submit.prevent="estornar">
+          <label>
+            Motivo do estorno de {{ estornando.metodo_nome }} {{ formatarReais(estornando.valor) }}
+            <input v-model="motivoEstorno" maxlength="200" required />
+          </label>
+          <button type="button" @click="estornando = null">Voltar</button>
+          <button type="submit" class="perigo" :disabled="ocupado || motivoEstorno.trim().length < 3">Estornar</button>
+        </form>
+      </div>
+
+      <div v-if="ativa" class="receber">
+        <p v-if="!turnoAberto" class="aviso">Abra o caixa para registrar pagamentos.</p>
+        <template v-else-if="!quitada">
+          <h3>Receber</h3>
+          <div class="divisao" role="group" aria-label="Dividir conta">
+            <button type="button" :aria-pressed="modoDivisao === null" @click="modoDivisao = null; partes = []; preencher(conta.pendente)">
+              Total
+            </button>
+            <button type="button" :aria-pressed="modoDivisao === 'pessoas'" @click="modoDivisao = 'pessoas'">Por pessoas</button>
+            <button type="button" :aria-pressed="modoDivisao === 'itens'" @click="modoDivisao = 'itens'; partes = []">Por itens</button>
+          </div>
+          <div v-if="modoDivisao === 'pessoas'" class="linha">
+            <label>Pessoas <input v-model.number="pessoas" type="number" min="1" max="50" inputmode="numeric" /></label>
+            <button type="button" :disabled="ocupado" @click="dividirPessoas">Dividir {{ formatarReais(conta.pendente) }}</button>
+          </div>
+          <ul v-if="partes.length" class="partes">
+            <li v-for="p in partes" :key="p.descricao">
+              <button type="button" :aria-pressed="descricao === p.descricao" @click="preencher(p.valor, p.descricao)">
+                {{ p.descricao }}: {{ formatarReais(p.valor) }}
+              </button>
+            </li>
+          </ul>
+          <div v-if="modoDivisao === 'itens'" class="linha">
+            <span>{{ itensSel.length }} {{ itensSel.length === 1 ? 'item marcado' : 'itens marcados' }}</span>
+            <button type="button" :disabled="ocupado || !itensSel.length" @click="dividirItens">Calcular</button>
+          </div>
+
+          <form class="pagamento" @submit.prevent="pagar">
+            <div class="metodos" role="radiogroup" aria-label="Forma de pagamento">
+              <button
+                v-for="m in METODOS"
+                :key="m.id"
+                type="button"
+                role="radio"
+                :aria-checked="metodo === m.id"
+                @click="metodo = m.id"
+              >
+                <span aria-hidden="true">{{ m.icone }}</span> {{ m.nome }}
+              </button>
+            </div>
+            <p v-if="descricao" class="desc">{{ descricao }}</p>
+            <label>
+              Valor
+              <input v-model="valorTexto" inputmode="decimal" name="valor" autocomplete="off" />
+            </label>
+            <template v-if="metodo === 'dinheiro'">
+              <label>
+                Recebido
+                <input v-model="recebidoTexto" inputmode="decimal" name="recebido" autocomplete="off" placeholder="igual ao valor" />
+              </label>
+              <div class="notas">
+                <button v-for="n in notas" :key="n" type="button" @click="recebidoTexto = paraTexto(n)">
+                  {{ formatarReais(n) }}
+                </button>
+              </div>
+              <p v-if="trocoPrevia" class="troco">Troco: <strong>{{ formatarReais(trocoPrevia) }}</strong></p>
+            </template>
+            <p v-if="metodo === 'credito' || metodo === 'debito'" class="dica">Passe o cartão na maquininha e confirme aqui.</p>
+            <button type="submit" class="primario grande" :disabled="ocupado">
+              Registrar {{ valor ? formatarReais(valor) : '' }}
+            </button>
+          </form>
+        </template>
+        <p v-if="ultimoTroco" class="troco destaque" role="status">Troco a devolver: {{ formatarReais(ultimoTroco) }}</p>
+        <button v-if="quitada" type="button" class="primario grande" :disabled="ocupado" @click="fechar">
+          ✓ Fechar conta
+        </button>
+      </div>
+    </div>
+
+    <Teleport to="body">
+      <div v-if="imprimindo" class="impressao">
+        <p class="i-centro"><strong>{{ nomeLoja }}</strong></p>
+        <p class="i-centro">Conferência de conta</p>
+        <p class="i-grande i-centro">{{ conta.ponto.identificador }}</p>
+        <p>{{ formatarDataHora(new Date()) }}</p>
+        <p v-if="conta.nome_cliente">{{ conta.nome_cliente }}</p>
+        <hr />
+        <p v-for="i in itens" :key="i.id" class="i-linha">
+          <span>{{ qtd(i.quantidade, i.unidade) }} {{ i.nome }}</span><span>{{ formatarReais(i.total) }}</span>
+        </p>
+        <hr />
+        <p class="i-linha"><span>Subtotal</span><span>{{ formatarReais(conta.subtotal) }}</span></p>
+        <p v-if="Number(conta.taxa_servico)" class="i-linha">
+          <span>Taxa de serviço (opcional)</span><span>{{ formatarReais(conta.taxa_servico) }}</span>
+        </p>
+        <p v-if="Number(conta.desconto)" class="i-linha"><span>Desconto</span><span>− {{ formatarReais(conta.desconto) }}</span></p>
+        <p class="i-linha"><strong>TOTAL</strong><strong>{{ formatarReais(conta.total) }}</strong></p>
+        <template v-if="pagos.length">
+          <p v-for="p in pagos" :key="p.id" class="i-linha"><span>{{ p.metodo_nome }}</span><span>{{ formatarReais(p.valor) }}</span></p>
+          <p class="i-linha"><span>Falta</span><span>{{ formatarReais(conta.pendente) }}</span></p>
+        </template>
+        <p v-if="conta.pessoas && conta.pessoas > 1" class="i-linha">
+          <span>Por pessoa ({{ conta.pessoas }})</span><span>≈ {{ formatarReais((Number(conta.total) / conta.pessoas).toFixed(2)) }}</span>
+        </p>
+        <p class="i-aviso">NÃO É DOCUMENTO FISCAL</p>
+        <p class="i-centro">{{ RODAPE }}</p>
+      </div>
+    </Teleport>
+  </section>
+</template>
+
+<style scoped>
+.topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+h2 {
+  margin: 0;
+}
+h3 {
+  font-size: 1rem;
+  margin: 1rem 0 0.5rem;
+}
+.sub {
+  margin: 0.25rem 0 0;
+  color: var(--cor-texto-suave);
+  font-size: 0.875rem;
+}
+.erro {
+  color: #b91c1c;
+  font-weight: 600;
+}
+.aviso {
+  background: #fef3c7;
+  padding: 0.75rem;
+  border-radius: var(--raio);
+  font-weight: 600;
+}
+.vazio {
+  color: var(--cor-texto-suave);
+}
+.colunas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
+  gap: 1.5rem;
+}
+@media (max-width: 800px) {
+  .colunas {
+    grid-template-columns: 1fr;
+  }
+}
+.itens {
+  width: 100%;
+  border-collapse: collapse;
+}
+.itens td {
+  padding: 0.25rem 0;
+  border-bottom: 1px solid var(--cor-borda);
+}
+.itens small {
+  color: var(--cor-texto-suave);
+}
+.itens .cancelado td {
+  text-decoration: line-through;
+  color: var(--cor-texto-suave);
+}
+.sel {
+  width: 2.5rem;
+}
+.sel input {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.num {
+  text-align: right;
+  white-space: nowrap;
+}
+.totais {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.25rem 1rem;
+  margin: 1rem 0;
+}
+.totais dd {
+  margin: 0;
+  text-align: right;
+}
+.totais .total {
+  font-weight: 700;
+  font-size: 1.125rem;
+}
+.totais .falta {
+  font-weight: 700;
+  font-size: 1.25rem;
+  color: var(--cor-primaria-escura);
+}
+.recusa {
+  font-size: 0.8125rem;
+  color: var(--cor-texto-suave);
+  margin-left: 0.5rem;
+}
+.link {
+  min-height: auto;
+  min-width: auto;
+  border: 0;
+  background: none;
+  color: var(--cor-primaria-escura);
+  text-decoration: underline;
+  padding: 0 0.25rem;
+  font-size: 0.875rem;
+}
+.desconto {
+  display: flex;
+  gap: 0.25rem;
+}
+.desconto input {
+  width: 6rem;
+}
+.pagamentos {
+  list-style: none;
+  padding: 0;
+}
+.pagamentos li {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  padding: 0.25rem 0;
+}
+.pagamentos li > span:first-child {
+  flex: 1;
+}
+.pagamentos .estornado {
+  color: var(--cor-texto-suave);
+  text-decoration: line-through;
+}
+.estorno {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: flex-end;
+}
+.estorno label {
+  flex: 1 1 100%;
+  display: flex;
+  flex-direction: column;
+}
+.perigo {
+  background: #b91c1c;
+  color: #fff;
+  border-color: #b91c1c;
+}
+.receber {
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+  padding: 1rem;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.receber h3 {
+  margin: 0;
+}
+.divisao,
+.metodos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.divisao button[aria-pressed='true'],
+.metodos button[aria-checked='true'],
+.partes button[aria-pressed='true'] {
+  background: var(--cor-primaria);
+  color: #fff;
+  border-color: var(--cor-primaria);
+}
+.metodos button {
+  flex: 1 1 30%;
+}
+.linha {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+.linha input {
+  width: 4.5rem;
+}
+.partes {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.partes button {
+  width: 100%;
+}
+.pagamento {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.pagamento label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-weight: 600;
+}
+.pagamento input {
+  font-size: 1.25rem;
+  min-height: var(--toque-min);
+  padding: 0 0.5rem;
+}
+.notas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.desc,
+.dica {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--cor-texto-suave);
+}
+.troco {
+  margin: 0;
+  font-size: 1.125rem;
+}
+.troco.destaque {
+  background: #dcfce7;
+  padding: 0.75rem;
+  border-radius: var(--raio);
+  font-weight: 700;
+}
+.grande {
+  min-height: 52px;
+  font-size: 1.0625rem;
+}
+</style>
