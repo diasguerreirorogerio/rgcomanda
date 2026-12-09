@@ -1,0 +1,29 @@
+# Produção numa VPS: acrescenta o Caddy (HTTPS automático) na frente do front.
+# Uso: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Requer no .env: DOMINIO (apontando para o IP da VPS) e EMAIL_HTTPS.
+
+services:
+  web:
+    # Fica acessível só pela rede interna; quem atende 80/443 é o Caddy.
+    ports: !reset []
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - web
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMINIO: ${DOMINIO:?defina DOMINIO no .env}
+      EMAIL_HTTPS: ${EMAIL_HTTPS:?defina EMAIL_HTTPS no .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
