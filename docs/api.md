@@ -197,9 +197,10 @@ A loja vem sempre do QR. Token inexistente, ponto inativo ou loja suspensa:
 | GET | `/api/publico/{qr_token}/sessao` | sessão com pedidos e totais; sem sessão: 404 `sessao_nao_encontrada` |
 | POST | `/api/publico/{qr_token}/pedidos` | cria o pedido (header `Idempotency-Key` obrigatório) |
 
-**Sessão.** Abrir o QR não cria sessão: ela nasce no primeiro pedido, para que
-quem só olha o cardápio não ocupe a mesa. Mesa reaproveita a sessão `aberta`
-ou `conta_solicitada`; todos na mesa veem a mesma conta. Balcão e totem abrem
+**Sessão.** Mesa: abrir o QR (`GET /publico/{qr_token}`) com a loja aberta já
+ocupa a mesa, reaproveitando a sessão `aberta` ou `conta_solicitada` ou criando
+uma (aviso `sessao.atualizada` à equipe); todos na mesa veem a mesma conta.
+Sessão sem pedidos é cancelada sozinha após o tempo de inatividade. Balcão e totem abrem
 uma sessão por pedido e devolvem `sessao_token`; o aparelho manda esse valor no
 header `X-Sessao` para acompanhar o próprio pedido (sem ele, `sessao` vem nula).
 

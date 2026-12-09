@@ -31,7 +31,7 @@ from app.schemas.pedido import PedidoCriado, PedidoEntrada
 from app.services import pix
 from app.services.cardapio import aplicar_horario, obter_estrutura
 from app.services.chamados import criar_chamado
-from app.services.eventos import assinatura, para_cliente, proxima
+from app.services.eventos import assinatura, para_cliente, proxima, publicar, registrar
 from app.services.pagamento.base import ErroPsp
 from app.services.pagamento.fake import FakePixProvider
 from app.services.pedido import (
@@ -41,7 +41,12 @@ from app.services.pedido import (
     sessao_saida,
     validar_idempotency_key,
 )
-from app.services.sessao import config_da_loja, loja_aberta, sessao_ativa_do_ponto
+from app.services.sessao import (
+    config_da_loja,
+    loja_aberta,
+    sessao_ativa_do_ponto,
+    sessao_para_pedido,
+)
 from app.tenancy import ativar_loja
 
 router = APIRouter(prefix="/publico", tags=["público"])
@@ -148,10 +153,30 @@ async def abrir_qr(
     db: AsyncSession = Depends(get_db),
     x_sessao: str | None = Header(default=None),
 ) -> dict[str, Any]:
-    """Loja, ponto e sessão atual. Não cria sessão: ela nasce no primeiro pedido,
-    para que quem só olha o cardápio não ocupe a mesa."""
+    """Loja, ponto e sessão atual. Mesa (regra 6.1): ler o QR já ocupa a mesa,
+    reaproveitando a sessão aberta ou criando uma, se a loja estiver aberta.
+    Sessão sem pedidos é cancelada sozinha após o tempo de inatividade.
+    Balcão e totem: a sessão nasce no pedido."""
     loja, ponto = await _resolver_qr(db, qr_token)
     sessao = await _sessao_visivel(db, ponto, x_sessao)
+    if sessao is None and ponto.tipo == "mesa" and loja_aberta(loja):
+        sessao = await sessao_para_pedido(db, ponto)
+        registrar(
+            db,
+            loja.id,
+            "sessao.aberta",
+            ref_tabela="sessao",
+            ref_id=sessao.id,
+            dados={"origem": "qr"},
+        )
+        await db.commit()
+        await publicar(
+            loja.id,
+            "sessao.atualizada",
+            sessao_id=sessao.id,
+            ponto_id=ponto.id,
+            identificador=ponto.identificador,
+        )
     return {
         "loja": _loja_publica(loja),
         "ponto": {"tipo": ponto.tipo, "identificador": ponto.identificador},

@@ -79,16 +79,19 @@ def _burger(burger, op, *opcoes: str, qtd: str = "1", **extra):  # type: ignore[
 # --- Abertura do QR ------------------------------------------------------------------
 
 
-async def test_abrir_qr_mostra_loja_e_ponto_sem_criar_sessao(client: AsyncClient, db):
+async def test_ler_qr_da_mesa_ocupa_a_mesa(client: AsyncClient, db):
+    """Regra 6.1: ao abrir o QR, reaproveita a sessão aberta ou cria uma."""
     loja, mesa, *_ = await _cenario(db)
     r = await client.get(_url(mesa))
     assert r.status_code == 200
     c = r.json()
     assert c["loja"]["nome"] == loja.nome and c["loja"]["aberta"] is True
     assert c["ponto"] == {"tipo": "mesa", "identificador": "Mesa 01"}
-    assert c["sessao"] is None
-    assert await db.scalar(select(func.count()).select_from(Sessao)) == 0
+    assert c["sessao"]["status"] == "aberta" and c["sessao"]["total"] == "0.00"
     assert "qr_token" not in r.text and str(loja.id) not in r.text
+    # outro celular na mesma mesa: mesma sessão, nenhuma nova
+    assert (await client.get(_url(mesa))).json()["sessao"]["id"] == c["sessao"]["id"]
+    assert await db.scalar(select(func.count()).select_from(Sessao)) == 1
 
 
 @pytest.mark.parametrize("token", ["curto", "x" * 30, "y" * 200])
@@ -216,9 +219,10 @@ async def test_sessao_fechada_abre_outra(client: AsyncClient, db):
     r1 = await client.post(_url(mesa, "/pedidos"), json=corpo, headers=chave())
     await db.execute(update(Sessao).values(status="fechada"))
     await db.commit()
-    assert (await client.get(_url(mesa))).json()["sessao"] is None
+    nova = (await client.get(_url(mesa))).json()["sessao"]
+    assert nova["id"] != r1.json()["sessao"]["id"] and nova["total"] == "0.00"
     r2 = await client.post(_url(mesa, "/pedidos"), json=corpo, headers=chave())
-    assert r2.json()["sessao"]["id"] != r1.json()["sessao"]["id"]
+    assert r2.json()["sessao"]["id"] == nova["id"]
 
 
 async def test_numero_recomeca_no_dia_seguinte(db):
@@ -431,7 +435,9 @@ async def test_loja_fechada_recusa_pedido(client: AsyncClient, db):
         },
     }
     await db.commit()
-    assert (await client.get(_url(mesa))).json()["loja"]["aberta"] is False
+    c = (await client.get(_url(mesa))).json()
+    assert c["loja"]["aberta"] is False
+    assert c["sessao"] is None  # loja fechada: ler o QR não ocupa a mesa
     r = await client.post(
         _url(mesa, "/pedidos"), json={"itens": [{"produto_id": str(refri.id)}]}, headers=chave()
     )
