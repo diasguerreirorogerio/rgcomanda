@@ -367,7 +367,45 @@ Tabela `evento` (append-only: a API não pode alterar nem apagar): `tipo`,
 (com motivo, item e valor), `sessao.transferida`, `sessao.juntada`,
 `chamado.criado`, `chamado.atendido`, `turno.aberto`, `turno.fechado`,
 `caixa.sangria`, `caixa.suprimento`, `pagamento.registrado`,
-`pagamento.estornado`, `sessao.taxa`, `sessao.desconto`, `sessao.fechada`.
+`pagamento.estornado`, `sessao.taxa`, `sessao.desconto`, `sessao.fechada`,
+`pix.criado`, `pix.pago`, `pix.cancelado`.
+
+### Pix
+
+Modos por loja (`/admin/pix`): `desligado`, `estatico` (BR Code com a chave
+da loja; o caixa confirma à mão) e `psp` (cobrança no PSP: `fake` em
+desenvolvimento, `efi` em produção). Credenciais cifradas com Fernet
+(`FERNET_KEY`); a API nunca as devolve. Cobrança expira em 10 min; `txid`
+de 32 caracteres alfanuméricos (25 no estático).
+
+**Confirmação só pelo PSP**: webhook ou consulta. O navegador não confirma.
+
+| Método | Rota | Quem |
+|---|---|---|
+| POST | `/publico/{qr}/pagamentos/pix` `{valor?, pedido_id?}` | cliente: total, parte ou pedido antecipado |
+| GET | `/publico/{qr}/pagamentos/{id}` | cliente: status |
+| POST | `/publico/{qr}/pagamentos/{id}/simular` | só `APP_ENV=dev`, PSP `fake` |
+| POST | `/caixa/sessoes/{id}/pagamentos/pix` `{valor}` | caixa: QR na tela (exige turno) |
+| POST | `/caixa/pagamentos/{id}/confirmar` | caixa: só Pix estático |
+| POST | `/caixa/pagamentos/{id}/consultar` | caixa: consulta o PSP |
+| POST | `/caixa/pagamentos/{id}/cancelar` | caixa |
+| POST | `/caixa/pagamentos/{id}/simular` | só dev |
+| POST | `/webhooks/pix/{psp}/{loja_slug}` | PSP (Efí: `?hmac=` na URL) |
+| GET/PUT | `/admin/pix`, POST `/admin/pix/testar` | dono/gerente (Efí: também cadastra o webhook) |
+| GET/PUT | `/admin/config` | dono/gerente: configurações gerais |
+
+- O webhook só indica o `txid`; o servidor consulta o PSP e aplica.
+  Repetir a notificação não muda nada.
+- Worker `conciliar_pix` a cada 2 min: consulta pendentes no PSP e vence o
+  Pix estático expirado (o caixa ainda pode confirmá-lo).
+- Pagamento antecipado (`exigir_pagamento_antecipado` com Pix ativo): pedido
+  pelo QR nasce `aguardando_pagamento`, fica fora da cozinha e vai para
+  `recebido` (ou `pronto`, se nada precisa de preparo) quando o Pix é pago.
+  Pedido lançado pelo atendente não espera Pix.
+- Fechar a conta cancela as cobranças pendentes; estorno de Pix do PSP faz
+  a devolução no próprio PSP.
+- Evento de tempo real `pagamento.atualizado` (SSE `pagamento`, com
+  `pagamento_id` e `status`).
 
 ## Isolamento entre lojas
 
