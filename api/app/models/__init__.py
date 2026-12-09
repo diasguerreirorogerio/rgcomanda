@@ -18,18 +18,22 @@ from app.models.cardapio import (
     Sugestao,
 )
 from app.models.evento import Evento
+from app.models.financeiro import CaixaTurno, MovimentoCaixa, Pagamento
 from app.models.loja import Loja
 from app.models.usuario import RefreshToken, Usuario
 
 __all__ = [
     "Base",
+    "CaixaTurno",
     "Categoria",
     "Chamado",
     "ContadorPedido",
     "Evento",
     "GrupoAdicional",
     "Loja",
+    "MovimentoCaixa",
     "OpcaoAdicional",
+    "Pagamento",
     "Pedido",
     "PedidoItem",
     "PontoAtendimento",

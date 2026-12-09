@@ -103,6 +103,11 @@ class Sessao(IdMixin, LojaMixin, TimestampMixin, Base):
     desconto: Mapped[Decimal] = _dinheiro()
     total: Mapped[Decimal] = _dinheiro()
     total_pago: Mapped[Decimal] = _dinheiro()
+    # O cliente pode recusar a taxa de serviço no caixa.
+    cobrar_taxa: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
+    fechada_por: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("usuario.id", ondelete="SET NULL")
+    )
 
 
 class ContadorPedido(Base):
