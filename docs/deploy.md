@@ -201,6 +201,21 @@ No Windows, instale o Docker Desktop (com WSL2), baixe o código e rode
 `docker compose up -d --build` na pasta do projeto. O sistema abre em
 `http://localhost:8080`. Para produção, use uma VPS Linux.
 
+## Fotos num armazenamento S3 (opcional)
+
+Por padrão as fotos ficam no disco da VPS (e entram no backup). Para guardá-las
+num serviço compatível com S3 (AWS S3, Cloudflare R2, Backblaze B2, MinIO):
+
+1. Crie um bucket com **leitura pública** dos objetos.
+2. No `.env`: `STORAGE_BACKEND=s3`, `S3_BUCKET`, `S3_ACCESS_KEY`,
+   `S3_SECRET_KEY`, `S3_REGION`, `S3_ENDPOINT` (vazio na AWS) e, se usar CDN
+   ou domínio próprio, `S3_PUBLIC_URL`.
+3. `sudo docker compose up -d`.
+
+As fotos já enviadas antes da troca continuam apontando para o disco local.
+Envie-as de novo ou copie a pasta `uploads` para o bucket mantendo o caminho e
+ajuste as URLs no banco. Com S3, o backup das fotos fica por conta do provedor.
+
 ## Banco gerenciado
 
 Para usar um PostgreSQL 16 fora do Compose, defina `DATABASE_URL` no `.env` e

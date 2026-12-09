@@ -12,7 +12,13 @@ from app.erros import ErroApi
 from app.models import Loja, PontoAtendimento, Sessao
 from app.perfis import AREAS
 from app.schemas.pontos import PontoAtualizar, PontoCriar, PontoLote, PontoSaida
-from app.services.qrcodes import gerar_qr_token, pdf_dos_pontos, png_do_ponto, url_do_ponto
+from app.services.qrcodes import (
+    gerar_qr_token,
+    ler_logo,
+    pdf_dos_pontos,
+    png_do_ponto,
+    url_do_ponto,
+)
 from app.tenancy import Principal, db_loja, exigir_perfil
 
 router = APIRouter(prefix="/admin/pontos", tags=["admin: pontos e QR"])
@@ -169,7 +175,7 @@ async def qrcodes_pdf(
         raise ErroApi("sem_pontos", "Nenhum ponto de atendimento para imprimir.", 404)
     loja = await db.get(Loja, ator.loja_id)
     return Response(
-        pdf_dos_pontos(loja, pontos),
+        pdf_dos_pontos(loja, pontos, await ler_logo(loja)),
         media_type="application/pdf",
         headers={"Content-Disposition": 'inline; filename="qrcodes.pdf"'},
     )

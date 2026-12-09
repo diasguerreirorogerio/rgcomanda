@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     s3_bucket: str = ""
     s3_access_key: str = ""
     s3_secret_key: str = ""
+    s3_region: str = "us-east-1"
+    # URL pública dos arquivos (CDN ou bucket público). Vazio: endpoint/bucket.
+    s3_public_url: str = ""
 
     pix_provider_padrao: str = "fake"
 
