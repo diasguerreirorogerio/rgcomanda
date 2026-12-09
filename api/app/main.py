@@ -17,6 +17,7 @@ from app.redis import close_redis
 from app.routers import (
     admin,
     admin_cardapio,
+    admin_config,
     admin_pontos,
     atendente,
     auth,
@@ -25,6 +26,7 @@ from app.routers import (
     painel,
     publico,
     tempo_real,
+    webhooks,
 )
 from app.services.armazenamento import URL_BASE
 
@@ -67,6 +69,8 @@ def create_app() -> FastAPI:
         painel.router,
         atendente.router,
         caixa.router,
+        admin_config.router,
+        webhooks.router,
         tempo_real.router,
     ):
         app.include_router(r, prefix="/api")

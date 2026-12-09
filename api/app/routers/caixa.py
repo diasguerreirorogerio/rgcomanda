@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.erros import ErroApi
 from app.models import (
     CaixaTurno,
@@ -25,7 +26,10 @@ from app.models.atendimento import STATUS_SESSAO_ATIVA
 from app.perfis import AREAS, no_minimo
 from app.schemas.comum import Dinheiro
 from app.services import caixa as svc
+from app.services import pix
 from app.services.atendimento import obter_sessao
+from app.services.pagamento.base import ErroPsp
+from app.services.pagamento.fake import FakePixProvider
 from app.services.pedido import sessao_saida
 from app.tenancy import Principal, db_loja, exigir_perfil
 
@@ -275,6 +279,7 @@ async def _conta(db: AsyncSession, sessao: Sessao) -> dict[str, Any]:
                 "registrado_por": nomes.get(p.registrado_por),
                 "pago_em": p.pago_em.isoformat() if p.pago_em else None,
                 "motivo_estorno": p.motivo_estorno,
+                "pix": pix.pix_saida(p, get_settings().is_dev) if p.txid else None,
             }
             for p in pagamentos
         ],
@@ -398,6 +403,119 @@ async def registrar_pagamento(
     )
     conta = await _conta(db, await obter_sessao(db, ator.loja_id, sessao_id))
     return {"pagamento_id": str(pag.id), "troco": str(pag.troco), "conta": conta}
+
+
+# --- Pix com QR na tela ------------------------------------------------------------
+
+
+class NovoPix(BaseModel):
+    valor: Dinheiro
+    descricao: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/sessoes/{sessao_id}/pagamentos/pix", status_code=201)
+async def gerar_pix(
+    sessao_id: uuid.UUID,
+    entrada: NovoPix,
+    ator: Principal = Depends(operador),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    """QR Pix na tela do caixa. Com PSP, confirma sozinho; com Pix estático,
+    o caixa confere no extrato e confirma à mão."""
+    loja = await _loja(db, ator)
+    turno = await svc.exigir_turno(db, loja.id)
+    sessao = await obter_sessao(db, ator.loja_id, sessao_id)
+    svc.exigir_ativa(sessao)
+    pag = await pix.criar_pix(
+        db,
+        loja=loja,
+        sessao=sessao,
+        valor=entrada.valor,
+        metodo="pix_balcao",
+        turno_id=turno.id,
+        usuario_id=ator.usuario_id,
+        descricao=(entrada.descricao or "").strip() or None,
+    )
+    return {
+        "pagamento": pix.pix_saida(pag, get_settings().is_dev),
+        "conta": await _conta_de(db, ator, pag),
+    }
+
+
+async def _conta_de(db: AsyncSession, ator: Principal, pag: Pagamento) -> dict[str, Any]:
+    return await _conta(db, await obter_sessao(db, ator.loja_id, pag.sessao_id))
+
+
+async def _pix(db: AsyncSession, ator: Principal, pagamento_id: uuid.UUID) -> Pagamento:
+    pag = await db.scalar(
+        select(Pagamento).where(Pagamento.loja_id == ator.loja_id, Pagamento.id == pagamento_id)
+    )
+    if pag is None or pag.txid is None:
+        raise ErroApi("nao_encontrado", "Pix não encontrado.", 404)
+    return pag
+
+
+@router.post("/pagamentos/{pagamento_id}/confirmar")
+async def confirmar_pix(
+    pagamento_id: uuid.UUID,
+    ator: Principal = Depends(operador),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    """Pix estático: o caixa viu o dinheiro no extrato. Cobrança no PSP não se
+    confirma à mão: só pelo webhook ou pela consulta ao PSP."""
+    pag = await _pix(db, ator, pagamento_id)
+    if pag.psp != "estatico":
+        raise ErroApi(
+            "confirmacao_pelo_psp",
+            'Este Pix é confirmado pelo banco. Use "Consultar" se demorar.',
+            409,
+        )
+    if pag.status not in ("pendente", "expirado"):
+        raise ErroApi("pix_nao_pendente", "Este Pix não está aguardando pagamento.", 409)
+    await pix.confirmar(db, loja=await _loja(db, ator), pag=pag, usuario_id=ator.usuario_id)
+    return await _conta_de(db, ator, pag)
+
+
+@router.post("/pagamentos/{pagamento_id}/consultar")
+async def consultar_pix(
+    pagamento_id: uuid.UUID,
+    ator: Principal = Depends(operador),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    pag = await _pix(db, ator, pagamento_id)
+    await pix.processar_txid(db, await _loja(db, ator), pag.txid)
+    return await _conta_de(db, ator, pag)
+
+
+@router.post("/pagamentos/{pagamento_id}/cancelar")
+async def cancelar_pix(
+    pagamento_id: uuid.UUID,
+    ator: Principal = Depends(operador),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    pag = await _pix(db, ator, pagamento_id)
+    await pix.cancelar_pix(db, loja=await _loja(db, ator), pag=pag, usuario_id=ator.usuario_id)
+    return await _conta_de(db, ator, pag)
+
+
+@router.post("/pagamentos/{pagamento_id}/simular")
+async def simular_pix(
+    pagamento_id: uuid.UUID,
+    ator: Principal = Depends(operador),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    """Só em APP_ENV=dev, PSP de teste: simula o cliente pagando."""
+    if not get_settings().is_dev:
+        raise ErroApi("nao_encontrado", "Rota não encontrada.", 404)
+    pag = await _pix(db, ator, pagamento_id)
+    if pag.psp != "fake":
+        raise ErroApi("nao_simulavel", "Só o PSP de teste simula pagamento.", 409)
+    try:
+        await FakePixProvider({}).simular_pagamento(pag.txid)
+    except ErroPsp as e:
+        raise ErroApi("nao_simulavel", str(e), 409) from None
+    await pix.processar_txid(db, await _loja(db, ator), pag.txid)
+    return await _conta_de(db, ator, pag)
 
 
 class Estorno(BaseModel):

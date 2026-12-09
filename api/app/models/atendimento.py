@@ -30,6 +30,7 @@ TIPOS_PONTO = ("mesa", "balcao", "totem")
 STATUS_SESSAO = ("aberta", "conta_solicitada", "fechada", "cancelada")
 STATUS_SESSAO_ATIVA = ("aberta", "conta_solicitada")
 STATUS_PEDIDO = (
+    "aguardando_pagamento",
     "aguardando_confirmacao",
     "recebido",
     "em_preparo",

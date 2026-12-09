@@ -28,6 +28,7 @@ from app.models.atendimento import STATUS_SESSAO_ATIVA
 from app.schemas.comum import arredondar
 from app.services.atendimento import avisar_sessao, exigir_ativa
 from app.services.eventos import publicar, registrar
+from app.services.pagamento.base import ErroPsp
 from app.services.sessao import config_da_loja, recalcular_sessao
 
 ZERO = Decimal("0.00")
@@ -432,7 +433,8 @@ async def estornar_pagamento(
     usuario_id: uuid.UUID,
 ) -> Pagamento:
     """Desfaz um pagamento lançado errado (gerente ou dono). Só no turno aberto
-    e com a conta ainda aberta; Pix online é estornado pelo PSP (Fase 8)."""
+    e com a conta ainda aberta. Pix cobrado no PSP é devolvido ao pagador pelo
+    próprio PSP; Pix pago pelo cliente no celular não depende de turno."""
     pag = await db.scalar(
         select(Pagamento)
         .where(Pagamento.loja_id == loja.id, Pagamento.id == pagamento_id)
@@ -442,15 +444,19 @@ async def estornar_pagamento(
         raise ErroApi("nao_encontrado", "Pagamento não encontrado.", 404)
     if pag.status != "pago":
         raise ErroApi("pagamento_nao_estornavel", "Só pagamentos pagos podem ser estornados.", 409)
-    if pag.metodo == "pix_online":
-        raise ErroApi(
-            "pagamento_nao_estornavel", "Pix pago pelo cliente é estornado pelo banco.", 409
-        )
-    turno = await turno_aberto(db, loja.id)
-    if turno is None or pag.turno_id != turno.id:
-        raise ErroApi("turno_encerrado", "Este pagamento é de um turno já fechado.", 409)
+    if pag.metodo != "pix_online":
+        turno = await turno_aberto(db, loja.id)
+        if turno is None or pag.turno_id != turno.id:
+            raise ErroApi("turno_encerrado", "Este pagamento é de um turno já fechado.", 409)
     sessao = await _travar_sessao(db, loja.id, pag.sessao_id)
     exigir_ativa(sessao)
+    if pag.psp not in (None, "estatico"):
+        from app.services.pix import erro_psp, provider_da_loja
+
+        try:
+            await provider_da_loja(loja).estornar(pag.txid, pag.valor)
+        except ErroPsp as e:
+            raise erro_psp(e) from None
     pag.status = "estornado"
     pag.estornado_em = datetime.now(UTC)
     pag.estornado_por = usuario_id
@@ -544,13 +550,13 @@ async def fechar_sessao(
         select(func.count()).where(
             Pedido.loja_id == loja.id,
             Pedido.sessao_id == sessao.id,
-            Pedido.status == "aguardando_confirmacao",
+            Pedido.status.in_(("aguardando_confirmacao", "aguardando_pagamento")),
         )
     )
     if aguardando:
         raise ErroApi(
             "pedido_aguardando",
-            "Há pedido aguardando confirmação. Confirme ou recuse antes de fechar.",
+            "Há pedido aguardando confirmação ou pagamento. Resolva antes de fechar.",
             409,
         )
     await _recalcular(db, loja, sessao)
@@ -575,6 +581,9 @@ async def fechar_sessao(
         .values(status="atendido", atendido_por=usuario_id, atendido_em=agora)
         .execution_options(synchronize_session=False)
     )
+    from app.services.pix import cancelar_pendentes_da_sessao
+
+    await cancelar_pendentes_da_sessao(db, loja, sessao)
     registrar(
         db,
         loja.id,

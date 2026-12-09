@@ -98,6 +98,12 @@ class Pagamento(IdMixin, LojaMixin, TimestampMixin, Base):
         ),
         Index("ix_pagamento_loja_id_sessao_id", "loja_id", "sessao_id"),
         Index("ix_pagamento_loja_id_turno_id", "loja_id", "turno_id"),
+        Index("ix_pagamento_loja_id_status", "loja_id", "status"),
+        ForeignKeyConstraint(
+            ["loja_id", "pedido_id"],
+            ["pedido.loja_id", "pedido.id"],
+            ondelete="SET NULL (pedido_id)",
+        ),
         CheckConstraint(f"metodo IN ({_em(METODOS)})", name="metodo"),
         CheckConstraint(f"status IN ({_em(STATUS_PAGAMENTO)})", name="status"),
         CheckConstraint("valor > 0", name="valor"),
@@ -105,6 +111,8 @@ class Pagamento(IdMixin, LojaMixin, TimestampMixin, Base):
     )
 
     sessao_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    # Pagamento antecipado: o Pix libera este pedido para a cozinha.
+    pedido_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     # Nulo para Pix online pago pelo cliente (Fase 8).
     turno_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     metodo: Mapped[str] = mapped_column(String(12))

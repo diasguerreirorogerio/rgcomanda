@@ -145,7 +145,11 @@ async def mudar(
     pedido = await db.scalar(
         select(Pedido).where(Pedido.loja_id == ator.loja_id, Pedido.id == pedido_id)
     )
-    if pedido is None or pedido.status in ("aguardando_confirmacao", "cancelado"):
+    if pedido is None or pedido.status in (
+        "aguardando_confirmacao",
+        "aguardando_pagamento",
+        "cancelado",
+    ):
         raise ErroApi("nao_encontrado", "Pedido não encontrado no painel.", 404)
     await mudar_status(
         db, pedido=pedido, novo=entrada.status, perfil=ator.perfil, usuario_id=ator.usuario_id

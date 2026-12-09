@@ -30,7 +30,8 @@ log = logging.getLogger(__name__)
 # Eventos que a cozinha recebe (o resto é para salão e caixa).
 TIPOS_COZINHA = ("pedido.criado", "pedido.atualizado")
 # O que o cliente recebe pelo SSE (nada de ids internos de outras mesas).
-CAMPOS_PUBLICOS = ("tipo", "pedido_id", "numero", "status", "chamado")
+CAMPOS_PUBLICOS = ("tipo", "pedido_id", "numero", "status", "chamado", "pagamento_id")
+AGUARDANDO = ("aguardando_confirmacao", "aguardando_pagamento")
 
 
 def canal(loja_id: uuid.UUID | str) -> str:
@@ -108,7 +109,7 @@ def visivel_para_equipe(perfil: str, ev: dict[str, Any]) -> bool:
     da loja veem tudo (pedidos, chamados, sessões)."""
     if perfil != "cozinha":
         return True
-    return ev.get("tipo") in TIPOS_COZINHA and ev.get("status") != "aguardando_confirmacao"
+    return ev.get("tipo") in TIPOS_COZINHA and ev.get("status") not in AGUARDANDO
 
 
 def para_cliente(

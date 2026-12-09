@@ -254,7 +254,13 @@ async def _proximo_numero(db: AsyncSession, loja: Loja, agora_utc: datetime):  #
 async def _status_inicial(
     db: AsyncSession, loja: Loja, sessao: Sessao, origem: str, itens: list[_ItemValidado]
 ) -> str:
+    from app.services.pix import pix_ativo
+
     cfg = config_da_loja(loja)
+    if origem == "qr" and cfg.get("exigir_pagamento_antecipado") and pix_ativo(loja):
+        # Só vai para a cozinha depois do Pix pago (seção 6.2). O Pix pago já
+        # basta contra pedido falso: não pede também a confirmação.
+        return "aguardando_pagamento"
     if origem == "qr" and cfg.get("exigir_confirmacao_primeiro_pedido"):
         # Até o atendente aceitar um pedido da sessão, os pedidos pelo QR aguardam.
         ja_confirmada = await db.scalar(
@@ -262,7 +268,9 @@ async def _status_inicial(
             .where(
                 Pedido.loja_id == loja.id,
                 Pedido.sessao_id == sessao.id,
-                Pedido.status.not_in(("aguardando_confirmacao", "cancelado")),
+                Pedido.status.not_in(
+                    ("aguardando_confirmacao", "aguardando_pagamento", "cancelado")
+                ),
             )
             .limit(1)
         )
