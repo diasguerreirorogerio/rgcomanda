@@ -257,12 +257,14 @@ Tipos: `pedido.criado`, `pedido.atualizado`, `chamado.criado`
 taxa, desconto, conta fechada; um aviso por ponto envolvido),
 `turno.atualizado`.
 
-**Equipe: `WS /api/ws?token=<access token>`.** Primeira mensagem:
+**Equipe: `WS /api/ws?ticket=<ticket>`.** O ticket vem de
+`POST /api/ws/ticket` (com o token de acesso no header): vale uma única
+conexão e expira em 30 s, para o token nunca ir na URL. Primeira mensagem:
 `{"tipo": "conectado", "perfil": "..."}`; depois avisos e `{"tipo": "ping"}`
 a cada 25 s. A cozinha só recebe pedidos já liberados para a produção
 (nada de chamados nem de `aguardando_confirmacao`); os demais perfis da loja
-recebem tudo. Fechamentos: `4401` token inválido ou vencido (renove em
-`/auth/refresh` e reconecte), `4403` usuário sem loja.
+recebem tudo. Fechamentos: `4401` ticket inválido ou token vencido (renove em
+`/auth/refresh`, peça outro ticket e reconecte), `4403` usuário sem loja.
 
 **Cliente: `GET /api/publico/{qr_token}/eventos` (SSE).** Balcão/totem:
 `?sessao=<sessao_token>`. Eventos `ola` (ao conectar), `pedido`
@@ -406,6 +408,29 @@ de 32 caracteres alfanuméricos (25 no estático).
   a devolução no próprio PSP.
 - Evento de tempo real `pagamento.atualizado` (SSE `pagamento`, com
   `pagamento_id` e `status`).
+
+### Relatórios (dono/gerente)
+
+`GET /admin/relatorios?de=AAAA-MM-DD&ate=AAAA-MM-DD` (padrão: últimos 30
+dias; máximo um ano; datas no fuso da loja) devolve `resumo` (vendas,
+pedidos, ticket médio por conta fechada, tempo médio de preparo, itens
+cancelados), `dias`, `horas`, `produtos`, `origem` (QR × atendente ×
+balcão), `pagamentos` e `cancelamentos` (com motivo e quem cancelou).
+Vendas contam itens não cancelados de pedidos não cancelados.
+
+`GET /admin/relatorios/{dias|horas|produtos|origem|pagamentos|cancelamentos}.csv`:
+CSV para Excel (separador `;`, vírgula decimal, UTF-8 com BOM).
+
+### Plataforma (superadmin)
+
+| Método | Rota | |
+|---|---|---|
+| GET | `/plataforma/lojas` | lojas com uso: pedidos no mês e no anterior, usuários, pontos |
+| POST | `/plataforma/lojas` | onboarding: loja + dono + mesas/balcão + cardápio de exemplo |
+| GET/PATCH | `/plataforma/lojas/{id}` | editar, plano (`free`/`basico`/`pro`), suspender (`ativo: false`) |
+
+Loja suspensa: a equipe não entra (tokens param na hora) e os QR Codes
+respondem "QR não ativo". O superadmin entra sem informar loja.
 
 ## Isolamento entre lojas
 

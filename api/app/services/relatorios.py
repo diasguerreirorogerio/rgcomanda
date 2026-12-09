@@ -1,0 +1,301 @@
+"""Relatórios da loja (seção 7.5). Período em datas no fuso da loja; vendas
+contam só itens não cancelados de pedidos não cancelados."""
+
+import csv
+import io
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import and_, extract, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.erros import ErroApi
+from app.models import Pagamento, Pedido, PedidoItem, Sessao, Usuario
+from app.schemas.comum import arredondar
+
+MAX_DIAS = 366
+ORIGENS = {"qr": "QR Code", "atendente": "Atendente", "balcao": "Balcão"}
+
+
+@dataclass(frozen=True)
+class Periodo:
+    de: date
+    ate: date  # inclusivo
+    fuso: str
+
+    @property
+    def inicio(self) -> datetime:
+        return datetime.combine(self.de, time.min, ZoneInfo(self.fuso)).astimezone(UTC)
+
+    @property
+    def fim(self) -> datetime:
+        return datetime.combine(
+            self.ate + timedelta(days=1), time.min, ZoneInfo(self.fuso)
+        ).astimezone(UTC)
+
+
+def periodo(de: date | None, ate: date | None, fuso: str) -> Periodo:
+    hoje = datetime.now(ZoneInfo(fuso)).date()
+    ate = ate or hoje
+    de = de or ate - timedelta(days=29)
+    if de > ate:
+        raise ErroApi("periodo_invalido", "A data inicial deve vir antes da final.", 422)
+    if (ate - de).days >= MAX_DIAS:
+        raise ErroApi("periodo_invalido", "O período máximo é de um ano.", 422)
+    return Periodo(de, ate, fuso)
+
+
+def _dinheiro(v: Any) -> str:
+    return str(arredondar(Decimal(v or 0)))
+
+
+def _local(col: Any, fuso: str) -> Any:
+    return func.timezone(fuso, col)
+
+
+def _vendas_base(loja_id: uuid.UUID, p: Periodo) -> list[Any]:
+    return [
+        Pedido.loja_id == loja_id,
+        Pedido.status != "cancelado",
+        Pedido.criado_em >= p.inicio,
+        Pedido.criado_em < p.fim,
+    ]
+
+
+def _item_vendido() -> Any:
+    return and_(PedidoItem.pedido_id == Pedido.id, PedidoItem.status == "normal")
+
+
+async def vendas_por_dia(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]:
+    dia = func.date(_local(Pedido.criado_em, p.fuso)).label("dia")
+    linhas = await db.execute(
+        select(
+            dia, func.count(func.distinct(Pedido.id)), func.coalesce(func.sum(PedidoItem.total), 0)
+        )
+        .join(PedidoItem, _item_vendido())
+        .where(*_vendas_base(loja_id, p))
+        .group_by(dia)
+        .order_by(dia)
+    )
+    por_dia = {d: (n, t) for d, n, t in linhas}
+    saida, d = [], p.de
+    while d <= p.ate:  # dias sem venda aparecem zerados
+        n, t = por_dia.get(d, (0, 0))
+        saida.append({"dia": d.isoformat(), "pedidos": n, "total": _dinheiro(t)})
+        d += timedelta(days=1)
+    return saida
+
+
+async def vendas_por_hora(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]:
+    hora = extract("hour", _local(Pedido.criado_em, p.fuso)).label("hora")
+    linhas = await db.execute(
+        select(
+            hora, func.count(func.distinct(Pedido.id)), func.coalesce(func.sum(PedidoItem.total), 0)
+        )
+        .join(PedidoItem, _item_vendido())
+        .where(*_vendas_base(loja_id, p))
+        .group_by(hora)
+    )
+    por_hora = {int(h): (n, t) for h, n, t in linhas}
+    return [
+        {
+            "hora": h,
+            "pedidos": por_hora.get(h, (0, 0))[0],
+            "total": _dinheiro(por_hora.get(h, (0, 0))[1]),
+        }
+        for h in range(24)
+    ]
+
+
+async def produtos(
+    db: AsyncSession, loja_id: uuid.UUID, p: Periodo, limite: int = 50
+) -> list[dict]:
+    total = func.sum(PedidoItem.total).label("total")
+    linhas = await db.execute(
+        select(PedidoItem.nome_snapshot, func.sum(PedidoItem.quantidade), total, func.count())
+        .join(Pedido, _item_vendido())
+        .where(*_vendas_base(loja_id, p))
+        .group_by(PedidoItem.nome_snapshot)
+        .order_by(total.desc())
+        .limit(limite)
+    )
+    return [
+        {
+            "produto": nome,
+            "quantidade": str(Decimal(q).normalize() if q % 1 else int(q)),
+            "total": _dinheiro(t),
+            "vezes": n,
+        }
+        for nome, q, t, n in linhas
+    ]
+
+
+async def por_origem(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]:
+    linhas = await db.execute(
+        select(
+            Pedido.origem,
+            func.count(func.distinct(Pedido.id)),
+            func.coalesce(func.sum(PedidoItem.total), 0),
+        )
+        .join(PedidoItem, _item_vendido())
+        .where(*_vendas_base(loja_id, p))
+        .group_by(Pedido.origem)
+    )
+    dados = {o: (n, t) for o, n, t in linhas}
+    return [
+        {
+            "origem": o,
+            "nome": nome,
+            "pedidos": dados.get(o, (0, 0))[0],
+            "total": _dinheiro(dados.get(o, (0, 0))[1]),
+        }
+        for o, nome in ORIGENS.items()
+    ]
+
+
+async def por_pagamento(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]:
+    from app.services.caixa import NOME_METODO
+
+    linhas = await db.execute(
+        select(Pagamento.metodo, func.count(), func.sum(Pagamento.valor))
+        .where(
+            Pagamento.loja_id == loja_id,
+            Pagamento.status == "pago",
+            Pagamento.pago_em >= p.inicio,
+            Pagamento.pago_em < p.fim,
+        )
+        .group_by(Pagamento.metodo)
+        .order_by(func.sum(Pagamento.valor).desc())
+    )
+    return [
+        {"metodo": m, "nome": NOME_METODO.get(m, m), "quantidade": n, "total": _dinheiro(t)}
+        for m, n, t in linhas
+    ]
+
+
+async def cancelamentos(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]:
+    linhas = await db.execute(
+        select(
+            PedidoItem.atualizado_em,
+            Pedido.numero,
+            PedidoItem.nome_snapshot,
+            PedidoItem.quantidade,
+            PedidoItem.total,
+            PedidoItem.motivo_cancelamento,
+            Usuario.nome,
+        )
+        .join(Pedido, PedidoItem.pedido_id == Pedido.id)
+        .outerjoin(Usuario, Usuario.id == PedidoItem.cancelado_por)
+        .where(
+            PedidoItem.loja_id == loja_id,
+            PedidoItem.status == "cancelado",
+            PedidoItem.atualizado_em >= p.inicio,
+            PedidoItem.atualizado_em < p.fim,
+        )
+        .order_by(PedidoItem.atualizado_em.desc())
+        .limit(500)
+    )
+    fuso = ZoneInfo(p.fuso)
+    return [
+        {
+            "quando": quando.astimezone(fuso).isoformat(timespec="minutes"),
+            "pedido": numero,
+            "item": nome,
+            "quantidade": str(q.normalize()),
+            "valor": _dinheiro(t),
+            "motivo": motivo or "",
+            "por": quem or "",
+        }
+        for quando, numero, nome, q, t, motivo, quem in linhas
+    ]
+
+
+async def resumo(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> dict:
+    vendas = (
+        await db.execute(
+            select(
+                func.count(func.distinct(Pedido.id)), func.coalesce(func.sum(PedidoItem.total), 0)
+            )
+            .join(PedidoItem, _item_vendido())
+            .where(*_vendas_base(loja_id, p))
+        )
+    ).one()
+    contas = (
+        await db.execute(
+            select(func.count(), func.coalesce(func.sum(Sessao.total), 0)).where(
+                Sessao.loja_id == loja_id,
+                Sessao.status == "fechada",
+                Sessao.fechada_em >= p.inicio,
+                Sessao.fechada_em < p.fim,
+            )
+        )
+    ).one()
+    # Preparo: do pedido ir para a cozinha até ficar pronto (só o que foi preparado).
+    inicio_preparo = func.coalesce(Pedido.confirmado_em, Pedido.criado_em)
+    preparo = await db.scalar(
+        select(func.avg(extract("epoch", Pedido.pronto_em - inicio_preparo))).where(
+            *_vendas_base(loja_id, p),
+            Pedido.pronto_em.is_not(None),
+            Pedido.preparo_em.is_not(None),
+        )
+    )
+    cancelados = (
+        await db.execute(
+            select(func.count(), func.coalesce(func.sum(PedidoItem.total), 0)).where(
+                PedidoItem.loja_id == loja_id,
+                PedidoItem.status == "cancelado",
+                PedidoItem.atualizado_em >= p.inicio,
+                PedidoItem.atualizado_em < p.fim,
+            )
+        )
+    ).one()
+    n_contas, soma_contas = contas
+    return {
+        "de": p.de.isoformat(),
+        "ate": p.ate.isoformat(),
+        "pedidos": vendas[0],
+        "vendas": _dinheiro(vendas[1]),
+        "contas_fechadas": n_contas,
+        "ticket_medio": _dinheiro(Decimal(soma_contas) / n_contas if n_contas else 0),
+        "tempo_medio_preparo_min": round(float(preparo) / 60, 1) if preparo is not None else None,
+        "itens_cancelados": cancelados[0],
+        "valor_cancelado": _dinheiro(cancelados[1]),
+    }
+
+
+RELATORIOS = {
+    "dias": (vendas_por_dia, ["dia", "pedidos", "total"]),
+    "horas": (vendas_por_hora, ["hora", "pedidos", "total"]),
+    "produtos": (produtos, ["produto", "quantidade", "total", "vezes"]),
+    "origem": (por_origem, ["nome", "pedidos", "total"]),
+    "pagamentos": (por_pagamento, ["nome", "quantidade", "total"]),
+    "cancelamentos": (
+        cancelamentos,
+        ["quando", "pedido", "item", "quantidade", "valor", "motivo", "por"],
+    ),
+}
+
+
+def para_csv(linhas: list[dict], colunas: list[str]) -> str:
+    """CSV para Excel brasileiro: `;` como separador e vírgula decimal."""
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+    w.writerow(colunas)
+    for linha in linhas:
+        w.writerow([_celula(linha.get(c)) for c in colunas])
+    return "﻿" + buf.getvalue()  # BOM: Excel reconhece UTF-8
+
+
+def _celula(v: Any) -> str:
+    if v is None:
+        return ""
+    s = str(v)
+    if isinstance(v, str) and s.replace(".", "", 1).replace("-", "", 1).isdigit() and "." in s:
+        return s.replace(".", ",")
+    if s[:1] in ("=", "+", "-", "@") and not s[1:2].isdigit():
+        return "'" + s  # evita fórmula maliciosa no Excel
+    return s

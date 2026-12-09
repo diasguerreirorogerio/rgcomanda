@@ -316,17 +316,19 @@ async def test_sse_qr_invalido(client: AsyncClient, db):
 
 
 @asynccontextmanager
-async def _ws(token: str):  # type: ignore[no-untyped-def]
+async def _ws(ticket: str):  # type: ignore[no-untyped-def]
     """Abre o WebSocket na mesma task do teste (o transporte usa um task group)."""
     from app.main import app
 
     async with AsyncClient(transport=ASGIWebSocketTransport(app), base_url="http://test") as c:
-        async with aconnect_ws(f"http://test/api/ws?token={token}", c) as ws:
+        async with aconnect_ws(f"http://test/api/ws?ticket={ticket}", c) as ws:
             yield ws
 
 
-def _token(h: dict[str, str]) -> str:
-    return h["Authorization"].removeprefix("Bearer ")
+async def _ticket(client: AsyncClient, h: dict[str, str]) -> str:
+    r = await client.post("/api/ws/ticket", headers=h)
+    assert r.status_code == 200
+    return r.json()["ticket"]
 
 
 async def _receber(ws, tipo: str, tentativas: int = 30):  # type: ignore[no-untyped-def]
@@ -342,7 +344,7 @@ async def _receber(ws, tipo: str, tentativas: int = 30):  # type: ignore[no-unty
 
 async def test_ws_atendente_recebe_pedidos_e_chamados(client: AsyncClient, db):
     loja, mesa, p, h = await _cenario(db, client, perfil="atendente")
-    async with _ws(_token(h)) as ws:
+    async with _ws(await _ticket(client, h)) as ws:
         ola = await ws.receive_json(timeout=2)
         assert ola == {"tipo": "conectado", "perfil": "atendente"}
         r = await _pedir(client, mesa, p["burger"])
@@ -358,7 +360,7 @@ async def test_ws_cozinha_so_recebe_pedidos_em_producao(client: AsyncClient, db)
     outra = await criar_loja(db)
     mesa_outra = await criar_ponto(db, outra)
     prod_outra = await criar_produto(db, outra, await criar_categoria(db, outra))
-    async with _ws(_token(h)) as ws:
+    async with _ws(await _ticket(client, h)) as ws:
         await ws.receive_json(timeout=2)
         await client.post(f"/api/publico/{mesa.qr_token}/chamados", json={"tipo": "garcom"})
         await _pedir(client, mesa_outra, prod_outra)  # outra loja
@@ -368,8 +370,23 @@ async def test_ws_cozinha_so_recebe_pedidos_em_producao(client: AsyncClient, db)
         assert msg is not None and msg["pedido_id"] == r["pedido"]["id"]
 
 
-async def test_ws_token_invalido_fecha_com_4401():
+async def test_ws_ticket_invalido_fecha_com_4401():
     async with _ws("lixo") as ws:
         with pytest.raises(WebSocketDisconnect) as e:
             await ws.receive_json(timeout=2)
     assert e.value.code == 4401
+
+
+async def test_ws_ticket_vale_uma_vez(client: AsyncClient, db):
+    *_, h = await _cenario(db, client, perfil="atendente")
+    ticket = await _ticket(client, h)
+    async with _ws(ticket) as ws:
+        assert (await ws.receive_json(timeout=2))["tipo"] == "conectado"
+    async with _ws(ticket) as ws:
+        with pytest.raises(WebSocketDisconnect) as e:
+            await ws.receive_json(timeout=2)
+    assert e.value.code == 4401
+
+
+async def test_ws_ticket_exige_login(client: AsyncClient):
+    assert (await client.post("/api/ws/ticket")).status_code == 401

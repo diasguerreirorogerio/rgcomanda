@@ -5,6 +5,7 @@
     <li><RouterLink :to="{ name: 'admin-adicionais' }">Adicionais</RouterLink>: escolhas como "Ponto da carne" e "Extras".</li>
     <li><RouterLink :to="{ name: 'admin-pontos' }">Mesas e QR</RouterLink>: pontos de atendimento e impressão dos QR Codes.</li>
     <li><RouterLink :to="{ name: 'admin-usuarios' }">Usuários</RouterLink>: equipe e perfis.</li>
+    <li><RouterLink :to="{ name: 'admin-relatorios' }">Relatórios</RouterLink>: vendas, produtos mais vendidos, ticket médio, tempo de preparo e cancelamentos, com CSV.</li>
     <li><RouterLink :to="{ name: 'admin-config' }">Configurações e Pix</RouterLink>: horário, taxa, confirmação de pedidos e recebimento por Pix.</li>
   </ul>
 </template>

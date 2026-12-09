@@ -29,6 +29,7 @@ function montar(aoAviso: (a: AvisoEquipe) => void, aoConectar: () => void) {
         aoAviso,
         aoConectar,
         criarSocket: (u) => new SocketFalso(u) as unknown as WebSocket,
+        obterTicket: async () => useAuth().token ?? '',
       })
       return () => h('div')
     },
@@ -47,10 +48,10 @@ afterEach(() => vi.useRealTimers())
 describe('tempo real da equipe', () => {
   it('monta a URL com ws/wss', () => {
     expect(urlDoWs('a b', { protocol: 'https:', host: 'x.com' } as Location)).toBe(
-      'wss://x.com/api/ws?token=a%20b',
+      'wss://x.com/api/ws?ticket=a%20b',
     )
     expect(urlDoWs('t', { protocol: 'http:', host: 'localhost:5173' } as Location)).toBe(
-      'ws://localhost:5173/api/ws?token=t',
+      'ws://localhost:5173/api/ws?ticket=t',
     )
   })
 
@@ -67,7 +68,7 @@ describe('tempo real da equipe', () => {
     const { api, w } = montar((a) => avisos.push(a), conectou)
     await vi.waitFor(() => expect(SocketFalso.todos).toHaveLength(1))
     const s = SocketFalso.todos[0]
-    expect(s.url).toContain('token=tok')
+    expect(s.url).toContain('ticket=tok')
     s.enviar({ tipo: 'conectado', perfil: 'cozinha' })
     expect(api.estado.value).toBe('conectado')
     expect(conectou).toHaveBeenCalledOnce()
@@ -92,7 +93,7 @@ describe('tempo real da equipe', () => {
     expect(api.estado.value).toBe('desconectado')
     await vi.advanceTimersByTimeAsync(1000)
     expect(SocketFalso.todos).toHaveLength(2)
-    expect(SocketFalso.todos[1].url).toContain('token=novo')
+    expect(SocketFalso.todos[1].url).toContain('ticket=novo')
   })
 
   it('queda de rede: tenta de novo com espera crescente', async () => {

@@ -1,0 +1,17 @@
+# HTTPS automático (Let's Encrypt) para o RG Comanda.
+# O domínio vem de DOMINIO no .env (ex.: comanda.minhaloja.com.br).
+{
+	email {$EMAIL_HTTPS}
+}
+
+{$DOMINIO} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+	# Caddy repassa X-Forwarded-For/Proto; o Nginx do serviço web confia na rede interna.
+	reverse_proxy web:80 {
+		flush_interval -1
+	}
+}

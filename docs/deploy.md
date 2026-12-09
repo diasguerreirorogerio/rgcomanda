@@ -1,21 +1,208 @@
-# Deploy do RG Comanda
+# Instalação do RG Comanda numa VPS Linux
 
-> Guia completo de VPS (HTTPS com Caddy, backups com retenção de 14 dias,
-> atualização) entra na Fase 10. Por enquanto, o essencial:
+Guia para colocar o RG Comanda no ar numa VPS (Ubuntu 22.04/24.04 ou Debian 12)
+com HTTPS automático, backups diários e atualização com um comando.
 
-1. Instale Docker e o plugin Compose no servidor.
-2. Clone o repositório e crie o `.env` a partir de `.env.example`, trocando
-   **obrigatoriamente** `APP_ENV=prod`, `JWT_SECRET`, `FERNET_KEY`,
-   `POSTGRES_PASSWORD` e `CORS_ORIGINS`.
-   - `FERNET_KEY`: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
-3. `docker compose up -d --build`.
-4. Confira `curl http://localhost:8080/api/health`.
+**Servidor mínimo:** 2 vCPU, 4 GB de RAM e 40 GB de disco atendem cerca de
+20 lojas com 50 mesas cada. Portas 80 e 443 liberadas no firewall.
 
-Em `APP_ENV=prod` a API aplica as migrations ao iniciar e cria o superadmin
-(`SUPERADMIN_EMAIL`/`SUPERADMIN_SENHA`), mas **não** cria a loja de exemplo.
-A API se recusa a iniciar em produção com `JWT_SECRET` curto (< 32 caracteres)
-ou sem `FERNET_KEY`.
+## 1. Domínio
 
-Banco gerenciado (fora do Compose): use PostgreSQL 16 e um usuário com
-`CREATEROLE`, necessário para a migration criar o papel `rgcomanda_rls` do
-Row Level Security.
+Crie um registro DNS do tipo **A** apontando para o IP da VPS, por exemplo
+`comanda.minhaempresa.com.br`. Sem domínio próprio, dá para usar o
+[sslip.io](https://sslip.io): `comanda.<IP>.sslip.io` já aponta para o IP
+(ex.: `comanda.179.66.139.189.sslip.io`).
+
+O certificado HTTPS só é emitido quando o domínio já aponta para a VPS e as
+portas 80 e 443 estão abertas.
+
+## 2. Docker
+
+```bash
+curl -fsSL https://get.docker.com | sh
+```
+
+Confira com `docker compose version` (precisa ser 2.24 ou mais novo).
+
+## 3. Código
+
+```bash
+sudo git clone https://github.com/diasguerreirorogerio/rgcomanda.git /opt/rgcomanda
+cd /opt/rgcomanda
+sudo cp .env.example .env
+sudo chmod 600 .env
+```
+
+## 4. Configuração (`.env`)
+
+Edite com `sudo nano .env` e ajuste **todos** os itens abaixo:
+
+| Variável | Valor |
+|---|---|
+| `APP_ENV` | `prod` |
+| `PUBLIC_BASE_URL` | `https://SEU-DOMINIO` (vai nos QR Codes impressos) |
+| `CORS_ORIGINS` | `["https://SEU-DOMINIO"]` |
+| `DOMINIO` | `SEU-DOMINIO` (sem `https://`) |
+| `EMAIL_HTTPS` | seu e-mail (avisos do Let's Encrypt) |
+| `JWT_SECRET` | segredo aleatório (comando abaixo) |
+| `FERNET_KEY` | chave de cifra das credenciais Pix (comando abaixo) |
+| `POSTGRES_PASSWORD` | senha forte do banco |
+| `SUPERADMIN_EMAIL` / `SUPERADMIN_SENHA` | seu acesso à área `/plataforma` |
+| `PIX_PROVIDER_PADRAO` | `efi` para Pix com confirmação automática, ou deixe `fake` |
+
+Gerar os segredos:
+
+```bash
+openssl rand -base64 48                      # JWT_SECRET
+openssl rand -base64 32 | tr '+/' '-_'       # FERNET_KEY
+openssl rand -base64 24                      # POSTGRES_PASSWORD
+```
+
+Remova a linha `DATABASE_URL` do `.env` ou deixe como está: o Compose monta a
+URL do banco a partir de `POSTGRES_*`.
+
+A API **se recusa a iniciar** em produção com `JWT_SECRET` curto (menos de 32
+caracteres) ou sem `FERNET_KEY`.
+
+> **Guarde a `FERNET_KEY` num lugar seguro.** Sem ela, as credenciais Pix
+> gravadas pelas lojas não podem ser lidas e precisam ser cadastradas de novo.
+
+## 5. Subir
+
+Ative o modo produção (Caddy com HTTPS na frente) uma única vez:
+
+```bash
+echo 'COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml' | sudo tee -a .env
+```
+
+E suba:
+
+```bash
+sudo docker compose up -d --build
+```
+
+Na primeira vez leva alguns minutos. Depois confira:
+
+```bash
+curl https://SEU-DOMINIO/api/health
+```
+
+A resposta deve ser `{"status":"ok", ... "banco":"ok","redis":"ok"}`.
+
+## 6. Primeira loja
+
+1. Abra `https://SEU-DOMINIO/plataforma` e entre com o `SUPERADMIN_EMAIL`.
+2. Clique em **Nova loja**: nome, endereço do cardápio (slug), plano e o
+   usuário dono. A loja já nasce com mesas, balcão e cardápio de exemplo.
+3. O dono entra em `https://SEU-DOMINIO/admin`, ajusta o cardápio, configura o
+   Pix e imprime os QR Codes em **Mesas e QR**.
+
+Em produção o sistema **não** cria a loja de exemplo "Pão Quente".
+
+## 7. Backups
+
+O script `scripts/backup.sh` salva o banco (`pg_dump`) e as fotos dos
+produtos em `/var/backups/rgcomanda`, apagando cópias com mais de 14 dias.
+
+Teste uma vez à mão:
+
+```bash
+sudo /opt/rgcomanda/scripts/backup.sh
+```
+
+Agende todo dia às 3h:
+
+```bash
+echo '0 3 * * * root cd /opt/rgcomanda && scripts/backup.sh >> /var/log/rgcomanda-backup.log 2>&1' | sudo tee /etc/cron.d/rgcomanda-backup
+```
+
+**Copie os backups para fora da VPS.** Se o servidor for perdido, os backups
+dele vão junto. Exemplos: `rclone` para Google Drive/S3, ou o backup de
+snapshot do próprio provedor da VPS.
+
+Variáveis opcionais: `BACKUP_DIR` (pasta) e `BACKUP_RETENCAO_DIAS` (padrão 14).
+
+### Restaurar
+
+```bash
+cd /opt/rgcomanda
+sudo scripts/restaurar.sh /var/backups/rgcomanda/banco-AAAAMMDD-HHMMSS.dump \
+  /var/backups/rgcomanda/fotos-AAAAMMDD-HHMMSS.tar.gz
+```
+
+O script pede confirmação, para a API, substitui **todo** o banco pelo backup
+e sobe a API de novo.
+
+## 8. Atualizar
+
+```bash
+cd /opt/rgcomanda
+sudo scripts/backup.sh
+sudo git pull
+sudo docker compose up -d --build
+```
+
+As migrations do banco rodam sozinhas quando a API sobe.
+
+## 9. Pix com a Efí
+
+1. Na conta Efí, crie uma aplicação com a API Pix e baixe o certificado `.p12`.
+2. No `/admin` da loja, aba **Pix**, escolha o modo "PSP", informe a chave Pix,
+   Client ID, Client Secret e o certificado. Use primeiro o ambiente de
+   **homologação**.
+3. Clique em **Testar**: o sistema valida as credenciais e cadastra o webhook
+   (`https://SEU-DOMINIO/api/webhooks/pix/efi/<slug-da-loja>`).
+4. Faça um Pix de teste e confira se o pagamento é confirmado sozinho.
+
+Mesmo sem webhook, um job confere as cobranças pendentes a cada 2 minutos.
+
+## 10. Operação
+
+| O quê | Comando |
+|---|---|
+| Ver estado dos serviços | `sudo docker compose ps` |
+| Logs da API | `sudo docker compose logs -f --tail 100 api` |
+| Reiniciar tudo | `sudo docker compose restart` |
+| Parar tudo | `sudo docker compose down` (os dados ficam nos volumes) |
+| Espaço em disco | `sudo docker system df` |
+
+Os logs da API são JSON, com `loja_id`, `sessao_id` e `pedido_id`.
+
+**Nunca rode `docker compose down -v`**: o `-v` apaga os volumes, ou seja, o
+banco e as fotos.
+
+## 11. Segurança aplicada
+
+- HTTPS com certificado automático (Caddy + Let's Encrypt) e HSTS.
+- Só as portas 80 e 443 ficam abertas; banco, Redis e API ficam na rede interna
+  do Docker.
+- Cabeçalhos de segurança (CSP, `X-Frame-Options`, `nosniff`) no front e na API.
+- Limites por IP: 1.200 requisições/min no geral, 5 logins/min, 60 pedidos/min.
+  Por mesa: 10 pedidos/min. Ajuste em `RATE_LIMIT_*` no `.env` (0 desliga).
+- O WebSocket da equipe usa um ticket de uso único, e o token de acesso nunca
+  aparece em URL nem em log.
+- Recomendado também: `sudo ufw allow 22,80,443/tcp && sudo ufw enable`, e
+  atualizações automáticas do sistema (`unattended-upgrades`).
+
+## 12. Testes de carga e de ponta a ponta
+
+Rodam de uma máquina de desenvolvimento contra uma instalação **de teste**
+(`APP_ENV=dev`, com a loja de exemplo). Não rode contra a produção.
+
+- **Carga (50 mesas):** ver instruções em `loadtest/locustfile.py`. Suba a API
+  com `RATE_LIMIT_IP_MIN=0` e `RATE_LIMIT_PEDIDOS_IP_MIN=0`, porque todo o
+  tráfego do teste sai de um único IP.
+- **Fluxo cliente → cozinha → caixa:** `cd web && E2E_URL=http://localhost:8080 npm run e2e`.
+  O teste faz 4 logins; espere 1 minuto entre duas execuções (limite de login).
+
+## Windows (só para testes)
+
+No Windows, instale o Docker Desktop (com WSL2), baixe o código e rode
+`docker compose up -d --build` na pasta do projeto. O sistema abre em
+`http://localhost:8080`. Para produção, use uma VPS Linux.
+
+## Banco gerenciado
+
+Para usar um PostgreSQL 16 fora do Compose, defina `DATABASE_URL` no `.env` e
+use um usuário com `CREATEROLE`, necessário para a migration criar o papel
+`rgcomanda_rls` do Row Level Security.

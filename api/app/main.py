@@ -19,15 +19,18 @@ from app.routers import (
     admin_cardapio,
     admin_config,
     admin_pontos,
+    admin_relatorios,
     atendente,
     auth,
     caixa,
     health,
     painel,
+    plataforma,
     publico,
     tempo_real,
     webhooks,
 )
+from app.seguranca import SegurancaMiddleware
 from app.services.armazenamento import URL_BASE
 
 
@@ -58,6 +61,11 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(
+        SegurancaMiddleware,
+        limite_por_min=s.rate_limit_ip_min,
+        hsts=s.app_env == "prod",
+    )
     registrar_handlers(app)
     for r in (
         health.router,
@@ -70,6 +78,8 @@ def create_app() -> FastAPI:
         atendente.router,
         caixa.router,
         admin_config.router,
+        admin_relatorios.router,
+        plataforma.router,
         webhooks.router,
         tempo_real.router,
     ):
