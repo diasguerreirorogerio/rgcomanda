@@ -9,7 +9,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erros import ErroApi
-from app.models import Chamado, Loja, Pedido, PedidoItem, PontoAtendimento, Sessao
+from app.models import Chamado, Loja, Pagamento, Pedido, PedidoItem, PontoAtendimento, Sessao
 from app.models.atendimento import STATUS_SESSAO_ATIVA
 from app.services.eventos import publicar, registrar
 from app.services.pedido import avisar_pedido
@@ -257,7 +257,7 @@ async def juntar(
             raise ErroApi("mesma_sessao", "Não dá para juntar uma conta com ela mesma.", 409)
     ids = [o.id for o in origens]
     agora = datetime.now(UTC)
-    for modelo in (Pedido, Chamado):
+    for modelo in (Pedido, Chamado, Pagamento):
         await db.execute(
             update(modelo)
             .where(modelo.loja_id == loja.id, modelo.sessao_id.in_(ids))
@@ -266,7 +266,6 @@ async def juntar(
         )
     for o in origens:
         destino.desconto += o.desconto
-        destino.total_pago += o.total_pago
         if o.nome_cliente and not destino.nome_cliente:
             destino.nome_cliente = o.nome_cliente
         if o.pessoas:
@@ -288,6 +287,14 @@ async def juntar(
         destino.status = "conta_solicitada"
     await db.flush()
     await _recalcular(db, loja, destino)
+    pago = await db.scalar(
+        select(func.coalesce(func.sum(Pagamento.valor), 0)).where(
+            Pagamento.loja_id == loja.id,
+            Pagamento.sessao_id == destino.id,
+            Pagamento.status == "pago",
+        )
+    )
+    destino.total_pago = Decimal(pago).quantize(Decimal("0.01"))
     registrar(
         db,
         loja.id,

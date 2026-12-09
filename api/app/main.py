@@ -20,6 +20,7 @@ from app.routers import (
     admin_pontos,
     atendente,
     auth,
+    caixa,
     health,
     painel,
     publico,
@@ -65,6 +66,7 @@ def create_app() -> FastAPI:
         publico.router,
         painel.router,
         atendente.router,
+        caixa.router,
         tempo_real.router,
     ):
         app.include_router(r, prefix="/api")

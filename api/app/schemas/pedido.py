@@ -80,6 +80,7 @@ class SessaoSaida(BaseModel):
     desconto: Decimal
     total: Decimal
     total_pago: Decimal
+    cobrar_taxa: bool = True
     pedidos: list[PedidoSaida] = []
     # Chamados em aberto nesta sessão: "garcom", "conta".
     chamados: list[str] = []

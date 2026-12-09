@@ -1,0 +1,589 @@
+"""Caixa (regra 6.3): turno, sangria/suprimento, pagamentos mistos e parciais,
+divisão de conta, taxa de serviço, desconto e fechamento da sessão.
+
+Todo pagamento registrado no balcão pertence ao turno aberto. O total pago da
+sessão é sempre a soma dos pagamentos `pago` (recalculada, nunca incrementada).
+"""
+
+import uuid
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.erros import ErroApi
+from app.models import (
+    CaixaTurno,
+    Chamado,
+    Loja,
+    MovimentoCaixa,
+    Pagamento,
+    Pedido,
+    PedidoItem,
+    Sessao,
+)
+from app.models.atendimento import STATUS_SESSAO_ATIVA
+from app.schemas.comum import arredondar
+from app.services.atendimento import avisar_sessao, exigir_ativa
+from app.services.eventos import publicar, registrar
+from app.services.sessao import config_da_loja, recalcular_sessao
+
+ZERO = Decimal("0.00")
+# Métodos registrados no balcão (Pix online do cliente entra na Fase 8).
+METODOS_BALCAO = ("pix_balcao", "dinheiro", "credito", "debito", "voucher", "outro")
+NOME_METODO = {
+    "pix_online": "Pix (cliente)",
+    "pix_balcao": "Pix no balcão",
+    "dinheiro": "Dinheiro",
+    "credito": "Crédito",
+    "debito": "Débito",
+    "voucher": "Voucher",
+    "outro": "Outro",
+}
+
+
+def pendente(sessao: Sessao) -> Decimal:
+    return max(ZERO, sessao.total - sessao.total_pago)
+
+
+# --- Turno -----------------------------------------------------------------------------
+
+
+async def turno_aberto(db: AsyncSession, loja_id: uuid.UUID) -> CaixaTurno | None:
+    return await db.scalar(
+        select(CaixaTurno).where(CaixaTurno.loja_id == loja_id, CaixaTurno.status == "aberto")
+    )
+
+
+async def exigir_turno(db: AsyncSession, loja_id: uuid.UUID) -> CaixaTurno:
+    turno = await turno_aberto(db, loja_id)
+    if turno is None:
+        raise ErroApi("turno_fechado", "Abra o caixa antes de registrar valores.", 409)
+    return turno
+
+
+async def abrir_turno(
+    db: AsyncSession, *, loja_id: uuid.UUID, valor_abertura: Decimal, usuario_id: uuid.UUID
+) -> CaixaTurno:
+    if await turno_aberto(db, loja_id) is not None:
+        raise ErroApi("turno_ja_aberto", "Já existe um caixa aberto.", 409)
+    turno = CaixaTurno(
+        loja_id=loja_id, valor_abertura=valor_abertura, aberto_por=usuario_id, status="aberto"
+    )
+    db.add(turno)
+    try:
+        await db.flush()
+    except IntegrityError:
+        # Dois caixas abrindo ao mesmo tempo: o índice único parcial barra o segundo.
+        await db.rollback()
+        raise ErroApi("turno_ja_aberto", "Já existe um caixa aberto.", 409) from None
+    registrar(
+        db,
+        loja_id,
+        "turno.aberto",
+        ref_tabela="caixa_turno",
+        ref_id=turno.id,
+        usuario_id=usuario_id,
+        dados={"valor_abertura": str(valor_abertura)},
+    )
+    await db.commit()
+    await publicar(loja_id, "turno.atualizado", turno_id=turno.id)
+    return turno
+
+
+async def movimentar(
+    db: AsyncSession,
+    *,
+    loja_id: uuid.UUID,
+    tipo: str,
+    valor: Decimal,
+    motivo: str,
+    usuario_id: uuid.UUID,
+) -> MovimentoCaixa:
+    turno = await exigir_turno(db, loja_id)
+    if tipo == "sangria":
+        resumo = await resumo_turno(db, turno)
+        if valor > Decimal(resumo["dinheiro_esperado"]):
+            raise ErroApi(
+                "sangria_maior_que_saldo",
+                "A sangria é maior que o dinheiro esperado na gaveta.",
+                409,
+                {"dinheiro_esperado": resumo["dinheiro_esperado"]},
+            )
+    mov = MovimentoCaixa(
+        loja_id=loja_id,
+        turno_id=turno.id,
+        tipo=tipo,
+        valor=valor,
+        motivo=motivo,
+        usuario_id=usuario_id,
+    )
+    db.add(mov)
+    await db.flush()
+    registrar(
+        db,
+        loja_id,
+        f"caixa.{tipo}",
+        ref_tabela="movimento_caixa",
+        ref_id=mov.id,
+        usuario_id=usuario_id,
+        dados={"valor": str(valor), "motivo": motivo},
+    )
+    await db.commit()
+    await publicar(loja_id, "turno.atualizado", turno_id=turno.id)
+    return mov
+
+
+async def resumo_turno(db: AsyncSession, turno: CaixaTurno) -> dict:
+    """Totais do turno por método (pagamentos `pago`), troco dado, sangrias,
+    suprimentos e o dinheiro que deveria estar na gaveta."""
+    por_metodo: dict[str, dict[str, str | int]] = {}
+    for metodo, total, qtd in await db.execute(
+        select(Pagamento.metodo, func.sum(Pagamento.valor), func.count())
+        .where(
+            Pagamento.loja_id == turno.loja_id,
+            Pagamento.turno_id == turno.id,
+            Pagamento.status == "pago",
+        )
+        .group_by(Pagamento.metodo)
+    ):
+        por_metodo[metodo] = {
+            "metodo": metodo,
+            "nome": NOME_METODO[metodo],
+            "total": str(arredondar(Decimal(total))),
+            "quantidade": qtd,
+        }
+    movs = dict(
+        (
+            await db.execute(
+                select(MovimentoCaixa.tipo, func.coalesce(func.sum(MovimentoCaixa.valor), 0))
+                .where(
+                    MovimentoCaixa.loja_id == turno.loja_id,
+                    MovimentoCaixa.turno_id == turno.id,
+                )
+                .group_by(MovimentoCaixa.tipo)
+            )
+        ).all()
+    )
+    estornados = await db.scalar(
+        select(func.count()).where(
+            Pagamento.loja_id == turno.loja_id,
+            Pagamento.turno_id == turno.id,
+            Pagamento.status == "estornado",
+        )
+    )
+    dinheiro = Decimal(str(por_metodo.get("dinheiro", {}).get("total", "0")))
+    sangrias = arredondar(Decimal(movs.get("sangria", 0)))
+    suprimentos = arredondar(Decimal(movs.get("suprimento", 0)))
+    # `valor` do pagamento em dinheiro já é o líquido (recebido − troco).
+    esperado = arredondar(turno.valor_abertura + dinheiro + suprimentos - sangrias)
+    total = sum((Decimal(str(m["total"])) for m in por_metodo.values()), ZERO)
+    return {
+        "valor_abertura": str(turno.valor_abertura),
+        "por_metodo": sorted(por_metodo.values(), key=lambda m: str(m["metodo"])),
+        "total_recebido": str(arredondar(total)),
+        "sangrias": str(sangrias),
+        "suprimentos": str(suprimentos),
+        "dinheiro_esperado": str(esperado),
+        "estornados": estornados or 0,
+    }
+
+
+async def fechar_turno(
+    db: AsyncSession,
+    *,
+    loja_id: uuid.UUID,
+    turno_id: uuid.UUID,
+    valor_contado: Decimal,
+    usuario_id: uuid.UUID,
+) -> CaixaTurno:
+    turno = await db.scalar(
+        select(CaixaTurno)
+        .where(CaixaTurno.loja_id == loja_id, CaixaTurno.id == turno_id)
+        .with_for_update()
+    )
+    if turno is None:
+        raise ErroApi("nao_encontrado", "Turno não encontrado.", 404)
+    if turno.status != "aberto":
+        raise ErroApi("turno_ja_fechado", "Este turno já foi fechado.", 409)
+    resumo = await resumo_turno(db, turno)
+    esperado = Decimal(resumo["dinheiro_esperado"])
+    turno.status = "fechado"
+    turno.fechado_em = datetime.now(UTC)
+    turno.fechado_por = usuario_id
+    turno.valor_contado = valor_contado
+    turno.diferenca = arredondar(valor_contado - esperado)
+    turno.resumo = resumo
+    registrar(
+        db,
+        loja_id,
+        "turno.fechado",
+        ref_tabela="caixa_turno",
+        ref_id=turno.id,
+        usuario_id=usuario_id,
+        dados={
+            "valor_contado": str(valor_contado),
+            "dinheiro_esperado": str(esperado),
+            "diferenca": str(turno.diferenca),
+        },
+    )
+    await db.commit()
+    await publicar(loja_id, "turno.atualizado", turno_id=turno.id)
+    return turno
+
+
+# --- Conta ------------------------------------------------------------------------------
+
+
+async def recalcular_pago(db: AsyncSession, sessao: Sessao) -> None:
+    pago = await db.scalar(
+        select(func.coalesce(func.sum(Pagamento.valor), 0)).where(
+            Pagamento.loja_id == sessao.loja_id,
+            Pagamento.sessao_id == sessao.id,
+            Pagamento.status == "pago",
+        )
+    )
+    sessao.total_pago = arredondar(Decimal(pago))
+
+
+async def _tipo_ponto(db: AsyncSession, sessao: Sessao) -> str:
+    from app.models import PontoAtendimento
+
+    return await db.scalar(
+        select(PontoAtendimento.tipo).where(
+            PontoAtendimento.loja_id == sessao.loja_id, PontoAtendimento.id == sessao.ponto_id
+        )
+    )
+
+
+async def _recalcular(db: AsyncSession, loja: Loja, sessao: Sessao) -> None:
+    await recalcular_sessao(db, sessao, loja, await _tipo_ponto(db, sessao))
+    await recalcular_pago(db, sessao)
+
+
+async def _travar_sessao(db: AsyncSession, loja_id: uuid.UUID, sessao_id: uuid.UUID) -> Sessao:
+    sessao = await db.scalar(
+        select(Sessao).where(Sessao.loja_id == loja_id, Sessao.id == sessao_id).with_for_update()
+    )
+    if sessao is None:
+        raise ErroApi("nao_encontrado", "Atendimento não encontrado.", 404)
+    await db.refresh(sessao)
+    return sessao
+
+
+async def definir_taxa(
+    db: AsyncSession, *, loja: Loja, sessao_id: uuid.UUID, cobrar: bool, usuario_id: uuid.UUID
+) -> Sessao:
+    """O cliente pode recusar a taxa de serviço (e voltar atrás)."""
+    sessao = await _travar_sessao(db, loja.id, sessao_id)
+    exigir_ativa(sessao)
+    sessao.cobrar_taxa = cobrar
+    await _recalcular(db, loja, sessao)
+    if sessao.total_pago > sessao.total:
+        raise ErroApi(
+            "pago_maior_que_total",
+            "Já foi pago mais do que o novo total. Estorne um pagamento antes.",
+            409,
+        )
+    registrar(
+        db,
+        loja.id,
+        "sessao.taxa",
+        ref_tabela="sessao",
+        ref_id=sessao.id,
+        usuario_id=usuario_id,
+        dados={"cobrar": cobrar, "taxa": str(sessao.taxa_servico)},
+    )
+    await db.commit()
+    await avisar_sessao(loja.id, sessao, sessao.ponto_id)
+    return sessao
+
+
+async def aplicar_desconto(
+    db: AsyncSession,
+    *,
+    loja: Loja,
+    sessao_id: uuid.UUID,
+    valor: Decimal,
+    motivo: str | None,
+    usuario_id: uuid.UUID,
+) -> Sessao:
+    """Desconto em reais sobre a conta (só gerente ou dono; a rota verifica)."""
+    sessao = await _travar_sessao(db, loja.id, sessao_id)
+    exigir_ativa(sessao)
+    bruto = sessao.subtotal + sessao.taxa_servico
+    if valor > bruto:
+        raise ErroApi(
+            "desconto_maior_que_conta",
+            "O desconto não pode passar do valor da conta.",
+            422,
+            {"maximo": str(bruto)},
+        )
+    anterior = sessao.desconto
+    sessao.desconto = valor
+    await _recalcular(db, loja, sessao)
+    if sessao.total_pago > sessao.total:
+        raise ErroApi(
+            "pago_maior_que_total",
+            "Já foi pago mais do que o novo total. Estorne um pagamento antes.",
+            409,
+        )
+    registrar(
+        db,
+        loja.id,
+        "sessao.desconto",
+        ref_tabela="sessao",
+        ref_id=sessao.id,
+        usuario_id=usuario_id,
+        dados={"de": str(anterior), "para": str(valor), "motivo": motivo},
+    )
+    await db.commit()
+    await avisar_sessao(loja.id, sessao, sessao.ponto_id)
+    return sessao
+
+
+# --- Pagamentos -------------------------------------------------------------------------
+
+
+async def registrar_pagamento(
+    db: AsyncSession,
+    *,
+    loja: Loja,
+    sessao_id: uuid.UUID,
+    metodo: str,
+    valor: Decimal,
+    recebido: Decimal | None,
+    descricao: str | None,
+    usuario_id: uuid.UUID,
+) -> Pagamento:
+    """Pagamento parcial ou total no balcão. Cartão e Pix no balcão são só
+    registrados (maquininha e app do banco são externos). Dinheiro calcula troco."""
+    if metodo not in METODOS_BALCAO:
+        raise ErroApi("metodo_invalido", "Forma de pagamento inválida.", 422)
+    if valor <= 0:
+        raise ErroApi("valor_invalido", "Informe um valor maior que zero.", 422)
+    turno = await exigir_turno(db, loja.id)
+    sessao = await _travar_sessao(db, loja.id, sessao_id)
+    exigir_ativa(sessao)
+    await _recalcular(db, loja, sessao)
+    falta = pendente(sessao)
+    if valor > falta:
+        raise ErroApi(
+            "valor_maior_que_pendente",
+            "O valor passa do que falta pagar.",
+            422,
+            {"pendente": str(falta)},
+        )
+    troco = ZERO
+    if metodo == "dinheiro":
+        recebido = valor if recebido is None else recebido
+        if recebido < valor:
+            raise ErroApi(
+                "recebido_menor_que_valor", "O valor recebido é menor que o valor a pagar.", 422
+            )
+        troco = arredondar(recebido - valor)
+    else:
+        recebido = None
+    agora = datetime.now(UTC)
+    pag = Pagamento(
+        loja_id=loja.id,
+        sessao_id=sessao.id,
+        turno_id=turno.id,
+        metodo=metodo,
+        valor=valor,
+        recebido=recebido,
+        troco=troco,
+        status="pago",
+        pago_em=agora,
+        descricao=descricao,
+        registrado_por=usuario_id,
+    )
+    db.add(pag)
+    await db.flush()
+    await recalcular_pago(db, sessao)
+    sessao.ultimo_movimento_em = agora
+    registrar(
+        db,
+        loja.id,
+        "pagamento.registrado",
+        ref_tabela="pagamento",
+        ref_id=pag.id,
+        usuario_id=usuario_id,
+        dados={
+            "sessao_id": str(sessao.id),
+            "metodo": metodo,
+            "valor": str(valor),
+            "troco": str(troco),
+        },
+    )
+    await db.commit()
+    await avisar_sessao(loja.id, sessao, sessao.ponto_id)
+    return pag
+
+
+async def estornar_pagamento(
+    db: AsyncSession,
+    *,
+    loja: Loja,
+    pagamento_id: uuid.UUID,
+    motivo: str,
+    usuario_id: uuid.UUID,
+) -> Pagamento:
+    """Desfaz um pagamento lançado errado (gerente ou dono). Só no turno aberto
+    e com a conta ainda aberta; Pix online é estornado pelo PSP (Fase 8)."""
+    pag = await db.scalar(
+        select(Pagamento)
+        .where(Pagamento.loja_id == loja.id, Pagamento.id == pagamento_id)
+        .with_for_update()
+    )
+    if pag is None:
+        raise ErroApi("nao_encontrado", "Pagamento não encontrado.", 404)
+    if pag.status != "pago":
+        raise ErroApi("pagamento_nao_estornavel", "Só pagamentos pagos podem ser estornados.", 409)
+    if pag.metodo == "pix_online":
+        raise ErroApi(
+            "pagamento_nao_estornavel", "Pix pago pelo cliente é estornado pelo banco.", 409
+        )
+    turno = await turno_aberto(db, loja.id)
+    if turno is None or pag.turno_id != turno.id:
+        raise ErroApi("turno_encerrado", "Este pagamento é de um turno já fechado.", 409)
+    sessao = await _travar_sessao(db, loja.id, pag.sessao_id)
+    exigir_ativa(sessao)
+    pag.status = "estornado"
+    pag.estornado_em = datetime.now(UTC)
+    pag.estornado_por = usuario_id
+    pag.motivo_estorno = motivo
+    await db.flush()
+    await recalcular_pago(db, sessao)
+    registrar(
+        db,
+        loja.id,
+        "pagamento.estornado",
+        ref_tabela="pagamento",
+        ref_id=pag.id,
+        usuario_id=usuario_id,
+        dados={"metodo": pag.metodo, "valor": str(pag.valor), "motivo": motivo},
+    )
+    await db.commit()
+    await avisar_sessao(loja.id, sessao, sessao.ponto_id)
+    return pag
+
+
+# --- Divisão ----------------------------------------------------------------------------
+
+
+def dividir_igual(valor: Decimal, partes: int) -> list[Decimal]:
+    """Divide em partes iguais em centavos; os centavos que sobram vão para as
+    primeiras partes (a soma bate sempre com o valor)."""
+    if partes < 1:
+        raise ErroApi("partes_invalidas", "Informe ao menos 1 pessoa.", 422)
+    centavos = int((valor * 100).to_integral_value())
+    base, resto = divmod(centavos, partes)
+    return [Decimal(base + (1 if i < resto else 0)) / 100 for i in range(partes)]
+
+
+async def valor_dos_itens(
+    db: AsyncSession, *, loja: Loja, sessao: Sessao, itens_ids: list[uuid.UUID]
+) -> dict:
+    """Quanto custam os itens escolhidos, com a taxa de serviço proporcional
+    (se a conta cobra taxa). Desconto não entra: é da conta inteira."""
+    if not itens_ids:
+        raise ErroApi("sem_itens", "Escolha ao menos um item.", 422)
+    itens = list(
+        await db.scalars(
+            select(PedidoItem)
+            .join(
+                Pedido,
+                (Pedido.loja_id == PedidoItem.loja_id) & (Pedido.id == PedidoItem.pedido_id),
+            )
+            .where(
+                PedidoItem.loja_id == loja.id,
+                PedidoItem.id.in_(itens_ids),
+                Pedido.sessao_id == sessao.id,
+                Pedido.status != "cancelado",
+                PedidoItem.status == "normal",
+            )
+        )
+    )
+    if len(itens) != len(set(itens_ids)):
+        raise ErroApi("itens_invalidos", "Algum item não é desta conta ou foi cancelado.", 422)
+    subtotal = arredondar(sum((i.total for i in itens), ZERO))
+    taxa = ZERO
+    if sessao.taxa_servico > 0:
+        pct = Decimal(str(config_da_loja(loja).get("taxa_servico_pct") or "0"))
+        taxa = arredondar(subtotal * pct / 100)
+    valor = min(subtotal + taxa, pendente(sessao))
+    descricao = ", ".join(
+        f"{i.quantidade.normalize():f}× {i.nome_snapshot}"
+        if i.unidade == "un"
+        else f"{i.quantidade.normalize():f} kg {i.nome_snapshot}"
+        for i in itens
+    )
+    return {
+        "subtotal": str(subtotal),
+        "taxa_servico": str(taxa),
+        "valor": str(arredondar(valor)),
+        "descricao": f"Itens: {descricao}"[:200],
+    }
+
+
+# --- Fechamento -------------------------------------------------------------------------
+
+
+async def fechar_sessao(
+    db: AsyncSession, *, loja: Loja, sessao_id: uuid.UUID, usuario_id: uuid.UUID
+) -> Sessao:
+    """Fecha a conta: exige total pago ≥ total e nenhum pedido aguardando
+    confirmação. Chamados abertos são dados como atendidos."""
+    sessao = await _travar_sessao(db, loja.id, sessao_id)
+    if sessao.status not in STATUS_SESSAO_ATIVA:
+        raise ErroApi("sessao_encerrada", "Este atendimento já foi encerrado.", 409)
+    aguardando = await db.scalar(
+        select(func.count()).where(
+            Pedido.loja_id == loja.id,
+            Pedido.sessao_id == sessao.id,
+            Pedido.status == "aguardando_confirmacao",
+        )
+    )
+    if aguardando:
+        raise ErroApi(
+            "pedido_aguardando",
+            "Há pedido aguardando confirmação. Confirme ou recuse antes de fechar.",
+            409,
+        )
+    await _recalcular(db, loja, sessao)
+    if sessao.total_pago < sessao.total:
+        raise ErroApi(
+            "conta_pendente",
+            "Ainda falta pagar parte da conta.",
+            409,
+            {"pendente": str(pendente(sessao))},
+        )
+    agora = datetime.now(UTC)
+    sessao.status = "fechada"
+    sessao.fechada_em = agora
+    sessao.fechada_por = usuario_id
+    await db.execute(
+        update(Chamado)
+        .where(
+            Chamado.loja_id == loja.id,
+            Chamado.sessao_id == sessao.id,
+            Chamado.status == "aberto",
+        )
+        .values(status="atendido", atendido_por=usuario_id, atendido_em=agora)
+        .execution_options(synchronize_session=False)
+    )
+    registrar(
+        db,
+        loja.id,
+        "sessao.fechada",
+        ref_tabela="sessao",
+        ref_id=sessao.id,
+        usuario_id=usuario_id,
+        dados={"total": str(sessao.total), "total_pago": str(sessao.total_pago)},
+    )
+    await db.commit()
+    await avisar_sessao(loja.id, sessao, sessao.ponto_id)
+    return sessao

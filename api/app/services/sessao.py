@@ -79,7 +79,8 @@ async def sessao_para_pedido(
 
 async def recalcular_sessao(db: AsyncSession, sessao: Sessao, loja: Loja, tipo_ponto: str) -> None:
     """Subtotal = itens não cancelados de pedidos não cancelados. Taxa de serviço
-    (% da config) só em mesa. Total = subtotal + taxa − desconto (mínimo 0)."""
+    (% da config) só em mesa e se o cliente não a recusou.
+    Total = subtotal + taxa − desconto (mínimo 0)."""
     subtotal = await db.scalar(
         select(func.coalesce(func.sum(PedidoItem.total), 0))
         .join(
@@ -95,7 +96,8 @@ async def recalcular_sessao(db: AsyncSession, sessao: Sessao, loja: Loja, tipo_p
     )
     subtotal = arredondar(Decimal(subtotal))
     pct = Decimal(str(config_da_loja(loja).get("taxa_servico_pct") or "0"))
-    taxa = arredondar(subtotal * pct / 100) if tipo_ponto == "mesa" else Decimal("0.00")
+    cobra = tipo_ponto == "mesa" and sessao.cobrar_taxa is not False
+    taxa = arredondar(subtotal * pct / 100) if cobra else Decimal("0.00")
     sessao.subtotal = subtotal
     sessao.taxa_servico = taxa
     sessao.total = max(Decimal("0.00"), subtotal + taxa - sessao.desconto)

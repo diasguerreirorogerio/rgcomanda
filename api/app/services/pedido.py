@@ -510,6 +510,7 @@ async def sessao_saida(db: AsyncSession, sessao: Sessao, com_pedidos: bool = Tru
         desconto=sessao.desconto,
         total=sessao.total,
         total_pago=sessao.total_pago,
+        cobrar_taxa=sessao.cobrar_taxa is not False,
         pedidos=await pedidos_da_sessao(db, sessao) if com_pedidos else [],
         chamados=await tipos_abertos(db, sessao),
     )
