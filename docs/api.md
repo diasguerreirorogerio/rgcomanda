@@ -407,6 +407,29 @@ de 32 caracteres alfanuméricos (25 no estático).
 - Evento de tempo real `pagamento.atualizado` (SSE `pagamento`, com
   `pagamento_id` e `status`).
 
+### Relatórios (dono/gerente)
+
+`GET /admin/relatorios?de=AAAA-MM-DD&ate=AAAA-MM-DD` (padrão: últimos 30
+dias; máximo um ano; datas no fuso da loja) devolve `resumo` (vendas,
+pedidos, ticket médio por conta fechada, tempo médio de preparo, itens
+cancelados), `dias`, `horas`, `produtos`, `origem` (QR × atendente ×
+balcão), `pagamentos` e `cancelamentos` (com motivo e quem cancelou).
+Vendas contam itens não cancelados de pedidos não cancelados.
+
+`GET /admin/relatorios/{dias|horas|produtos|origem|pagamentos|cancelamentos}.csv`:
+CSV para Excel (separador `;`, vírgula decimal, UTF-8 com BOM).
+
+### Plataforma (superadmin)
+
+| Método | Rota | |
+|---|---|---|
+| GET | `/plataforma/lojas` | lojas com uso: pedidos no mês e no anterior, usuários, pontos |
+| POST | `/plataforma/lojas` | onboarding: loja + dono + mesas/balcão + cardápio de exemplo |
+| GET/PATCH | `/plataforma/lojas/{id}` | editar, plano (`free`/`basico`/`pro`), suspender (`ativo: false`) |
+
+Loja suspensa: a equipe não entra (tokens param na hora) e os QR Codes
+respondem "QR não ativo". O superadmin entra sem informar loja.
+
 ## Isolamento entre lojas
 
 1. **Aplicação:** rotas de loja usam a dependência `db_loja`, que pega o
