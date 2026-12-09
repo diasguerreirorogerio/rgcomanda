@@ -495,7 +495,8 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
 .dev {
   border-style: dashed;
 }
-.manual {
+.pagamento .manual {
+  flex-direction: row;
   display: flex;
   gap: 0.5rem;
   align-items: center;
