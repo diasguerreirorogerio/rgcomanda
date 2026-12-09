@@ -28,6 +28,13 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('./cliente/ClienteView.vue'),
     props: true,
   },
+  { path: '/termos', name: 'termos', component: () => import('./shared/LegalView.vue'), props: { tipo: 'termos' } },
+  {
+    path: '/privacidade',
+    name: 'privacidade',
+    component: () => import('./shared/LegalView.vue'),
+    props: { tipo: 'privacidade' },
+  },
   { path: '/entrar', name: 'entrar', component: () => import('./shared/EntrarView.vue') },
   { path: '/sem-acesso', name: 'sem-acesso', component: () => import('./shared/SemAcesso.vue') },
   {
