@@ -70,6 +70,7 @@ const item = (id: string, nome: string, total: string) => ({
 
 let conta: Conta
 let turno: Turno | null
+let outros: Turno[]
 let chamadas: { url: string; init: RequestInit }[]
 
 function novaConta(): Conta {
@@ -120,6 +121,7 @@ beforeEach(() => {
   } as never
   conta = novaConta()
   turno = turnoAberto()
+  outros = []
   chamadas = []
   vi.stubGlobal('WebSocket', WsFalso)
   vi.stubGlobal(
@@ -128,6 +130,11 @@ beforeEach(() => {
       chamadas.push({ url, init })
       const corpo = init.body ? JSON.parse(init.body as string) : null
       if (url === '/api/caixa/turnos/atual') return json(turno)
+      if (url === '/api/caixa/turnos/abertos') return json(turno ? [turno, ...outros] : outros)
+      if (url === '/api/caixa/turnos/t2/fechar') {
+        outros = []
+        return json({ ...turnoAberto(), id: 't2', status: 'fechado' })
+      }
       if (url === '/api/caixa/sessoes')
         return json(
           conta.status === 'fechada'
@@ -279,6 +286,24 @@ describe('tela do caixa', () => {
     })
     expect(w.findAll('.partes button')).toHaveLength(2)
     w.unmount()
+  })
+
+  it('mostra os outros caixas abertos; só o gerente fecha o de outro operador', async () => {
+    outros = [{ ...turnoAberto(), id: 't2', aberto_por: 'Beto' }]
+    const w = await montar()
+    expect(w.get('.outros').text()).toContain('Beto')
+    expect(w.find('.outros button').exists()).toBe(false)
+    w.unmount()
+    useAuth().usuario = { ...useAuth().usuario!, perfil: 'gerente' }
+    const w2 = await montar()
+    await w2.get('.outros button').trigger('click')
+    await w2.get('input[name=contado-outro]').setValue('80,00')
+    await w2.get('form.fechar-outro').trigger('submit')
+    await flushPromises()
+    const c = chamadas.find((x) => x.url === '/api/caixa/turnos/t2/fechar')!
+    expect(JSON.parse(c.init.body as string)).toEqual({ valor_contado: '80.00' })
+    expect(w2.find('.outros').exists()).toBe(false)
+    w2.unmount()
   })
 
   it('desconto só aparece para gerente', async () => {

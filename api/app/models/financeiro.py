@@ -24,7 +24,8 @@ from app.models.base import Base, IdMixin, LojaMixin, TimestampMixin
 
 METODOS = ("pix_online", "pix_balcao", "dinheiro", "credito", "debito", "voucher", "outro")
 STATUS_PAGAMENTO = ("pendente", "pago", "expirado", "estornado", "falhou")
-TIPOS_MOVIMENTO = ("sangria", "suprimento")
+# estorno: dinheiro devolvido da gaveta por um pagamento de turno já fechado.
+TIPOS_MOVIMENTO = ("sangria", "suprimento", "estorno")
 
 
 def _em(valores: tuple[str, ...]) -> str:
@@ -37,15 +38,16 @@ def _usuario() -> Mapped[uuid.UUID | None]:
 
 class CaixaTurno(IdMixin, LojaMixin, TimestampMixin, Base):
     """Um turno de caixa: do fundo de troco à contagem no fechamento.
-    Uma loja tem no máximo um turno aberto por vez."""
+    Cada operador tem no máximo um turno aberto por vez (vários caixas na loja)."""
 
     __tablename__ = "caixa_turno"
     __table_args__ = (
         UniqueConstraint("loja_id", "id"),
         Index("ix_caixa_turno_loja_id_aberto_em", "loja_id", "aberto_em"),
         Index(
-            "uq_caixa_turno_loja_id_aberto",
+            "uq_caixa_turno_loja_id_aberto_por_aberto",
             "loja_id",
+            "aberto_por",
             unique=True,
             postgresql_where=text("status = 'aberto'"),
         ),

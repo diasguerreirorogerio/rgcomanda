@@ -757,6 +757,10 @@ onBeforeUnmount(() => {
           é apagado 30 dias após o fechamento da conta. Os pedidos ficam com a loja para controle
           de vendas.
         </p>
+        <p class="links-legais">
+          <RouterLink to="/privacidade">Política de privacidade</RouterLink> ·
+          <RouterLink to="/termos">Termos de uso</RouterLink>
+        </p>
       </details>
       <RodapeMarca discreto />
     </footer>

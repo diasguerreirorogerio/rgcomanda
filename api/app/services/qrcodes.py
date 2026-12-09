@@ -3,7 +3,6 @@
 import io
 import secrets
 from collections.abc import Sequence
-from pathlib import Path
 
 import qrcode
 from PIL import Image, ImageDraw, ImageFont
@@ -15,7 +14,7 @@ from reportlab.pdfgen import canvas
 
 from app.config import get_settings
 from app.models import Loja, PontoAtendimento
-from app.services.armazenamento import URL_BASE
+from app.services.armazenamento import get_armazenamento
 
 INSTRUCAO = "Aponte a câmera do celular para o código"
 INSTRUCAO_2 = "e veja o cardápio e faça seu pedido"
@@ -57,17 +56,21 @@ def png_do_ponto(ponto: PontoAtendimento) -> bytes:
     return saida.getvalue()
 
 
-def _logo_local(loja: Loja) -> ImageReader | None:
-    """Logo só se estiver no armazenamento local (sem buscar URLs externas)."""
-    url = loja.logo_url or ""
-    if not url.startswith(f"{URL_BASE}/"):
-        return None
-    raiz = Path(get_settings().storage_path).resolve()
-    caminho = (raiz / url.removeprefix(f"{URL_BASE}/")).resolve()
-    if not caminho.is_relative_to(raiz) or not caminho.is_file():
+async def ler_logo(loja: Loja) -> bytes | None:
+    """Logo da loja, só se estiver no nosso armazenamento (nada de URL externa)."""
+    if not loja.logo_url:
         return None
     try:
-        return ImageReader(Image.open(caminho).convert("RGBA"))
+        return await get_armazenamento().ler(loja.logo_url)
+    except Exception:  # sem logo o PDF continua saindo
+        return None
+
+
+def _logo(dados: bytes | None) -> ImageReader | None:
+    if not dados:
+        return None
+    try:
+        return ImageReader(Image.open(io.BytesIO(dados)).convert("RGBA"))
     except OSError:
         return None
 
@@ -79,10 +82,12 @@ ALTURA_CARTAO = A4[1] / LINHAS
 LADO_QR = 58 * mm
 
 
-def pdf_dos_pontos(loja: Loja, pontos: Sequence[PontoAtendimento]) -> bytes:
+def pdf_dos_pontos(
+    loja: Loja, pontos: Sequence[PontoAtendimento], logo_dados: bytes | None = None
+) -> bytes:
     s = get_settings()
     rodape = s.rodape
-    logo = _logo_local(loja)
+    logo = _logo(logo_dados)
     saida = io.BytesIO()
     pdf = canvas.Canvas(saida, pagesize=A4)
     pdf.setTitle(f"QR Codes · {loja.nome}")

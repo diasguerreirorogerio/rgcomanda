@@ -93,14 +93,33 @@ async function criar(): Promise<void> {
   }
 }
 
-async function alterar(l: Loja, dados: Partial<Pick<Loja, 'plano' | 'ativo'>>): Promise<void> {
-  if (dados.ativo === false && !confirm(`Suspender "${l.nome}"? Ninguém da loja entra e os QR Codes param.`)) return
+type Editavel = Pick<Loja, 'nome' | 'cnpj' | 'telefone' | 'endereco'>
+const editando = ref<string | null>(null)
+const edicao = reactive<Editavel>({ nome: '', cnpj: '', telefone: '', endereco: '' })
+
+function editar(l: Loja): void {
+  editando.value = l.id
+  Object.assign(edicao, { nome: l.nome, cnpj: l.cnpj ?? '', telefone: l.telefone ?? '', endereco: l.endereco ?? '' })
+}
+
+async function salvarEdicao(l: Loja): Promise<void> {
+  if (await alterar(l, { ...edicao })) {
+    editando.value = null
+    ok.value = `Dados de "${edicao.nome}" salvos.`
+  }
+}
+
+async function alterar(l: Loja, dados: Partial<Pick<Loja, 'plano' | 'ativo'> & Editavel>): Promise<boolean> {
+  if (dados.ativo === false && !confirm(`Suspender "${l.nome}"? Ninguém da loja entra e os QR Codes param.`)) return false
   erro.value = ''
+  ok.value = ''
   try {
     const nova = await api<Loja>(`/plataforma/lojas/${l.id}`, { method: 'PATCH', json: dados })
     lojas.value = lojas.value.map((x) => (x.id === l.id ? nova : x))
+    return true
   } catch (e) {
     erro.value = mensagem(e)
+    return false
   }
 }
 
@@ -177,8 +196,22 @@ onMounted(carregar)
       <tbody>
         <tr v-for="l in filtradas" :key="l.id" :class="{ suspensa: !l.ativo }">
           <td>
-            <strong>{{ l.nome }}</strong><br />
-            <small>{{ l.slug }} · desde {{ formatarDataHora(l.criado_em).slice(0, 10) }} · {{ l.uso.pontos }} pontos · {{ l.uso.usuarios }} usuários</small>
+            <form v-if="editando === l.id" class="edicao" @submit.prevent="salvarEdicao(l)">
+              <label>Nome <input v-model="edicao.nome" name="edit-nome" required minlength="2" maxlength="120" /></label>
+              <label>CNPJ <input v-model="edicao.cnpj" name="edit-cnpj" maxlength="18" inputmode="numeric" /></label>
+              <label>Telefone <input v-model="edicao.telefone" name="edit-telefone" maxlength="20" inputmode="tel" /></label>
+              <label>Endereço <input v-model="edicao.endereco" name="edit-endereco" maxlength="255" /></label>
+              <div class="acoes">
+                <button type="submit" class="primario">Salvar</button>
+                <button type="button" @click="editando = null">Cancelar</button>
+              </div>
+            </form>
+            <template v-else>
+              <strong>{{ l.nome }}</strong>
+              <button type="button" class="link" :aria-label="`Editar dados de ${l.nome}`" @click="editar(l)">editar</button><br />
+              <small>{{ l.slug }} · desde {{ formatarDataHora(l.criado_em).slice(0, 10) }} · {{ l.uso.pontos }} pontos · {{ l.uso.usuarios }} usuários</small>
+              <small v-if="l.telefone || l.endereco || l.cnpj" class="contato"><br />{{ [l.cnpj, l.telefone, l.endereco].filter(Boolean).join(' · ') }}</small>
+            </template>
           </td>
           <td>
             <template v-if="l.dono">{{ l.dono.nome }}<br /><small>{{ l.dono.email }}</small></template>
@@ -249,6 +282,19 @@ label {
   margin: 1rem 0 0.5rem;
   width: 100%;
   max-width: 360px;
+}
+.edicao {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 16rem;
+}
+.edicao label {
+  display: grid;
+  font-size: 0.85rem;
+}
+.edicao .acoes {
+  display: flex;
+  gap: 0.5rem;
 }
 .lojas {
   width: 100%;

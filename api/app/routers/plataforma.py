@@ -228,8 +228,8 @@ async def atualizar(
     ninguém dela entra, e os QR Codes mostram "QR não ativo"."""
     loja = await _obter(db, loja_id)
     for campo, valor in dados.model_dump(exclude_unset=True).items():
-        if campo == "nome" and valor:
-            valor = valor.strip()
+        if isinstance(valor, str):
+            valor = valor.strip() or None
         if campo in ("nome", "plano", "ativo") and valor is None:
             continue
         setattr(loja, campo, valor)

@@ -10,6 +10,7 @@ import AreaInterna from '@/shared/components/AreaInterna.vue'
 import { formatarHora, formatarReais } from '@/shared/formato'
 import { useTempoReal } from '@/shared/tempoReal'
 import ContaCaixa from './ContaCaixa.vue'
+import OutrosCaixas from './OutrosCaixas.vue'
 import TurnoCaixa from './TurnoCaixa.vue'
 import type { Conta, ContaResumo, Turno } from './caixa'
 
@@ -17,6 +18,9 @@ const auth = useAuth()
 const nomeLoja = computed(() => auth.usuario?.loja?.nome ?? '')
 
 const turno = ref<Turno | null>(null)
+const abertos = ref<Turno[]>([])
+const outros = computed(() => abertos.value.filter((t) => t.id !== turno.value?.id))
+const podeFecharOutros = computed(() => ['gerente', 'dono'].includes(auth.usuario?.perfil ?? ''))
 const contas = ref<ContaResumo[]>([])
 const selecionada = ref<Conta | null>(null)
 const fechadaAgora = ref<Conta | null>(null)
@@ -35,11 +39,13 @@ const totalAberto = computed(() => contas.value.reduce((s, c) => s + Number(c.pe
 
 async function carregar(): Promise<void> {
   try {
-    const [t, c] = await Promise.all([
+    const [t, c, a] = await Promise.all([
       api<Turno | null>('/caixa/turnos/atual'),
       api<ContaResumo[]>('/caixa/sessoes'),
+      api<Turno[]>('/caixa/turnos/abertos'),
     ])
     turno.value = t
+    abertos.value = a
     contas.value = c
     erro.value = null
     carregado.value = true
@@ -91,6 +97,7 @@ onBeforeUnmount(() => recarga && clearTimeout(recarga))
 <template>
   <AreaInterna titulo="Caixa">
     <TurnoCaixa :turno="turno" :nome-loja="nomeLoja" @mudou="turno = $event; carregar()" />
+    <OutrosCaixas :turnos="outros" :pode-fechar="podeFecharOutros" @mudou="carregar" />
     <p v-if="erro" class="erro" role="alert">⚠ {{ erro }}</p>
 
     <div class="caixa">

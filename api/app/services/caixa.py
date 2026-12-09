@@ -52,24 +52,41 @@ def pendente(sessao: Sessao) -> Decimal:
 # --- Turno -----------------------------------------------------------------------------
 
 
-async def turno_aberto(db: AsyncSession, loja_id: uuid.UUID) -> CaixaTurno | None:
+async def turno_aberto(
+    db: AsyncSession, loja_id: uuid.UUID, usuario_id: uuid.UUID
+) -> CaixaTurno | None:
+    """O turno aberto do operador. Cada operador tem a própria gaveta."""
     return await db.scalar(
-        select(CaixaTurno).where(CaixaTurno.loja_id == loja_id, CaixaTurno.status == "aberto")
+        select(CaixaTurno).where(
+            CaixaTurno.loja_id == loja_id,
+            CaixaTurno.aberto_por == usuario_id,
+            CaixaTurno.status == "aberto",
+        )
     )
 
 
-async def exigir_turno(db: AsyncSession, loja_id: uuid.UUID) -> CaixaTurno:
-    turno = await turno_aberto(db, loja_id)
+async def turnos_abertos(db: AsyncSession, loja_id: uuid.UUID) -> list[CaixaTurno]:
+    return list(
+        await db.scalars(
+            select(CaixaTurno)
+            .where(CaixaTurno.loja_id == loja_id, CaixaTurno.status == "aberto")
+            .order_by(CaixaTurno.aberto_em)
+        )
+    )
+
+
+async def exigir_turno(db: AsyncSession, loja_id: uuid.UUID, usuario_id: uuid.UUID) -> CaixaTurno:
+    turno = await turno_aberto(db, loja_id, usuario_id)
     if turno is None:
-        raise ErroApi("turno_fechado", "Abra o caixa antes de registrar valores.", 409)
+        raise ErroApi("turno_fechado", "Abra o seu caixa antes de registrar valores.", 409)
     return turno
 
 
 async def abrir_turno(
     db: AsyncSession, *, loja_id: uuid.UUID, valor_abertura: Decimal, usuario_id: uuid.UUID
 ) -> CaixaTurno:
-    if await turno_aberto(db, loja_id) is not None:
-        raise ErroApi("turno_ja_aberto", "Já existe um caixa aberto.", 409)
+    if await turno_aberto(db, loja_id, usuario_id) is not None:
+        raise ErroApi("turno_ja_aberto", "Você já tem um caixa aberto.", 409)
     turno = CaixaTurno(
         loja_id=loja_id, valor_abertura=valor_abertura, aberto_por=usuario_id, status="aberto"
     )
@@ -77,9 +94,9 @@ async def abrir_turno(
     try:
         await db.flush()
     except IntegrityError:
-        # Dois caixas abrindo ao mesmo tempo: o índice único parcial barra o segundo.
+        # Duplo clique abrindo o caixa: o índice único parcial barra o segundo.
         await db.rollback()
-        raise ErroApi("turno_ja_aberto", "Já existe um caixa aberto.", 409) from None
+        raise ErroApi("turno_ja_aberto", "Você já tem um caixa aberto.", 409) from None
     registrar(
         db,
         loja_id,
@@ -103,7 +120,7 @@ async def movimentar(
     motivo: str,
     usuario_id: uuid.UUID,
 ) -> MovimentoCaixa:
-    turno = await exigir_turno(db, loja_id)
+    turno = await exigir_turno(db, loja_id, usuario_id)
     if tipo == "sangria":
         resumo = await resumo_turno(db, turno)
         if valor > Decimal(resumo["dinheiro_esperado"]):
@@ -178,8 +195,9 @@ async def resumo_turno(db: AsyncSession, turno: CaixaTurno) -> dict:
     dinheiro = Decimal(str(por_metodo.get("dinheiro", {}).get("total", "0")))
     sangrias = arredondar(Decimal(movs.get("sangria", 0)))
     suprimentos = arredondar(Decimal(movs.get("suprimento", 0)))
+    devolvido = arredondar(Decimal(movs.get("estorno", 0)))
     # `valor` do pagamento em dinheiro já é o líquido (recebido − troco).
-    esperado = arredondar(turno.valor_abertura + dinheiro + suprimentos - sangrias)
+    esperado = arredondar(turno.valor_abertura + dinheiro + suprimentos - sangrias - devolvido)
     total = sum((Decimal(str(m["total"])) for m in por_metodo.values()), ZERO)
     return {
         "valor_abertura": str(turno.valor_abertura),
@@ -187,6 +205,7 @@ async def resumo_turno(db: AsyncSession, turno: CaixaTurno) -> dict:
         "total_recebido": str(arredondar(total)),
         "sangrias": str(sangrias),
         "suprimentos": str(suprimentos),
+        "estornos_dinheiro": str(devolvido),
         "dinheiro_esperado": str(esperado),
         "estornados": estornados or 0,
     }
@@ -199,7 +218,10 @@ async def fechar_turno(
     turno_id: uuid.UUID,
     valor_contado: Decimal,
     usuario_id: uuid.UUID,
+    fecha_de_outros: bool = False,
 ) -> CaixaTurno:
+    """Cada operador fecha o próprio caixa; gerente e dono fecham qualquer um
+    (ex.: o operador foi embora sem fechar)."""
     turno = await db.scalar(
         select(CaixaTurno)
         .where(CaixaTurno.loja_id == loja_id, CaixaTurno.id == turno_id)
@@ -209,6 +231,12 @@ async def fechar_turno(
         raise ErroApi("nao_encontrado", "Turno não encontrado.", 404)
     if turno.status != "aberto":
         raise ErroApi("turno_ja_fechado", "Este turno já foi fechado.", 409)
+    if turno.aberto_por != usuario_id and not fecha_de_outros:
+        raise ErroApi(
+            "turno_de_outro_operador",
+            "Este caixa é de outro operador. Só ele, o gerente ou o dono podem fechá-lo.",
+            403,
+        )
     resumo = await resumo_turno(db, turno)
     esperado = Decimal(resumo["dinheiro_esperado"])
     turno.status = "fechado"
@@ -365,7 +393,7 @@ async def registrar_pagamento(
         raise ErroApi("metodo_invalido", "Forma de pagamento inválida.", 422)
     if valor <= 0:
         raise ErroApi("valor_invalido", "Informe um valor maior que zero.", 422)
-    turno = await exigir_turno(db, loja.id)
+    turno = await exigir_turno(db, loja.id, usuario_id)
     sessao = await _travar_sessao(db, loja.id, sessao_id)
     exigir_ativa(sessao)
     await _recalcular(db, loja, sessao)
@@ -432,9 +460,13 @@ async def estornar_pagamento(
     motivo: str,
     usuario_id: uuid.UUID,
 ) -> Pagamento:
-    """Desfaz um pagamento lançado errado (gerente ou dono). Só no turno aberto
-    e com a conta ainda aberta. Pix cobrado no PSP é devolvido ao pagador pelo
-    próprio PSP; Pix pago pelo cliente no celular não depende de turno."""
+    """Desfaz um pagamento lançado errado (gerente ou dono), com a conta ainda
+    aberta. Pix cobrado no PSP é devolvido ao pagador pelo próprio PSP.
+
+    Pagamento de turno ainda aberto (de qualquer operador): sai do resumo daquele
+    turno. Pagamento de turno já fechado: o fechamento fica como estava; se foi em
+    dinheiro, a devolução sai da gaveta de quem estorna, como movimento
+    "estorno" no turno aberto dele (exige caixa aberto)."""
     pag = await db.scalar(
         select(Pagamento)
         .where(Pagamento.loja_id == loja.id, Pagamento.id == pagamento_id)
@@ -444,10 +476,17 @@ async def estornar_pagamento(
         raise ErroApi("nao_encontrado", "Pagamento não encontrado.", 404)
     if pag.status != "pago":
         raise ErroApi("pagamento_nao_estornavel", "Só pagamentos pagos podem ser estornados.", 409)
-    if pag.metodo != "pix_online":
-        turno = await turno_aberto(db, loja.id)
-        if turno is None or pag.turno_id != turno.id:
-            raise ErroApi("turno_encerrado", "Este pagamento é de um turno já fechado.", 409)
+    turno_origem = await db.get(CaixaTurno, pag.turno_id) if pag.turno_id is not None else None
+    gaveta: CaixaTurno | None = None
+    if turno_origem is not None and turno_origem.status == "fechado" and pag.metodo == "dinheiro":
+        gaveta = await turno_aberto(db, loja.id, usuario_id)
+        if gaveta is None:
+            raise ErroApi(
+                "turno_fechado",
+                "Este pagamento é de um turno já fechado. "
+                "Abra o seu caixa para devolver o dinheiro.",
+                409,
+            )
     sessao = await _travar_sessao(db, loja.id, pag.sessao_id)
     exigir_ativa(sessao)
     if pag.psp not in (None, "estatico"):
@@ -461,6 +500,17 @@ async def estornar_pagamento(
     pag.estornado_em = datetime.now(UTC)
     pag.estornado_por = usuario_id
     pag.motivo_estorno = motivo
+    if gaveta is not None:
+        db.add(
+            MovimentoCaixa(
+                loja_id=loja.id,
+                turno_id=gaveta.id,
+                tipo="estorno",
+                valor=pag.valor,
+                motivo=f"Estorno de pagamento de turno anterior: {motivo}"[:200],
+                usuario_id=usuario_id,
+            )
+        )
     await db.flush()
     await recalcular_pago(db, sessao)
     registrar(
@@ -470,10 +520,18 @@ async def estornar_pagamento(
         ref_tabela="pagamento",
         ref_id=pag.id,
         usuario_id=usuario_id,
-        dados={"metodo": pag.metodo, "valor": str(pag.valor), "motivo": motivo},
+        dados={
+            "metodo": pag.metodo,
+            "valor": str(pag.valor),
+            "motivo": motivo,
+            "turno_origem_fechado": bool(turno_origem and turno_origem.status == "fechado"),
+            "devolvido_do_turno": str(gaveta.id) if gaveta else None,
+        },
     )
     await db.commit()
     await avisar_sessao(loja.id, sessao, sessao.ponto_id)
+    for t in {pag.turno_id, gaveta.id if gaveta else None} - {None}:
+        await publicar(loja.id, "turno.atualizado", turno_id=t)
     return pag
 
 

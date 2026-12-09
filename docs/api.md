@@ -197,9 +197,10 @@ A loja vem sempre do QR. Token inexistente, ponto inativo ou loja suspensa:
 | GET | `/api/publico/{qr_token}/sessao` | sessão com pedidos e totais; sem sessão: 404 `sessao_nao_encontrada` |
 | POST | `/api/publico/{qr_token}/pedidos` | cria o pedido (header `Idempotency-Key` obrigatório) |
 
-**Sessão.** Abrir o QR não cria sessão: ela nasce no primeiro pedido, para que
-quem só olha o cardápio não ocupe a mesa. Mesa reaproveita a sessão `aberta`
-ou `conta_solicitada`; todos na mesa veem a mesma conta. Balcão e totem abrem
+**Sessão.** Mesa: abrir o QR (`GET /publico/{qr_token}`) com a loja aberta já
+ocupa a mesa, reaproveitando a sessão `aberta` ou `conta_solicitada` ou criando
+uma (aviso `sessao.atualizada` à equipe); todos na mesa veem a mesma conta.
+Sessão sem pedidos é cancelada sozinha após o tempo de inatividade. Balcão e totem abrem
 uma sessão por pedido e devolvem `sessao_token`; o aparelho manda esse valor no
 header `X-Sessao` para acompanhar o próprio pedido (sem ele, `sessao` vem nula).
 
@@ -332,10 +333,11 @@ reconecta sozinho) e não segura conexão do banco.
 
 | Método | Caminho | |
 |---|---|---|
-| GET | `/api/caixa/turnos/atual` | turno aberto (ou `null`) com `resumo` e movimentos |
+| GET | `/api/caixa/turnos/atual` | turno aberto **de quem está logado** (ou `null`) com `resumo` e movimentos |
+| GET | `/api/caixa/turnos/abertos` | todos os caixas abertos na loja (um por operador) |
 | GET | `/api/caixa/turnos?dias=7` · `/api/caixa/turnos/{id}` | turnos recentes / um turno |
-| POST | `/api/caixa/turnos` | `{valor_abertura}`: abre o caixa (um por loja; 409 `turno_ja_aberto`) |
-| POST | `/api/caixa/turnos/{id}/fechar` | `{valor_contado}`: grava o resumo e a `diferenca` (contado − esperado em dinheiro) |
+| POST | `/api/caixa/turnos` | `{valor_abertura}`: abre o caixa do operador (um por operador; 409 `turno_ja_aberto`) |
+| POST | `/api/caixa/turnos/{id}/fechar` | `{valor_contado}`: grava o resumo e a `diferenca` (contado − esperado em dinheiro); o caixa de outro operador só gerente ou dono fecha (403 `turno_de_outro_operador`) |
 | POST | `/api/caixa/movimentos` | `{tipo: sangria\|suprimento, valor, motivo}`; sangria acima do dinheiro esperado: 409 `sangria_maior_que_saldo` |
 | GET | `/api/caixa/sessoes` | contas abertas (conta pedida primeiro) com `pendente` |
 | GET | `/api/caixa/sessoes/{id}` | conta com pedidos, `pagamentos`, `pendente`, `cobrar_taxa` |
@@ -344,14 +346,15 @@ reconecta sozinho) e não segura conexão do banco.
 | GET | `/api/caixa/sessoes/{id}/divisao?pessoas=3` | partes iguais do que falta pagar (centavos que sobram nas primeiras) |
 | POST | `/api/caixa/sessoes/{id}/divisao/itens` | `{itens: [...]}`: valor dos itens com a taxa proporcional e uma `descricao` |
 | POST | `/api/caixa/sessoes/{id}/pagamentos` | `{metodo, valor, recebido?, descricao?}` → `{pagamento_id, troco, conta}` |
-| POST | `/api/caixa/pagamentos/{id}/estornar` | `{motivo}`; **só gerente ou dono**, só no turno aberto e com a conta aberta |
+| POST | `/api/caixa/pagamentos/{id}/estornar` | `{motivo}`; **só gerente ou dono**, com a conta aberta. Pagamento de turno já fechado: o fechamento não muda; em dinheiro, a devolução sai do caixa aberto de quem estorna (movimento `estorno`; sem caixa aberto, 409 `turno_fechado`) |
 | POST | `/api/caixa/sessoes/{id}/fechar` | fecha se `total_pago >= total` (409 `conta_pendente`) e sem pedido aguardando confirmação (409 `pedido_aguardando`) |
 | GET | `/api/caixa/fechadas` | últimas contas fechadas |
 
 - Métodos no balcão: `dinheiro`, `credito`, `debito`, `pix_balcao`, `voucher`,
   `outro`. Cartão e Pix no balcão são só registrados (maquininha e app do
   banco são externos). Pix online do cliente entra na Fase 8.
-- Todo pagamento no balcão exige caixa aberto (409 `turno_fechado`) e não pode
+- Cada operador tem o próprio caixa (turno). Todo pagamento no balcão entra no
+  caixa aberto de quem registra (sem caixa aberto, 409 `turno_fechado`) e não pode
   passar do que falta pagar (422 `valor_maior_que_pendente`). Em dinheiro,
   `valor` é o que abate da conta e `troco = recebido − valor`.
 - `total_pago` é sempre a soma dos pagamentos `pago`. Recusar a taxa ou dar
@@ -359,7 +362,7 @@ reconecta sozinho) e não segura conexão do banco.
   `pago_maior_que_total`): estorne antes.
 - Fechar a conta dá os chamados abertos como atendidos e libera a mesa.
 - Resumo do turno: total por método, sangrias, suprimentos e
-  `dinheiro_esperado = fundo + dinheiro + suprimentos − sangrias`.
+  `dinheiro_esperado = fundo + dinheiro + suprimentos − sangrias − estornos_dinheiro`.
 
 ### Auditoria
 

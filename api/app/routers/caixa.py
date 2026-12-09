@@ -108,8 +108,17 @@ async def _turno_saida(db: AsyncSession, turno: CaixaTurno) -> dict[str, Any]:
 async def turno_atual(
     ator: Principal = Depends(operador), db: AsyncSession = Depends(db_loja)
 ) -> dict[str, Any] | None:
-    turno = await svc.turno_aberto(db, ator.loja_id)
+    """O turno aberto de quem está logado (cada operador tem a própria gaveta)."""
+    turno = await svc.turno_aberto(db, ator.loja_id, ator.usuario_id)
     return await _turno_saida(db, turno) if turno else None
+
+
+@router.get("/turnos/abertos")
+async def turnos_abertos(
+    ator: Principal = Depends(operador), db: AsyncSession = Depends(db_loja)
+) -> list[dict[str, Any]]:
+    """Todos os caixas abertos agora na loja (um por operador)."""
+    return [await _turno_saida(db, t) for t in await svc.turnos_abertos(db, ator.loja_id)]
 
 
 @router.get("/turnos")
@@ -170,6 +179,7 @@ async def fechar_turno(
         turno_id=turno_id,
         valor_contado=entrada.valor_contado,
         usuario_id=ator.usuario_id,
+        fecha_de_outros=ator.perfil in no_minimo("gerente"),
     )
     return await _turno_saida(db, turno)
 
@@ -201,7 +211,7 @@ async def movimentar(
         motivo=entrada.motivo,
         usuario_id=ator.usuario_id,
     )
-    turno = await svc.exigir_turno(db, ator.loja_id)
+    turno = await svc.exigir_turno(db, ator.loja_id, ator.usuario_id)
     return await _turno_saida(db, turno)
 
 
@@ -425,7 +435,7 @@ async def gerar_pix(
     """QR Pix na tela do caixa. Com PSP, confirma sozinho; com Pix estático,
     o caixa confere no extrato e confirma à mão."""
     loja = await _loja(db, ator)
-    turno = await svc.exigir_turno(db, loja.id)
+    turno = await svc.exigir_turno(db, loja.id, ator.usuario_id)
     sessao = await obter_sessao(db, ator.loja_id, sessao_id)
     svc.exigir_ativa(sessao)
     pag = await pix.criar_pix(

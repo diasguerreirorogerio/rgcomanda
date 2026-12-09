@@ -20,6 +20,8 @@ export interface ResumoTurno {
   total_recebido: string
   sangrias: string
   suprimentos: string
+  /** Dinheiro devolvido da gaveta por estorno de pagamento de turno anterior. */
+  estornos_dinheiro?: string
   dinheiro_esperado: string
   estornados: number
 }
@@ -37,7 +39,7 @@ export interface Turno {
   resumo: ResumoTurno
   movimentos: {
     id: string
-    tipo: 'sangria' | 'suprimento'
+    tipo: 'sangria' | 'suprimento' | 'estorno'
     valor: string
     motivo: string
     usuario: string | null
