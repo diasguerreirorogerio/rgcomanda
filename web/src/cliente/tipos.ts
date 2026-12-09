@@ -90,6 +90,10 @@ export interface InfoQr {
     cor_primaria: string | null
     mensagem_boas_vindas: string | null
     aberta: boolean
+    /** Pix pelo sistema: 'psp' (confirma sozinho), 'estatico' ou null. */
+    pix: 'psp' | 'estatico' | null
+    pagamento_antecipado: boolean
+    aceita_pagar_no_caixa: boolean
   }
   ponto: { tipo: 'mesa' | 'balcao' | 'totem'; identificador: string }
   sessao: Sessao | null
@@ -110,6 +114,7 @@ export interface ErroItem {
 
 export const STATUS_PEDIDO: Record<string, string> = {
   aguardando_confirmacao: 'Aguardando confirmação',
+  aguardando_pagamento: 'Aguardando pagamento',
   recebido: 'Recebido',
   em_preparo: 'Em preparo',
   pronto: 'Pronto',

@@ -86,7 +86,8 @@ const emit = defineEmits<{ atualizar: [] }>()
   background: #dcfce7;
   color: #14532d;
 }
-.status.aguardando_confirmacao {
+.status.aguardando_confirmacao,
+.status.aguardando_pagamento {
   background: #fef9c3;
   color: #713f12;
 }

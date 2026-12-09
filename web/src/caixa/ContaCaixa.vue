@@ -11,6 +11,7 @@ import { RODAPE } from '@/shared/brand'
 import { paraDecimal, paraTexto } from '@/shared/dinheiro'
 import { formatarDataHora, formatarHora, formatarReais } from '@/shared/formato'
 import { formatarQuantidade } from '@/cliente/centavos'
+import QrPix from '@/shared/pix/QrPix.vue'
 import {
   METODOS,
   itensAtivos,
@@ -53,6 +54,12 @@ const trocoPrevia = computed(() => (metodo.value === 'dinheiro' ? troco(valor.va
 const notas = computed(() => sugestoesRecebido(valor.value))
 const itens = computed(() => itensAtivos(props.conta))
 const pagos = computed(() => props.conta.pagamentos.filter((p) => p.status === 'pago'))
+const pixAguardando = computed(() =>
+  props.conta.pagamentos.filter((p) => p.status === 'pendente' && p.pix),
+)
+/** Pix com QR na tela (a loja configurou Pix); senão, Pix é só registrado. */
+const gerarQr = computed(() => metodo.value === 'pix_balcao' && !!props.conta.pix_modo && !pixManual.value)
+const pixManual = ref(false)
 
 function preencher(v: string, desc: string | null = null): void {
   valorTexto.value = paraTexto(v)
@@ -99,6 +106,16 @@ const base = computed(() => `/caixa/sessoes/${props.conta.id}`)
 async function pagar(): Promise<void> {
   if (!valor.value || Number(valor.value) <= 0) {
     erro.value = 'Informe o valor.'
+    return
+  }
+  if (gerarQr.value) {
+    const r = await fazer(() =>
+      api<{ conta: Conta }>(`${base.value}/pagamentos/pix`, {
+        method: 'POST',
+        json: { valor: valor.value, ...(descricao.value ? { descricao: descricao.value } : {}) },
+      }),
+    )
+    if (r) emit('atualizada', r.conta)
     return
   }
   if (metodo.value === 'dinheiro' && recebidoTexto.value && !recebido.value) {
@@ -164,6 +181,11 @@ async function dividirItens(): Promise<void> {
     }),
   )
   if (r) preencher(r.valor, r.descricao)
+}
+
+async function acaoPix(p: PagamentoConta, acao: 'confirmar' | 'consultar' | 'cancelar' | 'simular'): Promise<void> {
+  const c = await fazer(() => api<Conta>(`/caixa/pagamentos/${p.id}/${acao}`, { method: 'POST' }))
+  if (c) emit('atualizada', c)
 }
 
 async function estornar(): Promise<void> {
@@ -285,16 +307,27 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
               <small v-if="p.descricao">· {{ p.descricao }}</small>
               <small v-if="Number(p.troco) > 0">· recebido {{ formatarReais(p.recebido!) }}, troco {{ formatarReais(p.troco) }}</small>
               <small v-if="p.status === 'estornado'">· estornado: {{ p.motivo_estorno }}</small>
+              <small v-if="p.status === 'pendente'">· aguardando pagamento</small>
+              <small v-if="p.status === 'expirado'">· não pago (expirou)</small>
             </span>
             <span class="num">{{ formatarReais(p.valor) }}</span>
             <button
-              v-if="gerente && ativa && p.status === 'pago' && p.metodo !== 'pix_online'"
+              v-if="gerente && ativa && p.status === 'pago'"
               type="button"
               class="link"
               :aria-label="`Estornar ${p.metodo_nome} ${formatarReais(p.valor)}`"
               @click="estornando = p"
             >
               estornar
+            </button>
+            <button
+              v-if="ativa && p.status === 'expirado' && p.pix?.modo === 'estatico'"
+              type="button"
+              class="link"
+              :disabled="ocupado"
+              @click="acaoPix(p, 'confirmar')"
+            >
+              recebido mesmo assim
             </button>
           </li>
         </ul>
@@ -309,6 +342,33 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
       </div>
 
       <div v-if="ativa" class="receber">
+        <section v-for="p in pixAguardando" :key="p.id" class="pix-aguardando" aria-label="Pix aguardando">
+          <h3>Pix aguardando {{ p.metodo === 'pix_online' ? '(celular do cliente)' : '' }}</h3>
+          <QrPix v-if="p.pix && p.metodo === 'pix_balcao'" :pix="p.pix" />
+          <p v-else class="num">{{ formatarReais(p.valor) }}</p>
+          <p v-if="p.pix?.modo === 'psp'" class="dica" role="status">
+            Confirma sozinho quando o banco avisar.
+          </p>
+          <p v-else class="dica">Confira no extrato da loja antes de confirmar.</p>
+          <div class="linha">
+            <button
+              v-if="p.pix?.modo === 'estatico'"
+              type="button"
+              class="primario"
+              :disabled="ocupado"
+              @click="acaoPix(p, 'confirmar')"
+            >
+              ✓ Pix recebido
+            </button>
+            <button v-else type="button" :disabled="ocupado" @click="acaoPix(p, 'consultar')">
+              Consultar banco
+            </button>
+            <button v-if="p.pix?.simulavel" type="button" class="dev" :disabled="ocupado" @click="acaoPix(p, 'simular')">
+              Simular pagamento
+            </button>
+            <button type="button" class="perigo" :disabled="ocupado" @click="acaoPix(p, 'cancelar')">Cancelar</button>
+          </div>
+        </section>
         <p v-if="!turnoAberto" class="aviso">Abra o caixa para registrar pagamentos.</p>
         <template v-else-if="!quitada">
           <h3>Receber</h3>
@@ -366,8 +426,14 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
               <p v-if="trocoPrevia" class="troco">Troco: <strong>{{ formatarReais(trocoPrevia) }}</strong></p>
             </template>
             <p v-if="metodo === 'credito' || metodo === 'debito'" class="dica">Passe o cartão na maquininha e confirme aqui.</p>
+            <template v-if="metodo === 'pix_balcao' && conta.pix_modo">
+              <label class="manual">
+                <input v-model="pixManual" type="checkbox" />
+                Cliente já pagou o Pix sem o QR desta tela (só registrar)
+              </label>
+            </template>
             <button type="submit" class="primario grande" :disabled="ocupado">
-              Registrar {{ valor ? formatarReais(valor) : '' }}
+              {{ gerarQr ? 'Gerar QR Pix de' : 'Registrar' }} {{ valor ? formatarReais(valor) : '' }}
             </button>
           </form>
         </template>
@@ -411,6 +477,30 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
 </template>
 
 <style scoped>
+.pix-aguardando {
+  border: 2px solid #16a34a;
+  border-radius: var(--raio);
+  padding: 0.75rem;
+  margin-bottom: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.pix-aguardando h3 {
+  margin: 0;
+}
+.pix-aguardando .linha {
+  flex-wrap: wrap;
+}
+.dev {
+  border-style: dashed;
+}
+.manual {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 0.875rem;
+}
 .topo {
   display: flex;
   justify-content: space-between;

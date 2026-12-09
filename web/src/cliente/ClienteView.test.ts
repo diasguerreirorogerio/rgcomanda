@@ -12,6 +12,9 @@ const info = (aberta = true): InfoQr => ({
     cor_primaria: '#1d4ed8',
     mensagem_boas_vindas: null,
     aberta,
+    pix: null,
+    pagamento_antecipado: false,
+    aceita_pagar_no_caixa: true,
   },
   ponto: { tipo: 'mesa', identificador: 'Mesa 07' },
   sessao: null,
@@ -328,5 +331,61 @@ describe('acompanhamento ao vivo e chamados', () => {
     expect(posts).toEqual([{ tipo: 'garcom' }, { tipo: 'conta' }])
     expect(w.find('[aria-labelledby=t-conta]').exists()).toBe(false)
     expect(w.get('.acoes-conta').text()).toContain('✓ Conta pedida')
+  })
+
+  it('pagar parte da conta com Pix e ver a confirmação ao vivo', async () => {
+    vi.stubGlobal('EventSource', FonteFalsa)
+    const pixPendente = {
+      id: 'pg1',
+      metodo: 'pix_online',
+      valor: '5.00',
+      status: 'pendente',
+      modo: 'psp',
+      copia_cola: '00020101021226...6304ABCD',
+      qr_base64: 'iVBORw0KGgo=',
+      expira_em: new Date(Date.now() + 600_000).toISOString(),
+      pago_em: null,
+      pedido_id: null,
+      descricao: 'Parte da conta',
+      simulavel: false,
+    }
+    let statusPix = 'pendente'
+    const posts: [string, unknown][] = []
+    const f = vi.fn(async (url: string, init: RequestInit = {}) => {
+      if (init.method === 'POST') {
+        posts.push([url, JSON.parse(init.body as string)])
+        return json(pixPendente, 201)
+      }
+      if (url.endsWith('/pagamentos/pg1')) return json({ ...pixPendente, status: statusPix })
+      if (url.endsWith('/cardapio')) return json(cardapio)
+      if (url.endsWith('/sessao')) return json(sessao())
+      return json({ ...info(), loja: { ...info().loja, pix: 'psp' }, sessao: sessao() })
+    })
+    const w = await montar(f)
+    await w.findAll('.abas button').find((b) => b.text().startsWith('Conta da mesa'))!.trigger('click')
+    await w.findAll('.acoes-conta button').find((b) => b.text().includes('Pedir a conta'))!.trigger('click')
+    const dialogo = w.get('[aria-labelledby=t-conta]')
+    expect(dialogo.text()).toContain('Pagar tudo com Pix')
+    expect(dialogo.text()).toContain('Vou pagar no caixa')
+
+    await w.get('#valor-parte').setValue('99,00')
+    await w.get('form.parte').trigger('submit')
+    expect(texto(w)).toContain('O máximo é R$ 13,20')
+    expect(posts).toEqual([])
+
+    await w.get('#valor-parte').setValue('5')
+    await w.get('form.parte').trigger('submit')
+    await flushPromises()
+    expect(posts).toEqual([['/api/publico/tok-1234567890abcdefghij/pagamentos/pix', { valor: '5.00' }]])
+    // A folha do Pix é carregada sob demanda.
+    const folha = await vi.waitFor(() => w.get('[aria-labelledby=t-pix]'))
+    expect(folha.text()).toContain('Aguardando a confirmação do banco')
+    expect(folha.find('img').attributes('src')).toContain('data:image/png;base64,')
+    expect(folha.text()).not.toContain('Simular')
+
+    statusPix = 'pago'
+    FonteFalsa.ultima!.emitir('pagamento', { tipo: 'pagamento.atualizado', pagamento_id: 'pg1' })
+    await flushPromises()
+    expect(w.get('[aria-labelledby=t-pix]').text()).toContain('Pagamento confirmado!')
   })
 })

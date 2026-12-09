@@ -93,6 +93,11 @@ export const routes: RouteRecordRaw[] = [
         name: 'admin-usuarios',
         component: () => import('./admin/UsuariosView.vue'),
       },
+      {
+        path: 'config',
+        name: 'admin-config',
+        component: () => import('./admin/ConfigView.vue'),
+      },
     ],
   },
   {

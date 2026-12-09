@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useAuth } from '@/shared/auth'
+import type { PixInfo } from '@/shared/pix/pix'
 import CaixaView from './CaixaView.vue'
 import { diferenca, sugestoesRecebido, troco, type Conta, type Turno } from './caixa'
 
@@ -90,6 +91,7 @@ function novaConta(): Conta {
     chamados: ['conta'],
     ponto: { id: 'm1', tipo: 'mesa', identificador: 'Mesa 01' },
     pagamentos: [],
+    pix_modo: null,
     pedidos: [
       {
         id: 'p1',
@@ -138,6 +140,30 @@ beforeEach(() => {
         conta = { ...conta, total_pago: pago, pendente: (Number(conta.total) - Number(pago)).toFixed(2) }
         const troco = corpo.recebido ? (Number(corpo.recebido) - Number(corpo.valor)).toFixed(2) : '0.00'
         return json({ pagamento_id: 'pg', troco, conta }, 201)
+      }
+      if (url === '/api/caixa/sessoes/s1/pagamentos/pix') {
+        const pix = {
+          id: 'px1',
+          metodo: 'pix_balcao',
+          valor: corpo.valor,
+          status: 'pendente',
+          modo: conta.pix_modo,
+          copia_cola: '000201...6304ABCD',
+          qr_base64: 'iVBORw0KGgo=',
+          expira_em: new Date(Date.now() + 600_000).toISOString(),
+          pago_em: null,
+          pedido_id: null,
+          descricao: null,
+          simulavel: false,
+        } as PixInfo
+        const pg = { id: 'px1', metodo: 'pix_balcao', metodo_nome: 'Pix no balcão', valor: corpo.valor, recebido: null, troco: '0.00', status: 'pendente', descricao: null, registrado_por: 'Carla', pago_em: null, motivo_estorno: null, pix }
+        conta = { ...conta, pagamentos: [pg] }
+        return json({ pagamento: pix, conta }, 201)
+      }
+      if (url === '/api/caixa/pagamentos/px1/confirmar') {
+        const pg = { ...conta.pagamentos[0], status: 'pago' }
+        conta = { ...conta, pagamentos: [pg], total_pago: pg.valor, pendente: (Number(conta.total) - Number(pg.valor)).toFixed(2) }
+        return json(conta)
       }
       if (url === '/api/caixa/sessoes/s1/taxa') {
         conta = { ...conta, cobrar_taxa: corpo.cobrar_taxa, taxa_servico: '0.00', total: '46.50', pendente: '46.50' }
@@ -281,6 +307,36 @@ describe('tela do caixa', () => {
     expect(corpoDe(ultimo('/api/caixa/turnos/t1/fechar'))).toEqual({ valor_contado: '123.50' })
     expect(w.get('.relatorio').text()).toContain('Caixa fechado')
     expect(w.text()).toContain('Caixa fechado.')
+    w.unmount()
+  })
+
+  it('Pix estático: gera o QR na tela e o caixa confirma ao ver no extrato', async () => {
+    conta = { ...novaConta(), pix_modo: 'estatico' }
+    const w = await montar()
+    await w.get('.item').trigger('click')
+    await flushPromises()
+    await w.findAll('.metodos button').find((b) => b.text().includes('Pix'))!.trigger('click')
+    expect(normal(w.get('form.pagamento button[type=submit]').text())).toContain('Gerar QR Pix de R$ 51,15')
+    await w.get('form.pagamento').trigger('submit')
+    await flushPromises()
+    expect(corpoDe(ultimo('/api/caixa/sessoes/s1/pagamentos/pix'))).toEqual({ valor: '51.15' })
+    const painel = w.get('.pix-aguardando')
+    expect(painel.find('img').exists()).toBe(true)
+    expect(painel.text()).toContain('Confira no extrato')
+    await botao(w, 'Pix recebido').trigger('click')
+    await flushPromises()
+    expect(chamadas.some((c) => c.url === '/api/caixa/pagamentos/px1/confirmar')).toBe(true)
+    expect(w.find('.pix-aguardando').exists()).toBe(false)
+    expect(botao(w, 'Fechar conta')).toBeTruthy()
+    w.unmount()
+  })
+
+  it('sem Pix configurado, Pix no balcão é só registrado', async () => {
+    const w = await montar()
+    await w.get('.item').trigger('click')
+    await flushPromises()
+    await w.findAll('.metodos button').find((b) => b.text().includes('Pix'))!.trigger('click')
+    expect(normal(w.get('form.pagamento button[type=submit]').text())).toContain('Registrar R$ 51,15')
     w.unmount()
   })
 })

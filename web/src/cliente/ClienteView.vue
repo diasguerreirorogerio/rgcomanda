@@ -3,14 +3,16 @@
  * Cardápio do cliente (/m/<qr_token>), sem login e sem instalar nada.
  * A marca em destaque é a da loja; a do RG Comanda fica discreta no rodapé.
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api, ErroApi } from '@/shared/api'
 import { gravar, ler } from '@/shared/armazenamento'
+import { paraDecimal } from '@/shared/dinheiro'
+import type { PixInfo } from '@/shared/pix/pix'
 import RodapeMarca from '@/shared/components/RodapeMarca.vue'
 import { formatarReais } from '@/shared/formato'
 import CarrinhoFolha from './CarrinhoFolha.vue'
 import { useCarrinho } from './carrinho'
-import { paraCentavos } from './centavos'
+import { deCentavos, paraCentavos } from './centavos'
 import ContaSessao from './ContaSessao.vue'
 import { corDoTexto } from './escolhas'
 import ProdutoFolha from './ProdutoFolha.vue'
@@ -25,6 +27,9 @@ import type {
   Produto,
   Sessao,
 } from './tipos'
+
+// Carregada só quando o cliente vai pagar: não pesa no cardápio.
+const PixFolha = defineAsyncComponent(() => import('./PixFolha.vue'))
 
 const props = defineProps<{ token: string }>()
 const carrinho = useCarrinho()
@@ -50,6 +55,12 @@ const aviso = ref<string | null>(null)
 const chamando = ref<'garcom' | 'conta' | null>(null)
 const confirmarConta = ref(false)
 const erroChamado = ref<string | null>(null)
+const pix = ref<PixInfo | null>(null)
+const pixOcupado = ref(false)
+const pixErro = ref<string | null>(null)
+const valorParte = ref('')
+const erroParte = ref<string | null>(null)
+const chavePix = `rgc:pix:${props.token}`
 
 /** Balcão/totem: segredo da sessão deste aparelho, para acompanhar o pedido. */
 const chaveSessao = `rgc:sessao:${props.token}`
@@ -115,6 +126,7 @@ async function carregar(): Promise<void> {
     document.title = `${i.loja.nome} · ${i.ponto.identificador}`
     estado.value = 'pronto'
     conectarEventos()
+    void retomarPix()
   } catch (e) {
     estado.value = 'erro'
     if (e instanceof ErroApi && e.codigo === 'qr_invalido') {
@@ -201,6 +213,15 @@ function conectarEventos(): void {
     }
   })
   f.addEventListener('chamado', () => recarregarEmBreve())
+  f.addEventListener('pagamento', (e) => {
+    recarregarEmBreve()
+    try {
+      const d = JSON.parse((e as MessageEvent).data) as { pagamento_id?: string }
+      if (pix.value && d.pagamento_id === pix.value.id) void atualizarPix()
+    } catch {
+      // aviso malformado: a recarga já basta
+    }
+  })
   // Mesa transferida ou contas juntadas pelo atendente.
   f.addEventListener('sessao', () => recarregarEmBreve())
 }
@@ -228,6 +249,123 @@ async function chamar(tipo: 'garcom' | 'conta'): Promise<void> {
 
 const garcomChamado = computed(() => !!sessao.value?.chamados?.includes('garcom'))
 const contaPedida = computed(() => !!sessao.value?.chamados?.includes('conta'))
+
+// --- Pix ----------------------------------------------------------------------------
+let sondagemPix: ReturnType<typeof setInterval> | null = null
+
+const urlPix = (sufixo = ''): string =>
+  `/publico/${encodeURIComponent(props.token)}/pagamentos${sufixo}`
+
+const pendenteCentavos = computed(() =>
+  sessao.value ? paraCentavos(sessao.value.total) - paraCentavos(sessao.value.total_pago) : 0,
+)
+const aguardandoPagamento = computed(
+  () => sessao.value?.pedidos.filter((p) => p.status === 'aguardando_pagamento') ?? [],
+)
+
+function mostrarPix(p: PixInfo | null): void {
+  const antes = pix.value?.status
+  pix.value = p
+  if (p?.status === 'pendente') gravar(chavePix, p.id, 'sessao')
+  else gravar(chavePix, '', 'sessao')
+  if (p?.status === 'pago' && antes === 'pendente') {
+    mostrarAviso('Pagamento confirmado!')
+    recarregarEmBreve()
+  }
+  // Rede de segurança se o SSE cair: consulta o status a cada 5 s.
+  if (p?.status === 'pendente') sondagemPix ??= setInterval(() => void atualizarPix(), 5000)
+  else if (sondagemPix) {
+    clearInterval(sondagemPix)
+    sondagemPix = null
+  }
+}
+
+async function pagarPix(corpo: { valor?: string; pedido_id?: string }): Promise<void> {
+  if (pixOcupado.value) return
+  pixOcupado.value = true
+  pixErro.value = null
+  erroChamado.value = null
+  try {
+    const p = await api<PixInfo>(urlPix('/pix'), {
+      method: 'POST',
+      json: corpo,
+      headers: cabecalhoSessao(),
+    })
+    confirmarConta.value = false
+    enviado.value = null
+    mostrarPix(p)
+  } catch (e) {
+    const msg = e instanceof ErroApi ? e.message : 'Não foi possível gerar o Pix. Tente de novo.'
+    if (pix.value) pixErro.value = msg
+    else erroChamado.value = msg
+  } finally {
+    pixOcupado.value = false
+  }
+}
+
+async function atualizarPix(): Promise<void> {
+  if (!pix.value) return
+  try {
+    mostrarPix(await api<PixInfo>(urlPix(`/${pix.value.id}`), { headers: cabecalhoSessao() }))
+  } catch {
+    // sem rede: tenta de novo na próxima
+  }
+}
+
+async function retomarPix(): Promise<void> {
+  const id = ler(chavePix, 'sessao')
+  if (!id) return
+  try {
+    const p = await api<PixInfo>(urlPix(`/${id}`), { headers: cabecalhoSessao() })
+    if (p.status === 'pendente') mostrarPix(p)
+  } catch {
+    gravar(chavePix, '', 'sessao')
+  }
+}
+
+async function simularPix(): Promise<void> {
+  if (!pix.value || pixOcupado.value) return
+  pixOcupado.value = true
+  try {
+    mostrarPix(
+      await api<PixInfo>(urlPix(`/${pix.value.id}/simular`), {
+        method: 'POST',
+        headers: cabecalhoSessao(),
+      }),
+    )
+  } catch (e) {
+    pixErro.value = e instanceof ErroApi ? e.message : 'Falha ao simular.'
+  } finally {
+    pixOcupado.value = false
+  }
+}
+
+function novoPix(): void {
+  const p = pix.value
+  if (!p) return
+  void pagarPix(p.pedido_id ? { pedido_id: p.pedido_id } : { valor: p.valor })
+}
+
+function fecharPix(): void {
+  pixErro.value = null
+  if (sondagemPix) clearInterval(sondagemPix)
+  sondagemPix = null
+  pix.value = null
+}
+
+function pagarParte(): void {
+  erroParte.value = null
+  const v = paraDecimal(valorParte.value)
+  if (!v || paraCentavos(v) <= 0) {
+    erroParte.value = 'Digite um valor, por exemplo 25,00.'
+    return
+  }
+  if (paraCentavos(v) > pendenteCentavos.value) {
+    erroParte.value = `O máximo é ${formatarReais(deCentavos(pendenteCentavos.value))}.`
+    return
+  }
+  void pagarPix({ valor: v })
+}
 
 function irPara(id: string): void {
   categoriaAtiva.value = id
@@ -300,6 +438,7 @@ onBeforeUnmount(() => {
   if (sondagem) clearInterval(sondagem)
   if (recarga) clearTimeout(recarga)
   if (avisoTimer) clearTimeout(avisoTimer)
+  if (sondagemPix) clearInterval(sondagemPix)
 })
 </script>
 
@@ -444,6 +583,20 @@ onBeforeUnmount(() => {
       </main>
 
       <main v-else-if="sessao" class="cardapio">
+        <div v-for="p in aguardandoPagamento" :key="p.id" class="aguarda-pix" role="status">
+          <span>
+            <strong>Pedido {{ String(p.numero).padStart(3, '0') }}</strong> só vai para a cozinha
+            depois do pagamento.
+          </span>
+          <button
+            type="button"
+            class="primario"
+            :disabled="pixOcupado"
+            @click="pagarPix({ pedido_id: p.id })"
+          >
+            Pagar {{ formatarReais(p.total) }} com Pix
+          </button>
+        </div>
         <ContaSessao :sessao="sessao" :atualizando="atualizando" @atualizar="atualizarSessao" />
         <div v-if="ehMesa" class="acoes-conta">
           <button
@@ -462,24 +615,69 @@ onBeforeUnmount(() => {
             {{ contaPedida ? '✓ Conta pedida' : '🧾 Pedir a conta' }}
           </button>
         </div>
+        <div
+          v-else-if="info.loja.pix && pendenteCentavos > 0 && !aguardandoPagamento.length"
+          class="acoes-conta"
+        >
+          <button
+            type="button"
+            class="primario"
+            :disabled="pixOcupado"
+            @click="pagarPix({})"
+          >
+            Pagar {{ formatarReais(deCentavos(pendenteCentavos)) }} com Pix
+          </button>
+        </div>
       </main>
 
       <div v-if="confirmarConta && sessao" class="fundo-confirmacao" @click.self="confirmarConta = false">
         <section class="confirmacao" role="dialog" aria-modal="true" aria-labelledby="t-conta">
           <h2 id="t-conta">Pedir a conta</h2>
-          <p class="total-conta">{{ formatarReais(sessao.total) }}</p>
+          <p class="total-conta">{{ formatarReais(deCentavos(pendenteCentavos)) }}</p>
+          <p v-if="paraCentavos(sessao.total_pago) > 0" class="nota-conta">
+            Total {{ formatarReais(sessao.total) }}, já pago
+            {{ formatarReais(sessao.total_pago) }}.
+          </p>
           <p v-if="paraCentavos(sessao.taxa_servico) !== 0" class="nota-conta">
             Inclui taxa de serviço de {{ formatarReais(sessao.taxa_servico) }} (opcional: é só
             avisar no pagamento).
           </p>
-          <p>Um atendente vai trazer a conta. Você paga com ele ou no caixa.</p>
+          <template v-if="info.loja.pix && pendenteCentavos > 0">
+            <button
+              class="primario"
+              type="button"
+              :disabled="pixOcupado"
+              @click="pagarPix({})"
+            >
+              Pagar tudo com Pix
+            </button>
+            <form class="parte" @submit.prevent="pagarParte">
+              <label for="valor-parte">Pagar só uma parte</label>
+              <div>
+                <input
+                  id="valor-parte"
+                  v-model="valorParte"
+                  inputmode="decimal"
+                  placeholder="R$ 0,00"
+                  autocomplete="off"
+                  :aria-invalid="!!erroParte"
+                />
+                <button type="submit" :disabled="pixOcupado">Pix</button>
+              </div>
+              <small v-if="erroParte" class="erro-parte" role="alert">{{ erroParte }}</small>
+            </form>
+          </template>
+          <p v-if="info.loja.aceita_pagar_no_caixa || !info.loja.pix">
+            Ou um atendente traz a conta e você paga com ele ou no caixa.
+          </p>
           <button
-            class="primario"
+            v-if="info.loja.aceita_pagar_no_caixa || !info.loja.pix"
+            :class="{ primario: !info.loja.pix }"
             type="button"
             :disabled="chamando === 'conta'"
             @click="chamar('conta')"
           >
-            {{ chamando === 'conta' ? 'Enviando…' : 'Pedir a conta' }}
+            {{ chamando === 'conta' ? 'Enviando…' : 'Vou pagar no caixa' }}
           </button>
           <button type="button" @click="confirmarConta = false">Voltar</button>
         </section>
@@ -514,15 +712,41 @@ onBeforeUnmount(() => {
         <section class="confirmacao" role="alertdialog" aria-labelledby="t-enviado">
           <p class="icone" aria-hidden="true">✓</p>
           <h2 id="t-enviado">Pedido {{ String(enviado.numero).padStart(3, '0') }} enviado!</h2>
-          <p v-if="enviado.status === 'aguardando_confirmacao'">
+          <template v-if="enviado.status === 'aguardando_pagamento'">
+            <p>Pague com Pix para o pedido ir para a cozinha.</p>
+            <button
+              class="primario"
+              type="button"
+              :disabled="pixOcupado"
+              @click="pagarPix({ pedido_id: enviado.id })"
+            >
+              Pagar {{ formatarReais(enviado.total) }} com Pix
+            </button>
+          </template>
+          <p v-else-if="enviado.status === 'aguardando_confirmacao'">
             Um atendente vai confirmar seu pedido em instantes.
           </p>
           <p v-else-if="ehMesa">Já está com a equipe. É só aguardar na mesa.</p>
           <p v-else>Guarde o número: vamos chamar quando estiver pronto.</p>
-          <button class="primario" type="button" @click="verConta">Acompanhar pedido</button>
+          <button
+            :class="{ primario: enviado.status !== 'aguardando_pagamento' }"
+            type="button"
+            @click="verConta"
+          >
+            Acompanhar pedido
+          </button>
           <button type="button" @click="enviado = null">Pedir mais</button>
         </section>
       </div>
+      <PixFolha
+        v-if="pix"
+        :pix="pix"
+        :ocupado="pixOcupado"
+        :erro="pixErro"
+        @fechar="fecharPix"
+        @simular="simularPix"
+        @novo="novoPix"
+      />
     </template>
 
     <footer class="rodape-cliente">
@@ -811,6 +1035,39 @@ h2 {
   font-size: 2.5rem;
   margin: 0;
   color: #15803d;
+}
+.aguarda-pix {
+  margin-top: 1rem;
+  padding: 0.75rem;
+  border-radius: var(--raio);
+  background: #fef9c3;
+  color: #713f12;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.aguarda-pix button {
+  min-height: var(--toque-min);
+}
+.parte {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  text-align: left;
+}
+.parte div {
+  display: flex;
+  gap: 0.5rem;
+}
+.parte input {
+  flex: 1;
+  min-height: var(--toque-min);
+}
+.parte button {
+  min-width: 72px;
+}
+.erro-parte {
+  color: #b91c1c;
 }
 .rodape-cliente {
   margin-top: auto;

@@ -1,5 +1,6 @@
 /** Tipos e regras de exibição do caixa. Valores sempre como string decimal. */
 import type { Sessao } from '@/cliente/tipos'
+import type { PixInfo } from '@/shared/pix/pix'
 import { deCentavos, paraCentavos } from '@/cliente/centavos'
 
 export type Metodo = 'pix_balcao' | 'dinheiro' | 'credito' | 'debito' | 'voucher' | 'outro'
@@ -69,6 +70,7 @@ export interface PagamentoConta {
   registrado_por: string | null
   pago_em: string | null
   motivo_estorno: string | null
+  pix: PixInfo | null
 }
 
 export interface Conta extends Sessao {
@@ -80,6 +82,8 @@ export interface Conta extends Sessao {
   cobrar_taxa: boolean
   ponto: { id: string; tipo: string; identificador: string }
   pagamentos: PagamentoConta[]
+  /** Pix com QR na tela: 'psp' confirma sozinho; 'estatico', o caixa confirma. */
+  pix_modo: 'psp' | 'estatico' | null
 }
 
 export interface Parte {

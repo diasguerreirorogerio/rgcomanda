@@ -78,7 +78,7 @@ function recarregarEmBreve(): void {
 }
 const { estado } = useTempoReal({
   aoAviso: (a) => {
-    if (a.tipo.startsWith('pedido.') || a.tipo.startsWith('sessao.') || a.tipo.startsWith('chamado.') || a.tipo.startsWith('turno.'))
+    if (a.tipo.startsWith('pedido.') || a.tipo.startsWith('sessao.') || a.tipo.startsWith('chamado.') || a.tipo.startsWith('turno.') || a.tipo.startsWith('pagamento.'))
       recarregarEmBreve()
   },
   aoConectar: recarregarEmBreve,
