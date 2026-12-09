@@ -253,8 +253,9 @@ Internamente: Redis pub/sub, canal `rgcomanda:loja:{loja_id}`.
 
 Tipos: `pedido.criado`, `pedido.atualizado`, `chamado.criado`
 (com `chamado`, `identificador`), `chamado.atualizado`, `sessao.atualizada`
-(mesa transferida, contas juntadas, pessoas/nome alterados; um aviso por
-ponto envolvido).
+(mesa transferida, contas juntadas, pessoas/nome alterados, pagamento,
+taxa, desconto, conta fechada; um aviso por ponto envolvido),
+`turno.atualizado`.
 
 **Equipe: `WS /api/ws?token=<access token>`.** Primeira mensagem:
 `{"tipo": "conectado", "perfil": "..."}`; depois avisos e `{"tipo": "ping"}`
@@ -322,8 +323,41 @@ reconecta sozinho) e não segura conexão do banco.
 - `motivo` é obrigatório (3 a 200 caracteres). Cancelar e operar exige conta
   aberta (409 `sessao_encerrada`). Totais e taxa de serviço são recalculados
   (transferir de balcão para mesa passa a cobrar a taxa).
-- Juntar soma pessoas, desconto e pagamentos; se alguma origem pediu a conta, o
+- Juntar soma pessoas e desconto e leva os pagamentos; se alguma origem pediu a conta, o
   destino fica `conta_solicitada`.
+
+### Caixa (caixa, gerente, dono)
+
+| Método | Caminho | |
+|---|---|---|
+| GET | `/api/caixa/turnos/atual` | turno aberto (ou `null`) com `resumo` e movimentos |
+| GET | `/api/caixa/turnos?dias=7` · `/api/caixa/turnos/{id}` | turnos recentes / um turno |
+| POST | `/api/caixa/turnos` | `{valor_abertura}`: abre o caixa (um por loja; 409 `turno_ja_aberto`) |
+| POST | `/api/caixa/turnos/{id}/fechar` | `{valor_contado}`: grava o resumo e a `diferenca` (contado − esperado em dinheiro) |
+| POST | `/api/caixa/movimentos` | `{tipo: sangria\|suprimento, valor, motivo}`; sangria acima do dinheiro esperado: 409 `sangria_maior_que_saldo` |
+| GET | `/api/caixa/sessoes` | contas abertas (conta pedida primeiro) com `pendente` |
+| GET | `/api/caixa/sessoes/{id}` | conta com pedidos, `pagamentos`, `pendente`, `cobrar_taxa` |
+| PUT | `/api/caixa/sessoes/{id}/taxa` | `{cobrar_taxa}`: o cliente pode recusar a taxa de serviço |
+| PUT | `/api/caixa/sessoes/{id}/desconto` | `{valor, motivo?}` em reais; **só gerente ou dono**; 0 remove |
+| GET | `/api/caixa/sessoes/{id}/divisao?pessoas=3` | partes iguais do que falta pagar (centavos que sobram nas primeiras) |
+| POST | `/api/caixa/sessoes/{id}/divisao/itens` | `{itens: [...]}`: valor dos itens com a taxa proporcional e uma `descricao` |
+| POST | `/api/caixa/sessoes/{id}/pagamentos` | `{metodo, valor, recebido?, descricao?}` → `{pagamento_id, troco, conta}` |
+| POST | `/api/caixa/pagamentos/{id}/estornar` | `{motivo}`; **só gerente ou dono**, só no turno aberto e com a conta aberta |
+| POST | `/api/caixa/sessoes/{id}/fechar` | fecha se `total_pago >= total` (409 `conta_pendente`) e sem pedido aguardando confirmação (409 `pedido_aguardando`) |
+| GET | `/api/caixa/fechadas` | últimas contas fechadas |
+
+- Métodos no balcão: `dinheiro`, `credito`, `debito`, `pix_balcao`, `voucher`,
+  `outro`. Cartão e Pix no balcão são só registrados (maquininha e app do
+  banco são externos). Pix online do cliente entra na Fase 8.
+- Todo pagamento no balcão exige caixa aberto (409 `turno_fechado`) e não pode
+  passar do que falta pagar (422 `valor_maior_que_pendente`). Em dinheiro,
+  `valor` é o que abate da conta e `troco = recebido − valor`.
+- `total_pago` é sempre a soma dos pagamentos `pago`. Recusar a taxa ou dar
+  desconto depois de pago, deixando o pago acima do total, é recusado (409
+  `pago_maior_que_total`): estorne antes.
+- Fechar a conta dá os chamados abertos como atendidos e libera a mesa.
+- Resumo do turno: total por método, sangrias, suprimentos e
+  `dinheiro_esperado = fundo + dinheiro + suprimentos − sangrias`.
 
 ### Auditoria
 
@@ -331,7 +365,9 @@ Tabela `evento` (append-only: a API não pode alterar nem apagar): `tipo`,
 `ref_tabela`, `ref_id`, `usuario_id`, `dados`. Hoje: `pedido.criado`,
 `pedido.status`, `pedido.confirmado`, `pedido.cancelado`, `item.cancelado`
 (com motivo, item e valor), `sessao.transferida`, `sessao.juntada`,
-`chamado.criado`, `chamado.atendido`.
+`chamado.criado`, `chamado.atendido`, `turno.aberto`, `turno.fechado`,
+`caixa.sangria`, `caixa.suprimento`, `pagamento.registrado`,
+`pagamento.estornado`, `sessao.taxa`, `sessao.desconto`, `sessao.fechada`.
 
 ## Isolamento entre lojas
 
