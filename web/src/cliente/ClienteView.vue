@@ -3,7 +3,7 @@
  * Cardápio do cliente (/m/<qr_token>), sem login e sem instalar nada.
  * A marca em destaque é a da loja; a do RG Comanda fica discreta no rodapé.
  */
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, ErroApi } from '@/shared/api'
 import { gravar, ler } from '@/shared/armazenamento'
 import { paraDecimal } from '@/shared/dinheiro'
@@ -259,6 +259,13 @@ const urlPix = (sufixo = ''): string =>
 const pendenteCentavos = computed(() =>
   sessao.value ? paraCentavos(sessao.value.total) - paraCentavos(sessao.value.total_pago) : 0,
 )
+/** Houve consumo e tudo já foi pago (ex.: Pix confirmado): nada a pedir. */
+const contaPaga = computed(
+  () => !!sessao.value && paraCentavos(sessao.value.total) > 0 && pendenteCentavos.value <= 0,
+)
+watch(contaPaga, (paga) => {
+  if (paga) confirmarConta.value = false
+})
 const aguardandoPagamento = computed(
   () => sessao.value?.pedidos.filter((p) => p.status === 'aguardando_pagamento') ?? [],
 )
@@ -598,6 +605,9 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <ContaSessao :sessao="sessao" :atualizando="atualizando" @atualizar="atualizarSessao" />
+        <p v-if="contaPaga" class="conta-paga" role="status">
+          ✓ Conta paga. Obrigado! Se quiser, ainda dá para pedir mais pelo cardápio.
+        </p>
         <div v-if="ehMesa" class="acoes-conta">
           <button
             type="button"
@@ -609,10 +619,10 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="primario"
-            :disabled="contaPedida || paraCentavos(sessao.total) === 0"
+            :disabled="contaPaga || contaPedida || paraCentavos(sessao.total) === 0"
             @click="confirmarConta = true"
           >
-            {{ contaPedida ? '✓ Conta pedida' : '🧾 Pedir a conta' }}
+            {{ contaPaga ? '✓ Conta paga' : contaPedida ? '✓ Conta pedida' : '🧾 Pedir a conta' }}
           </button>
         </div>
         <div
@@ -827,6 +837,14 @@ onBeforeUnmount(() => {
 .erro-chamado {
   margin: 0.75rem 1rem 0;
   color: #b91c1c;
+  font-weight: 600;
+}
+.conta-paga {
+  margin: 0.75rem 1rem 0;
+  padding: 0.6rem 0.8rem;
+  border-radius: 8px;
+  background: #ecfdf5;
+  color: #065f46;
   font-weight: 600;
 }
 .acoes-conta {

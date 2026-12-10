@@ -388,4 +388,26 @@ describe('acompanhamento ao vivo e chamados', () => {
     await flushPromises()
     expect(w.get('[aria-labelledby=t-pix]').text()).toContain('Pagamento confirmado!')
   })
+
+  it('conta toda paga: mostra "Conta paga" e não deixa pedir a conta de novo', async () => {
+    vi.stubGlobal('EventSource', FonteFalsa)
+    let pago = '0.00'
+    const f = vi.fn(async (url: string) => {
+      if (url.endsWith('/cardapio')) return json(cardapio)
+      if (url.endsWith('/sessao')) return json(sessao({ total_pago: pago }))
+      return json({ ...info(), loja: { ...info().loja, pix: 'psp' }, sessao: sessao({ total_pago: pago }) })
+    })
+    const w = await montar(f)
+    await w.findAll('.abas button').find((b) => b.text().startsWith('Conta da mesa'))!.trigger('click')
+    await w.findAll('.acoes-conta button').find((b) => b.text().includes('Pedir a conta'))!.trigger('click')
+    expect(w.find('[aria-labelledby=t-conta]').exists()).toBe(true)
+
+    // Pix confirmado: a conta recarrega já paga.
+    pago = '13.20'
+    FonteFalsa.ultima!.emitir('sessao', { tipo: 'sessao.atualizada' })
+    await vi.waitFor(() => expect(texto(w)).toContain('Conta paga'))
+    expect(w.find('[aria-labelledby=t-conta]').exists()).toBe(false)
+    const botao = w.findAll('.acoes-conta button').find((b) => b.text().includes('Conta paga'))!
+    expect(botao.attributes('disabled')).toBeDefined()
+  })
 })
