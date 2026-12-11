@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Pedidos já enviados neste ponto e o total da conta. */
 import { formatarHora, formatarReais } from '@/shared/formato'
-import { formatarQuantidade, paraCentavos } from './centavos'
+import { deCentavos, formatarQuantidade, paraCentavos } from './centavos'
 import { STATUS_PEDIDO, type Sessao } from './tipos'
 
 defineProps<{ sessao: Sessao; fuso?: string; atualizando: boolean }>()
@@ -44,11 +44,30 @@ const emit = defineEmits<{ atualizar: [] }>()
         <dd>− {{ formatarReais(sessao.desconto) }}</dd>
       </div>
       <div class="total"><dt>Total</dt><dd>{{ formatarReais(sessao.total) }}</dd></div>
+      <template v-if="paraCentavos(sessao.total_pago) > 0">
+        <div class="pago"><dt>Já pago</dt><dd>− {{ formatarReais(sessao.total_pago) }}</dd></div>
+        <div class="falta">
+          <dt>Falta pagar</dt>
+          <dd>
+            {{
+              formatarReais(
+                deCentavos(Math.max(0, paraCentavos(sessao.total) - paraCentavos(sessao.total_pago))),
+              )
+            }}
+          </dd>
+        </div>
+      </template>
     </dl>
   </section>
 </template>
 
 <style scoped>
+.totais .pago {
+  color: #166534;
+}
+.totais .falta {
+  font-weight: 700;
+}
 .conta header {
   margin-top: 1rem;
   display: flex;
