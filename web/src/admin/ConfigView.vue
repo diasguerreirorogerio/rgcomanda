@@ -12,6 +12,7 @@ interface Config {
   aceitar_pagar_no_caixa: boolean
   taxa_servico_pct: string
   exigir_confirmacao_primeiro_pedido: boolean
+  fechar_conta_paga_auto: boolean
   cozinha_alerta_amarelo_min: number
   cozinha_alerta_vermelho_min: number
   sessao_inatividade_horas: number
@@ -201,6 +202,11 @@ onMounted(carregar)
     <label class="marca">
       <input v-model="cfg.aceitar_pagar_no_caixa" type="checkbox" />
       Cliente pode escolher "vou pagar no caixa"
+    </label>
+    <label class="marca">
+      <input v-model="cfg.fechar_conta_paga_auto" type="checkbox" />
+      Fechar a conta sozinha quando estiver toda paga e entregue (a mesa fica livre sem passar
+      no caixa)
     </label>
     <div class="grade">
       <label>

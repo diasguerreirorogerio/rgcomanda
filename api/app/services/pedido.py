@@ -452,6 +452,13 @@ async def mudar_status(
     )
     await db.commit()
     await avisar_pedido(pedido, ponto_id, "pedido.atualizado")
+    if novo in ("entregue", "cancelado"):
+        from app.models import Loja
+        from app.services.caixa import fechar_se_paga
+
+        loja = await db.get(Loja, pedido.loja_id)
+        if loja is not None:
+            await fechar_se_paga(db, loja, pedido.sessao_id)
     return pedido
 
 
