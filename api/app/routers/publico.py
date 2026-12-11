@@ -345,13 +345,39 @@ def _uuid(valor: Any) -> uuid.UUID | None:
 
 
 async def _pix_do_cliente(
-    db: AsyncSession, ponto: PontoAtendimento, x_sessao: str | None, pagamento_id: str
+    db: AsyncSession,
+    ponto: PontoAtendimento,
+    x_sessao: str | None,
+    pagamento_id: str,
+    *,
+    incluir_encerradas: bool = False,
 ) -> Pagamento:
-    sessao = await _sessao_visivel(db, ponto, x_sessao)
+    """Pix online da conta que o cliente enxerga.
+
+    `incluir_encerradas` (só leitura do status): aceita também o Pix de uma
+    conta deste mesmo ponto que já foi fechada, por exemplo pelo fechamento
+    automático no instante em que o Pix confirmou. Sem isso o celular perdia
+    o "pago" e ficava esperando o banco para sempre. Balcão/totem continuam
+    exigindo o token da sessão do aparelho.
+    """
+    pid = _uuid(pagamento_id)
     pag = None
-    if sessao is not None:
-        pid = _uuid(pagamento_id)
-        if pid is not None:
+    if pid is not None and incluir_encerradas:
+        filtros = [
+            Sessao.loja_id == ponto.loja_id,
+            Sessao.ponto_id == ponto.id,
+            Pagamento.loja_id == ponto.loja_id,
+            Pagamento.id == pid,
+            Pagamento.metodo == "pix_online",
+        ]
+        if ponto.tipo != "mesa":
+            filtros.append(Sessao.token_acesso == (x_sessao or "\x00"))
+        pag = await db.scalar(
+            select(Pagamento).join(Sessao, Sessao.id == Pagamento.sessao_id).where(*filtros)
+        )
+    elif pid is not None:
+        sessao = await _sessao_visivel(db, ponto, x_sessao)
+        if sessao is not None:
             pag = await db.scalar(
                 select(Pagamento).where(
                     Pagamento.loja_id == ponto.loja_id,
@@ -374,7 +400,7 @@ async def ver_pix(
 ) -> dict[str, Any]:
     """Status do Pix (o navegador só lê; quem confirma é o PSP)."""
     _, ponto = await _resolver_qr(db, qr_token)
-    pag = await _pix_do_cliente(db, ponto, x_sessao, pagamento_id)
+    pag = await _pix_do_cliente(db, ponto, x_sessao, pagamento_id, incluir_encerradas=True)
     return pix.pix_saida(pag, get_settings().is_dev)
 
 
