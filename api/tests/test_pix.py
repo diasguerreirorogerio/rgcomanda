@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.models import Evento, Loja, Pagamento, Pedido
+from app.models import Evento, Loja, Pagamento, Pedido, Sessao
 from app.services import pix
 from app.services.cifra import cifrar, decifrar
 from app.services.pagamento.brcode import brcode_estatico, crc16, ler_campos
@@ -618,3 +618,30 @@ async def test_efi_credencial_errada(
     )
     r = (await client.post("/api/admin/pix/testar", headers=h)).json()
     assert r["ok"] is False and "recusou" in r["mensagem"]
+
+
+async def test_pix_pago_que_fecha_a_conta_continua_legivel(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """Fechamento automático: o Pix que completa a conta (já entregue) fecha a
+    sessão, e o celular ainda precisa ler o "pago". Outra mesa não lê."""
+    loja, _, _, refri, mesa = await _cenario(db, client)
+    outra = await criar_ponto(db, loja, "Mesa 02")
+    cozinha = await logar(client, loja, await criar_usuario(db, loja, "gerente"))
+    ped = await _pedido(client, mesa, (refri, "1"))  # sem preparo: já nasce pronto
+    r = await client.patch(
+        f"/api/painel/pedidos/{ped['pedido']['id']}", json={"status": "entregue"}, headers=cozinha
+    )
+    assert r.status_code == 200, r.text
+    p = (await _pix(client, mesa)).json()
+    txid = (await db.get(Pagamento, p["id"])).txid
+    await FakePixProvider({}).simular_pagamento(txid)
+    r = await client.post(f"/api/webhooks/pix/fake/{loja.slug}", json={"pix": [{"txid": txid}]})
+    assert r.status_code == 200
+
+    s = await db.get(Sessao, ped["sessao"]["id"], populate_existing=True)
+    assert s is not None and s.status == "fechada"
+    st = await client.get(f"/api/publico/{mesa.qr_token}/pagamentos/{p['id']}")
+    assert st.status_code == 200 and st.json()["status"] == "pago"
+    r = await client.get(f"/api/publico/{outra.qr_token}/pagamentos/{p['id']}")
+    assert r.status_code == 404
