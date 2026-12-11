@@ -269,12 +269,16 @@ watch(contaPaga, (paga) => {
 /** A loja fecha sozinha a conta paga e entregue: avisa em vez de sumir com ela. */
 const contaEncerrada = ref(false)
 watch(sessao, (nova, antiga) => {
-  if (nova) contaEncerrada.value = false
-  else if (antiga && paraCentavos(antiga.total) > 0 &&
-    paraCentavos(antiga.total_pago) >= paraCentavos(antiga.total)) {
-    contaEncerrada.value = true
-    aba.value = 'cardapio'
+  if (nova) {
+    contaEncerrada.value = false
+    return
   }
+  // A conta sumiu (fechada no caixa ou sozinha): volta para o cardápio,
+  // senão a aba "Conta" ficaria em branco. Só se fecha conta toda paga, então
+  // havendo consumo é seguro agradecer.
+  aba.value = 'cardapio'
+  confirmarConta.value = false
+  if (antiga && paraCentavos(antiga.total) > 0) contaEncerrada.value = true
 })
 const aguardandoPagamento = computed(
   () => sessao.value?.pedidos.filter((p) => p.status === 'aguardando_pagamento') ?? [],
