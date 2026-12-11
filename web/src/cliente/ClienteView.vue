@@ -269,13 +269,11 @@ watch(contaPaga, (paga) => {
 /** A loja fecha sozinha a conta paga e entregue: avisa em vez de sumir com ela. */
 const contaEncerrada = ref(false)
 watch(sessao, (nova, antiga) => {
-  if (nova) {
-    contaEncerrada.value = false
-    return
-  }
-  // A conta sumiu (fechada no caixa ou sozinha): volta para o cardápio,
-  // senão a aba "Conta" ficaria em branco. Só se fecha conta toda paga, então
-  // havendo consumo é seguro agradecer.
+  // Depois de encerrada, a tela só agradece, mesmo que outra pessoa abra uma
+  // conta nova na mesa: quem quiser pedir de novo escaneia o QR outra vez.
+  if (nova || contaEncerrada.value) return
+  // A conta sumiu (fechada no caixa ou sozinha). Só se fecha conta toda paga,
+  // então havendo consumo é seguro agradecer.
   aba.value = 'cardapio'
   confirmarConta.value = false
   if (antiga && paraCentavos(antiga.total) > 0) contaEncerrada.value = true
@@ -483,7 +481,7 @@ onBeforeUnmount(() => {
           <p class="ponto">{{ info.ponto.identificador }}</p>
         </div>
         <button
-          v-if="ehMesa && info.loja.aberta"
+          v-if="ehMesa && info.loja.aberta && !contaEncerrada"
           type="button"
           class="chamar"
           :disabled="garcomChamado || chamando === 'garcom'"
@@ -493,6 +491,13 @@ onBeforeUnmount(() => {
         </button>
       </header>
 
+      <main v-if="contaEncerrada" class="encerrada" role="status">
+        <p class="icone" aria-hidden="true">✓</p>
+        <h2>Conta paga e encerrada</h2>
+        <p>Obrigado pela visita!</p>
+      </main>
+
+      <template v-else>
       <p v-if="aviso" class="aviso-pronto" role="alert" @click="aviso = null">🔔 {{ aviso }}</p>
       <p v-if="erroChamado" class="erro-chamado" role="alert">⚠ {{ erroChamado }}</p>
 
@@ -524,9 +529,6 @@ onBeforeUnmount(() => {
       </nav>
 
       <main v-if="aba === 'cardapio'" class="cardapio">
-        <p v-if="contaEncerrada" class="conta-paga" role="status">
-          ✓ Conta paga e encerrada. Obrigado pela visita!
-        </p>
         <div class="barra">
           <input
             v-model="busca"
@@ -773,6 +775,7 @@ onBeforeUnmount(() => {
           <button type="button" @click="enviado = null">Pedir mais</button>
         </section>
       </div>
+      </template>
       <PixFolha
         v-if="pix"
         :pix="pix"
@@ -803,6 +806,18 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.encerrada {
+  text-align: center;
+  padding: 3rem 1rem;
+}
+.encerrada .icone {
+  font-size: 3rem;
+  color: #166534;
+  margin: 0;
+}
+.encerrada h2 {
+  margin: 0.5rem 0;
+}
 .cliente {
   flex: 1;
   display: flex;
