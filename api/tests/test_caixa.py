@@ -503,3 +503,68 @@ async def test_outra_loja_nao_mexe_no_caixa(  # type: ignore[no-untyped-def]
     await db.refresh(sessao)
     assert sessao.total_pago == Decimal("5.00")
     assert sessao.status == "aberta"
+
+
+# --- Fechamento automático ---------------------------------------------------------------
+
+
+async def _avancar(client: AsyncClient, h, pid: str, *status: str) -> None:  # type: ignore[no-untyped-def]
+    for s in status:
+        r = await client.patch(f"/api/painel/pedidos/{pid}", json={"status": s}, headers=h)
+        assert r.status_code == 200, r.text
+
+
+async def test_conta_paga_e_entregue_fecha_sozinha(client: AsyncClient, db: AsyncSession) -> None:
+    loja, h, _, burger, _, mesa, _ = await _cenario(db, client, "gerente")
+    await _abrir(client, h)
+    ped = await _pedido(client, mesa, (burger, "1"))
+    sid = ped["sessao"]["id"]
+
+    # Paga tudo antes de receber: continua aberta (pedido ainda na cozinha).
+    r = await _pagar(client, h, sid, "credito", "22.00")
+    assert r.status_code == 201, r.text
+    s = await db.get(Sessao, ped["sessao"]["id"], populate_existing=True)
+    assert s is not None and s.status == "aberta"
+
+    # Entregou o último pedido: fecha sozinha, sem ninguém do caixa.
+    await _avancar(client, h, ped["pedido"]["id"], "em_preparo", "pronto", "entregue")
+    await db.refresh(s)
+    assert s.status == "fechada"
+    assert s.fechada_por is None
+    ev = await db.scalar(
+        select(Evento).where(Evento.tipo == "sessao.fechada", Evento.ref_id == s.id)
+    )
+    assert ev is not None and ev.dados["automatico"] is True
+    # A mesa ficou livre: o próximo pedido abre conta nova.
+    assert (await _pedido(client, mesa, (burger, "1")))["sessao"]["id"] != sid
+
+
+async def test_pagamento_que_completa_fecha_se_ja_entregue(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    _, h, _, burger, _, mesa, _ = await _cenario(db, client, "gerente")
+    await _abrir(client, h)
+    ped = await _pedido(client, mesa, (burger, "1"))
+    sid = ped["sessao"]["id"]
+    await _avancar(client, h, ped["pedido"]["id"], "em_preparo", "pronto", "entregue")
+
+    r = await _pagar(client, h, sid, "credito", "10.00")
+    s = await db.get(Sessao, ped["sessao"]["id"], populate_existing=True)
+    assert s is not None and s.status == "aberta"  # pagamento parcial
+    r = await _pagar(client, h, sid, "debito", "12.00")
+    assert r.status_code == 201, r.text
+    await db.refresh(s)
+    assert s.status == "fechada"
+
+
+async def test_fechamento_automatico_desligado(client: AsyncClient, db: AsyncSession) -> None:
+    loja, h, _, burger, _, mesa, _ = await _cenario(db, client, "gerente")
+    loja.config = {**loja.config, "fechar_conta_paga_auto": False}
+    await db.commit()
+    await _abrir(client, h)
+    ped = await _pedido(client, mesa, (burger, "1"))
+    await _avancar(client, h, ped["pedido"]["id"], "em_preparo", "pronto", "entregue")
+    r = await _pagar(client, h, ped["sessao"]["id"], "credito", "22.00")
+    assert r.status_code == 201, r.text
+    s = await db.get(Sessao, ped["sessao"]["id"], populate_existing=True)
+    assert s is not None and s.status == "aberta"

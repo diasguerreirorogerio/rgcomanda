@@ -449,6 +449,7 @@ async def registrar_pagamento(
     )
     await db.commit()
     await avisar_sessao(loja.id, sessao, sessao.ponto_id)
+    await fechar_se_paga(db, loja, sessao.id)
     return pag
 
 
@@ -596,6 +597,43 @@ async def valor_dos_itens(
 # --- Fechamento -------------------------------------------------------------------------
 
 
+PEDIDO_EM_ABERTO = (
+    "aguardando_confirmacao",
+    "aguardando_pagamento",
+    "recebido",
+    "em_preparo",
+    "pronto",
+)
+
+
+async def fechar_se_paga(db: AsyncSession, loja: Loja, sessao_id: uuid.UUID) -> bool:
+    """Fechamento automático (config `fechar_conta_paga_auto`).
+
+    Fecha a conta quando houve consumo, está toda paga e todos os pedidos já
+    foram entregues (ou cancelados). Chamado depois de cada pagamento e de cada
+    pedido entregue; se algo ainda falta, não faz nada. Devolve True se fechou.
+    """
+    if not config_da_loja(loja).get("fechar_conta_paga_auto", True):
+        return False
+    sessao = await _travar_sessao(db, loja.id, sessao_id)
+    if sessao.status not in STATUS_SESSAO_ATIVA:
+        await db.commit()  # solta a trava; nada mudou
+        return False
+    em_aberto = await db.scalar(
+        select(func.count()).where(
+            Pedido.loja_id == loja.id,
+            Pedido.sessao_id == sessao.id,
+            Pedido.status.in_(PEDIDO_EM_ABERTO),
+        )
+    )
+    await _recalcular(db, loja, sessao)
+    if em_aberto or sessao.total <= 0 or sessao.total_pago < sessao.total:
+        await db.commit()  # solta a trava; nada mudou
+        return False
+    await _fechar(db, loja, sessao, None, automatico=True)
+    return True
+
+
 async def fechar_sessao(
     db: AsyncSession, *, loja: Loja, sessao_id: uuid.UUID, usuario_id: uuid.UUID
 ) -> Sessao:
@@ -625,6 +663,18 @@ async def fechar_sessao(
             409,
             {"pendente": str(pendente(sessao))},
         )
+    await _fechar(db, loja, sessao, usuario_id)
+    return sessao
+
+
+async def _fechar(
+    db: AsyncSession,
+    loja: Loja,
+    sessao: Sessao,
+    usuario_id: uuid.UUID | None,
+    *,
+    automatico: bool = False,
+) -> None:
     agora = datetime.now(UTC)
     sessao.status = "fechada"
     sessao.fechada_em = agora
@@ -649,8 +699,11 @@ async def fechar_sessao(
         ref_tabela="sessao",
         ref_id=sessao.id,
         usuario_id=usuario_id,
-        dados={"total": str(sessao.total), "total_pago": str(sessao.total_pago)},
+        dados={
+            "total": str(sessao.total),
+            "total_pago": str(sessao.total_pago),
+            "automatico": automatico,
+        },
     )
     await db.commit()
     await avisar_sessao(loja.id, sessao, sessao.ponto_id)
-    return sessao

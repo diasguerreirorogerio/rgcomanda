@@ -304,6 +304,9 @@ async def confirmar(
     await publicar(loja.id, "sessao.atualizada", sessao_id=sessao.id, ponto_id=sessao.ponto_id)
     if pedido is not None:
         await avisar_pedido(pedido, sessao.ponto_id, "pedido.atualizado")
+    from app.services.caixa import fechar_se_paga
+
+    await fechar_se_paga(db, loja, sessao.id)
     return True
 
 

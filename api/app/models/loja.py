@@ -15,6 +15,7 @@ CONFIG_PADRAO: dict[str, Any] = {
     "aceitar_pagar_no_caixa": True,
     "taxa_servico_pct": "10.00",
     "exigir_confirmacao_primeiro_pedido": False,
+    "fechar_conta_paga_auto": True,
     "cozinha_alerta_amarelo_min": 10,
     "cozinha_alerta_vermelho_min": 20,
     "sessao_inatividade_horas": 6,

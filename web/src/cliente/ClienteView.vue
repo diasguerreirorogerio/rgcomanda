@@ -266,6 +266,16 @@ const contaPaga = computed(
 watch(contaPaga, (paga) => {
   if (paga) confirmarConta.value = false
 })
+/** A loja fecha sozinha a conta paga e entregue: avisa em vez de sumir com ela. */
+const contaEncerrada = ref(false)
+watch(sessao, (nova, antiga) => {
+  if (nova) contaEncerrada.value = false
+  else if (antiga && paraCentavos(antiga.total) > 0 &&
+    paraCentavos(antiga.total_pago) >= paraCentavos(antiga.total)) {
+    contaEncerrada.value = true
+    aba.value = 'cardapio'
+  }
+})
 const aguardandoPagamento = computed(
   () => sessao.value?.pedidos.filter((p) => p.status === 'aguardando_pagamento') ?? [],
 )
@@ -510,6 +520,9 @@ onBeforeUnmount(() => {
       </nav>
 
       <main v-if="aba === 'cardapio'" class="cardapio">
+        <p v-if="contaEncerrada" class="conta-paga" role="status">
+          ✓ Conta paga e encerrada. Obrigado pela visita!
+        </p>
         <div class="barra">
           <input
             v-model="busca"

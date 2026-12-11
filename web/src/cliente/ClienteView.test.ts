@@ -427,4 +427,22 @@ describe('acompanhamento ao vivo e chamados', () => {
     expect(botao.text()).toContain('3,20')
     expect(botao.attributes('disabled')).toBeUndefined()
   })
+
+  it('conta paga fechada sozinha: avisa que foi encerrada', async () => {
+    vi.stubGlobal('EventSource', FonteFalsa)
+    let fechada = false
+    const f = vi.fn(async (url: string) => {
+      if (url.endsWith('/cardapio')) return json(cardapio)
+      if (url.endsWith('/sessao'))
+        return fechada
+          ? json({ erro: 'sessao_nao_encontrada', mensagem: 'x' }, 404)
+          : json(sessao({ total_pago: '13.20' }))
+      return json({ ...info(), sessao: sessao({ total_pago: '13.20' }) })
+    })
+    const w = await montar(f)
+    await w.findAll('.abas button').find((b) => b.text().startsWith('Conta da mesa'))!.trigger('click')
+    fechada = true
+    FonteFalsa.ultima!.emitir('sessao', { tipo: 'sessao.atualizada' })
+    await vi.waitFor(() => expect(texto(w)).toContain('Conta paga e encerrada'))
+  })
 })
