@@ -410,4 +410,21 @@ describe('acompanhamento ao vivo e chamados', () => {
     const botao = w.findAll('.acoes-conta button').find((b) => b.text().includes('Conta paga'))!
     expect(botao.attributes('disabled')).toBeDefined()
   })
+
+  it('pagamento parcial: mostra quanto já foi pago e quanto falta', async () => {
+    vi.stubGlobal('EventSource', FonteFalsa)
+    const f = vi.fn(async (url: string) => {
+      if (url.endsWith('/cardapio')) return json(cardapio)
+      if (url.endsWith('/sessao')) return json(sessao({ total_pago: '10.00' }))
+      return json({ ...info(), sessao: sessao({ total_pago: '10.00' }) })
+    })
+    const w = await montar(f)
+    await w.findAll('.abas button').find((b) => b.text().startsWith('Conta da mesa'))!.trigger('click')
+    await flushPromises()
+    expect(texto(w)).toContain('Já pago')
+    expect(texto(w)).toMatch(/Falta pagar\s*R\$\s*3,20/)
+    const botao = w.findAll('.acoes-conta button').find((b) => b.text().includes('restante'))!
+    expect(botao.text()).toContain('3,20')
+    expect(botao.attributes('disabled')).toBeUndefined()
+  })
 })

@@ -622,7 +622,15 @@ onBeforeUnmount(() => {
             :disabled="contaPaga || contaPedida || paraCentavos(sessao.total) === 0"
             @click="confirmarConta = true"
           >
-            {{ contaPaga ? '✓ Conta paga' : contaPedida ? '✓ Conta pedida' : '🧾 Pedir a conta' }}
+            {{
+              contaPaga
+                ? '✓ Conta paga'
+                : contaPedida
+                  ? '✓ Conta pedida'
+                  : paraCentavos(sessao.total_pago) > 0
+                    ? `🧾 Pagar o restante (${formatarReais(deCentavos(pendenteCentavos))})`
+                    : '🧾 Pedir a conta'
+            }}
           </button>
         </div>
         <div
