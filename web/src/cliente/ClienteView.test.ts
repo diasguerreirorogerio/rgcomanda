@@ -436,13 +436,15 @@ describe('acompanhamento ao vivo e chamados', () => {
       if (url.endsWith('/sessao'))
         return fechada
           ? json({ erro: 'sessao_nao_encontrada', mensagem: 'x' }, 404)
-          : json(sessao({ total_pago: '13.20' }))
-      return json({ ...info(), sessao: sessao({ total_pago: '13.20' }) })
+          : json(sessao())
+      return json({ ...info(), sessao: sessao() })
     })
     const w = await montar(f)
     await w.findAll('.abas button').find((b) => b.text().startsWith('Conta da mesa'))!.trigger('click')
+    // A última conta vista ainda não estava paga: o Pix confirmou e fechou junto.
     fechada = true
     FonteFalsa.ultima!.emitir('sessao', { tipo: 'sessao.atualizada' })
     await vi.waitFor(() => expect(texto(w)).toContain('Conta paga e encerrada'))
+    expect(w.find('main.cardapio input[type=search]').exists()).toBe(true) // não fica em branco
   })
 })
