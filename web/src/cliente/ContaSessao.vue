@@ -55,6 +55,10 @@ const emit = defineEmits<{ atualizar: [] }>()
         <dt>Desconto</dt>
         <dd>− {{ formatarReais(sessao.desconto) }}</dd>
       </div>
+      <div v-if="paraCentavos(sessao.cashback_usado ?? '0') !== 0">
+        <dt>Cashback usado</dt>
+        <dd>− {{ formatarReais(sessao.cashback_usado!) }}</dd>
+      </div>
       <div class="total"><dt>Total</dt><dd>{{ formatarReais(sessao.total) }}</dd></div>
       <template v-if="paraCentavos(sessao.total_pago) > 0">
         <div class="pago"><dt>Já pago</dt><dd>− {{ formatarReais(sessao.total_pago) }}</dd></div>

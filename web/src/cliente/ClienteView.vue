@@ -14,6 +14,7 @@ import CarrinhoFolha from './CarrinhoFolha.vue'
 import { useCarrinho } from './carrinho'
 import { deCentavos, paraCentavos } from './centavos'
 import ContaSessao from './ContaSessao.vue'
+import FidelidadeCartao from './FidelidadeCartao.vue'
 import { corDoTexto } from './escolhas'
 import ProdutoFolha from './ProdutoFolha.vue'
 import { filtrarCardapio } from './busca'
@@ -633,6 +634,14 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <ContaSessao :sessao="sessao" :atualizando="atualizando" @atualizar="atualizarSessao" />
+        <FidelidadeCartao
+          v-if="info.loja.fidelidade && ['aberta', 'conta_solicitada'].includes(sessao.status)"
+          :token="token"
+          :config="info.loja.fidelidade"
+          :sessao="sessao"
+          :cabecalhos="cabecalhoSessao()"
+          @atualizada="sessao = $event"
+        />
         <p v-if="contaPaga" class="conta-paga" role="status">
           ✓ Conta paga. Obrigado! Se quiser, ainda dá para pedir mais pelo cardápio.
         </p>

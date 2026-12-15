@@ -17,7 +17,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,7 +28,7 @@ from app.models import Loja, Pagamento, Pedido, PontoAtendimento, Sessao
 from app.ratelimit import limitar
 from app.schemas.comum import Dinheiro
 from app.schemas.pedido import PedidoCriado, PedidoEntrada
-from app.services import online, pix
+from app.services import fidelidade, online, pix
 from app.services.cardapio import aplicar_horario, obter_estrutura
 from app.services.chamados import criar_chamado
 from app.services.eventos import assinatura, para_cliente, proxima, publicar, registrar
@@ -169,6 +169,7 @@ def _loja_publica(loja: Loja, ponto: PontoAtendimento | None = None) -> dict[str
         "pagamento_antecipado": bool(cfg.get("exigir_pagamento_antecipado"))
         and pix.pix_ativo(loja),
         "aceita_pagar_no_caixa": cfg.get("aceitar_pagar_no_caixa", True) is not False,
+        "fidelidade": fidelidade.publico(loja),
     }
 
 
@@ -306,6 +307,44 @@ async def chamar(
         "sessao": (await sessao_saida(db, sessao)).model_dump(mode="json"),
     }
     return JSONResponse(corpo, status_code=201 if criado else 200)
+
+
+# --- Fidelidade ---------------------------------------------------------------------
+
+
+class FidelidadeEntrada(BaseModel):
+    telefone: str = Field(min_length=10, max_length=20)
+    nome: str | None = Field(default=None, max_length=60)
+    # LGPD: o celular só é guardado com o aceite explícito.
+    aceite: bool
+
+
+@router.post("/{qr_token}/fidelidade")
+async def entrar_na_fidelidade(
+    qr_token: str,
+    entrada: FidelidadeEntrada,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    x_sessao: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """O cliente informa o celular para ganhar cashback nesta conta."""
+    loja, ponto = await _resolver_qr(db, qr_token)
+    await limitar(f"fidelidade:ip:{_ip(request)}", 5)
+    await limitar(f"fidelidade:ponto:{ponto.id}", 10)
+    if not entrada.aceite:
+        raise ErroApi("aceite_obrigatorio", "Marque que concorda em participar.", 422)
+    sessao = await _sessao_do_cliente(db, ponto, x_sessao)
+    await fidelidade.identificar(db, loja, sessao, entrada.telefone, entrada.nome)
+    registrar(
+        db,
+        loja.id,
+        "fidelidade.identificado",
+        ref_tabela="sessao",
+        ref_id=sessao.id,
+        dados={"origem": "cliente"},
+    )
+    await db.commit()
+    return (await sessao_saida(db, sessao)).model_dump(mode="json")
 
 
 # --- Pix ----------------------------------------------------------------------------

@@ -302,6 +302,27 @@ Regras:
 - Ao cruzar o mínimo, a equipe recebe `estoque.baixo` no tempo real.
 - Produtos sem ficha técnica não mexem no estoque.
 
+### Fidelidade com cashback
+
+- Config (dono, gerente): `GET/PUT /admin/fidelidade` `{ativo, pct, validade_dias,
+  resgate_minimo}`. `GET /admin/fidelidade/clientes?busca=`,
+  `GET /admin/fidelidade/clientes/{id}/movimentos`,
+  `DELETE /admin/fidelidade/clientes/{id}` (LGPD: apaga celular, saldo e histórico).
+- Cliente: `GET /publico/{qr_token}` traz `loja.fidelidade` (`pct`,
+  `validade_dias`, `resgate_minimo`) quando ligado.
+  `POST /publico/{qr_token}/fidelidade` `{telefone, nome?, aceite: true}` liga a
+  conta ao cliente (cria o cadastro na primeira vez). Sem `aceite`:
+  `aceite_obrigatorio`. Limite: 5/min por IP.
+- Caixa: `POST /caixa/sessoes/{id}/fidelidade` `{telefone, nome?}`;
+  `POST /caixa/sessoes/{id}/cashback` `{valor?}` (sem valor: o máximo possível);
+  `DELETE /caixa/sessoes/{id}/cashback` devolve o saldo.
+- A conta (`sessao`) traz `cashback_usado` e `fidelidade` (`telefone` mascarado,
+  `nome`, `saldo`, `previsto`, `pode_usar`). Total = subtotal + taxas − desconto −
+  cashback usado.
+- Crédito ao fechar a conta: `pct` % de (subtotal − desconto − cashback usado),
+  sem taxa de serviço e de entrega. Uma vez por conta.
+- Saldo sem compra há `validade_dias` expira (job diário). 0 = nunca.
+
 ### Tempo real
 
 Os avisos são curtos; quem recebe recarrega o estado pela API (e sempre

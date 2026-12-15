@@ -77,6 +77,14 @@ export interface Sessao {
   /** Pedido online: taxa de entrega (vem da tabela de bairros da loja). */
   taxa_entrega?: string
   entrega?: DadosEntrega | null
+  cashback_usado?: string
+  fidelidade?: {
+    telefone: string
+    nome: string | null
+    saldo: string
+    previsto: string
+    pode_usar: boolean
+  } | null
   desconto: string
   total: string
   total_pago: string
@@ -101,9 +109,16 @@ export interface InfoQr {
     aceita_pagar_no_caixa: boolean
     /** Só no link de pedido online (`/p/<slug>`). */
     online?: ConfigOnline
+    fidelidade?: ConfigFidelidade | null
   }
   ponto: { tipo: 'mesa' | 'balcao' | 'totem' | 'online'; identificador: string }
   sessao: Sessao | null
+}
+
+export interface ConfigFidelidade {
+  pct: string
+  validade_dias: number
+  resgate_minimo: string
 }
 
 export interface ConfigOnline {

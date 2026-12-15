@@ -146,6 +146,11 @@ export const routes: RouteRecordRaw[] = [
         component: () => import('./admin/EstoqueView.vue'),
       },
       {
+        path: 'fidelidade',
+        name: 'admin-fidelidade',
+        component: () => import('./admin/FidelidadeView.vue'),
+      },
+      {
         path: 'online',
         name: 'admin-online',
         component: () => import('./admin/OnlineView.vue'),

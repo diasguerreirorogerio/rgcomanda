@@ -263,6 +263,10 @@ async def juntar(
     exigir_ativa(destino)
     if destino.entrega or any(o.entrega for o in origens):
         raise _online_nao_mistura()
+    if any(o.cashback_usado > 0 for o in origens):
+        raise ErroApi(
+            "cashback_em_uso", "Desfaça o cashback usado na mesa de origem antes de juntar.", 409
+        )
     if not origens:
         raise ErroApi("sem_origem", "Escolha ao menos uma mesa para juntar.", 400)
     for o in origens:

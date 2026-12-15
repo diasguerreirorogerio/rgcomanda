@@ -102,7 +102,9 @@ async def recalcular_sessao(db: AsyncSession, sessao: Sessao, loja: Loja, tipo_p
     sessao.subtotal = subtotal
     sessao.taxa_servico = taxa
     entrega = sessao.taxa_entrega if subtotal > 0 else Decimal("0.00")
-    sessao.total = max(Decimal("0.00"), subtotal + taxa + entrega - sessao.desconto)
+    sessao.total = max(
+        Decimal("0.00"), subtotal + taxa + entrega - sessao.desconto - sessao.cashback_usado
+    )
 
 
 async def expirar_sessoes_inativas(db: AsyncSession, loja: Loja, agora: datetime) -> dict[str, int]:

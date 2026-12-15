@@ -20,6 +20,7 @@ from app.models.cardapio import (
 )
 from app.models.estoque import FichaTecnica, Insumo, MovimentoEstoque
 from app.models.evento import Evento
+from app.models.fidelidade import ClienteFidelidade, MovimentoFidelidade
 from app.models.financeiro import CaixaTurno, MovimentoCaixa, Pagamento
 from app.models.loja import Loja
 from app.models.usuario import RefreshToken, SenhaReset, Usuario
@@ -29,6 +30,7 @@ __all__ = [
     "CaixaTurno",
     "Categoria",
     "Chamado",
+    "ClienteFidelidade",
     "ContadorPedido",
     "Evento",
     "FichaTecnica",
@@ -38,6 +40,7 @@ __all__ = [
     "GrupoAdicional",
     "Loja",
     "MovimentoCaixa",
+    "MovimentoFidelidade",
     "OpcaoAdicional",
     "Pagamento",
     "Pedido",

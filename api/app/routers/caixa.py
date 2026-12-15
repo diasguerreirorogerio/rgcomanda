@@ -26,7 +26,7 @@ from app.models.atendimento import STATUS_SESSAO_ATIVA
 from app.perfis import AREAS, no_minimo
 from app.schemas.comum import Dinheiro
 from app.services import caixa as svc
-from app.services import pix
+from app.services import fidelidade, pix
 from app.services.atendimento import obter_sessao
 from app.services.pagamento.base import ErroPsp
 from app.services.pagamento.fake import FakePixProvider
@@ -272,6 +272,7 @@ async def _conta(db: AsyncSession, sessao: Sessao) -> dict[str, Any]:
     corpo = (await sessao_saida(db, sessao)).model_dump(mode="json")
     corpo.update(
         pix_modo=pix.config_pix(loja)["modo"] if pix.pix_ativo(loja) else None,
+        fidelidade_ativa=fidelidade.ativa(loja),
         pessoas=sessao.pessoas,
         aberta_em=sessao.aberta_em.isoformat(),
         fechada_em=sessao.fechada_em.isoformat() if sessao.fechada_em else None,
@@ -347,6 +348,62 @@ async def aplicar_desconto(
         valor=entrada.valor,
         motivo=(entrada.motivo or "").strip() or None,
         usuario_id=ator.usuario_id,
+    )
+    return await _conta(db, sessao)
+
+
+class ClienteEntrada(BaseModel):
+    telefone: str = Field(min_length=10, max_length=20)
+    nome: str | None = Field(default=None, max_length=60)
+
+
+class CashbackEntrada(BaseModel):
+    valor: Dinheiro | None = Field(default=None, gt=Decimal("0"))
+
+
+@router.post("/sessoes/{sessao_id}/fidelidade")
+async def identificar_cliente(
+    sessao_id: uuid.UUID,
+    entrada: ClienteEntrada,
+    ator: Principal = Depends(operador),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    """Liga a conta ao cliente do programa de fidelidade pelo celular."""
+    sessao = await svc.identificar_cliente(
+        db,
+        loja=await _loja(db, ator),
+        sessao_id=sessao_id,
+        telefone=entrada.telefone,
+        nome=entrada.nome,
+        usuario_id=ator.usuario_id,
+    )
+    return await _conta(db, sessao)
+
+
+@router.post("/sessoes/{sessao_id}/cashback")
+async def usar_cashback(
+    sessao_id: uuid.UUID,
+    entrada: CashbackEntrada,
+    ator: Principal = Depends(operador),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    """Usa o cashback do cliente na conta. Sem valor: o máximo possível."""
+    sessao = await svc.usar_cashback(
+        db,
+        loja=await _loja(db, ator),
+        sessao_id=sessao_id,
+        valor=entrada.valor,
+        usuario_id=ator.usuario_id,
+    )
+    return await _conta(db, sessao)
+
+
+@router.delete("/sessoes/{sessao_id}/cashback")
+async def desfazer_cashback(
+    sessao_id: uuid.UUID, ator: Principal = Depends(operador), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    sessao = await svc.desfazer_cashback(
+        db, loja=await _loja(db, ator), sessao_id=sessao_id, usuario_id=ator.usuario_id
     )
     return await _conta(db, sessao)
 

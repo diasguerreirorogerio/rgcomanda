@@ -571,6 +571,15 @@ def pedido_saida(pedido: Pedido, itens: list[PedidoItem]) -> PedidoSaida:
     )
 
 
+async def _fidelidade(db: AsyncSession, sessao: Sessao) -> dict[str, Any] | None:
+    if not sessao.cliente_fidelidade_id:
+        return None
+    from app.services import fidelidade
+
+    loja = await db.get(Loja, sessao.loja_id)
+    return await fidelidade.resumo(db, loja, sessao) if loja else None
+
+
 async def sessao_saida(db: AsyncSession, sessao: Sessao, com_pedidos: bool = True) -> SessaoSaida:
     return SessaoSaida(
         id=sessao.id,
@@ -584,6 +593,8 @@ async def sessao_saida(db: AsyncSession, sessao: Sessao, com_pedidos: bool = Tru
         cobrar_taxa=sessao.cobrar_taxa is not False,
         taxa_entrega=sessao.taxa_entrega,
         entrega=sessao.entrega,
+        cashback_usado=sessao.cashback_usado,
+        fidelidade=await _fidelidade(db, sessao),
         pedidos=await pedidos_da_sessao(db, sessao) if com_pedidos else [],
         chamados=await tipos_abertos(db, sessao),
     )

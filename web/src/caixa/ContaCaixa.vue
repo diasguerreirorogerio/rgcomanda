@@ -145,6 +145,29 @@ async function pagar(): Promise<void> {
   emit('atualizada', r.conta)
 }
 
+const telefoneFid = ref('')
+async function identificarCliente(): Promise<void> {
+  if (telefoneFid.value.replace(/\D/g, '').length < 10) {
+    erro.value = 'Informe o celular com DDD.'
+    return
+  }
+  const c = await fazer(() =>
+    api<Conta>(`${base.value}/fidelidade`, { method: 'POST', json: { telefone: telefoneFid.value } }),
+  )
+  if (c) {
+    telefoneFid.value = ''
+    emit('atualizada', c)
+  }
+}
+async function usarCashback(): Promise<void> {
+  const c = await fazer(() => api<Conta>(`${base.value}/cashback`, { method: 'POST', json: {} }))
+  if (c) emit('atualizada', c)
+}
+async function desfazerCashback(): Promise<void> {
+  const c = await fazer(() => api<Conta>(`${base.value}/cashback`, { method: 'DELETE' }))
+  if (c) emit('atualizada', c)
+}
+
 async function definirTaxa(cobrar: boolean): Promise<void> {
   const c = await fazer(() => api<Conta>(`${base.value}/taxa`, { method: 'PUT', json: { cobrar_taxa: cobrar } }))
   if (c) emit('atualizada', c)
@@ -297,6 +320,15 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
             </form>
             <template v-else>− {{ formatarReais(conta.desconto) }}</template>
           </dd>
+          <template v-if="Number(conta.cashback_usado)">
+            <dt>
+              Cashback
+              <button v-if="ativa" type="button" class="link" :disabled="ocupado" @click="desfazerCashback">
+                desfazer
+              </button>
+            </dt>
+            <dd>− {{ formatarReais(conta.cashback_usado!) }}</dd>
+          </template>
           <dt class="total">Total</dt>
           <dd class="total">{{ formatarReais(conta.total) }}</dd>
           <dt>Pago</dt>
@@ -304,6 +336,33 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
           <dt class="falta">Falta</dt>
           <dd class="falta" data-teste="pendente">{{ formatarReais(conta.pendente) }}</dd>
         </dl>
+
+        <div v-if="conta.fidelidade_ativa && (ativa || conta.fidelidade)" class="fidelidade">
+          <template v-if="conta.fidelidade">
+            <p>
+              ⭐ {{ conta.fidelidade.nome || 'Cliente' }} · {{ conta.fidelidade.telefone }} · saldo
+              <strong>{{ formatarReais(conta.fidelidade.saldo) }}</strong>
+              <template v-if="Number(conta.fidelidade.previsto) > 0">
+                · ganha {{ formatarReais(conta.fidelidade.previsto) }} ao fechar
+              </template>
+            </p>
+            <button
+              v-if="ativa && conta.fidelidade.pode_usar && Number(conta.pendente) > 0"
+              type="button"
+              :disabled="ocupado"
+              @click="usarCashback"
+            >
+              Usar cashback
+            </button>
+          </template>
+          <form v-else class="identificar" @submit.prevent="identificarCliente">
+            <label>
+              ⭐ Cashback: celular do cliente
+              <input v-model="telefoneFid" type="tel" inputmode="tel" maxlength="20" placeholder="(62) 99999-0000" />
+            </label>
+            <button type="submit" :disabled="ocupado">Identificar</button>
+          </form>
+        </div>
 
         <h3 v-if="conta.pagamentos.length">Pagamentos</h3>
         <ul class="pagamentos">
@@ -477,6 +536,7 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
           <span>Taxa de serviço (opcional)</span><span>{{ formatarReais(conta.taxa_servico) }}</span>
         </p>
         <p v-if="Number(conta.desconto)" class="i-linha"><span>Desconto</span><span>− {{ formatarReais(conta.desconto) }}</span></p>
+        <p v-if="Number(conta.cashback_usado)" class="i-linha"><span>Cashback</span><span>− {{ formatarReais(conta.cashback_usado!) }}</span></p>
         <p class="i-linha"><strong>TOTAL</strong><strong>{{ formatarReais(conta.total) }}</strong></p>
         <template v-if="pagos.length">
           <p v-for="p in pagos" :key="p.id" class="i-linha"><span>{{ p.metodo_nome }}</span><span>{{ formatarReais(p.valor) }}</span></p>
@@ -493,6 +553,26 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
 </template>
 
 <style scoped>
+.fidelidade {
+  border: 1px dashed var(--cor-borda);
+  border-radius: var(--raio);
+  padding: 0.5rem 0.75rem;
+  margin: 0.75rem 0;
+}
+.fidelidade p {
+  margin: 0 0 0.5rem;
+}
+.identificar {
+  display: flex;
+  gap: 0.5rem;
+  align-items: end;
+  flex-wrap: wrap;
+}
+.identificar label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
 .pix-aguardando {
   border: 2px solid #16a34a;
   border-radius: var(--raio);

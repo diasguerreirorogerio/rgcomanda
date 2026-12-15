@@ -110,6 +110,9 @@ class SessaoSaida(BaseModel):
     cobrar_taxa: bool = True
     taxa_entrega: Decimal = Decimal("0.00")
     entrega: dict[str, Any] | None = None
+    cashback_usado: Decimal = Decimal("0.00")
+    # Fidelidade: cliente da conta (celular mascarado), saldo e cashback previsto.
+    fidelidade: dict[str, Any] | None = None
     pedidos: list[PedidoSaida] = []
     # Chamados em aberto nesta sessão: "garcom", "conta".
     chamados: list[str] = []
