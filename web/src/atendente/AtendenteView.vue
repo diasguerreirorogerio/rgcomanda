@@ -12,8 +12,16 @@ import { avisoChama, useSalao } from './salao'
 const salao = useSalao()
 const somAtivo = ref(false)
 let audio: AudioContext | null = null
+const estoqueBaixo = ref<string | null>(null)
+let timerEstoque: ReturnType<typeof setTimeout> | null = null
 
 function aoAviso(a: AvisoEquipe): void {
+  if (a.tipo === 'estoque.baixo') {
+    estoqueBaixo.value = `Estoque baixo: ${a.nome} (restam ${String(a.saldo).replace('.', ',')} ${a.unidade})`
+    if (timerEstoque) clearTimeout(timerEstoque)
+    timerEstoque = setTimeout(() => (estoqueBaixo.value = null), 15000)
+    return
+  }
   if (avisoChama(a)) {
     if (somAtivo.value && audio) bipe(audio)
     navigator.vibrate?.(200)
@@ -35,6 +43,7 @@ async function ativarSom(): Promise<void> {
 onMounted(() => void salao.carregar())
 onBeforeUnmount(() => {
   salao.parar()
+  if (timerEstoque) clearTimeout(timerEstoque)
   void audio?.close()
 })
 </script>
@@ -58,11 +67,25 @@ onBeforeUnmount(() => {
       </button>
     </template>
     <p v-if="salao.erro" class="erro" role="alert">⚠ {{ salao.erro }}</p>
+    <p v-if="estoqueBaixo" class="estoque-baixo" role="status">
+      📦 {{ estoqueBaixo }}
+      <button type="button" aria-label="Fechar aviso" @click="estoqueBaixo = null">✕</button>
+    </p>
     <RouterView />
   </AreaInterna>
 </template>
 
 <style scoped>
+.estoque-baixo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  background: #fef3c7;
+  color: #78350f;
+  border-radius: var(--raio);
+  padding: 0.5rem 0.75rem;
+}
 .aba {
   display: inline-flex;
   align-items: center;

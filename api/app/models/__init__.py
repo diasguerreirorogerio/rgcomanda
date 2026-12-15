@@ -18,6 +18,7 @@ from app.models.cardapio import (
     ProdutoGrupoAdicional,
     Sugestao,
 )
+from app.models.estoque import FichaTecnica, Insumo, MovimentoEstoque
 from app.models.evento import Evento
 from app.models.financeiro import CaixaTurno, MovimentoCaixa, Pagamento
 from app.models.loja import Loja
@@ -30,6 +31,9 @@ __all__ = [
     "Chamado",
     "ContadorPedido",
     "Evento",
+    "FichaTecnica",
+    "Insumo",
+    "MovimentoEstoque",
     "Fatura",
     "GrupoAdicional",
     "Loja",

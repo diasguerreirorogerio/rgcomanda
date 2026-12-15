@@ -290,6 +290,8 @@ async def atualizar_produto(
         if valor is None and campo not in ("descricao", "codigo"):
             continue
         setattr(produto, campo, valor.strip() if campo == "nome" else valor)
+    if "disponivel" in campos:
+        produto.esgotado_auto = False  # escolha da loja vale sobre o automático
     await _commit_produto(db, ator.loja_id)
     return await _detalhe(db, produto)
 
@@ -580,6 +582,7 @@ async def atualizar_opcao(
         opcao.preco_extra = dados.preco_extra
     if dados.disponivel is not None:
         opcao.disponivel = dados.disponivel
+        opcao.esgotado_auto = False
     await _commit(db, ator.loja_id)
     return opcao
 

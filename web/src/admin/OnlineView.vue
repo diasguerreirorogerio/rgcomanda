@@ -37,7 +37,9 @@ function mensagem(e: unknown): string {
 
 /** "5" ou "5,50" → "5.50" */
 function normalizarValor(v: string): string | null {
-  const t = v.trim().replace(/\./g, '').replace(',', '.')
+  const bruto = v.trim()
+  // "1.234,56" (digitado) ou "5.50" (vindo da API)
+  const t = bruto.includes(',') ? bruto.replace(/\./g, '').replace(',', '.') : bruto
   if (!/^\d+(\.\d{1,2})?$/.test(t)) return null
   return Number(t).toFixed(2)
 }

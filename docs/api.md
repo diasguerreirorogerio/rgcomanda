@@ -278,6 +278,30 @@ Ele não aparece em Mesas e QR. O link de divulgação é `/p/<slug>`.
   `entrega`, `bairros[{nome, taxa}]`, `pedido_minimo`, `tempo_retirada_min`,
   `tempo_entrega_min`, `pagamento` (`pix` | `na_entrega`). Devolve `link`.
 
+### Estoque com ficha técnica (dono, gerente)
+
+- `GET/POST /admin/estoque/insumos`, `PATCH/DELETE /admin/estoque/insumos/{id}`:
+  `nome`, `unidade` (`un`, `kg`, `g`, `l`, `ml`), `estoque_minimo`, `ativo`.
+  A saída traz `saldo`, `baixo` e `em_uso`. Insumo com movimentos não é
+  excluído (`insumo_com_historico`): desative.
+- `POST /admin/estoque/insumos/{id}/movimentos` `{tipo: entrada|perda|contagem,
+  quantidade, motivo}`. Perda exige motivo; contagem define o saldo.
+- `GET /admin/estoque/movimentos?insumo_id=&limite=`: histórico com saldo
+  depois de cada movimento (entrada, perda, contagem, baixa, estorno).
+- `GET/PUT /admin/estoque/produtos/{id}/ficha` e `/admin/estoque/opcoes/{id}/ficha`:
+  `[{insumo_id, quantidade}]`, consumo por unidade (ou por kg) do produto, ou
+  por item com a opção. `GET /admin/estoque/fichas` lista quem tem ficha.
+
+Regras:
+- O pedido baixa o estoque dos itens com ficha; se não houver saldo, o item
+  volta com `sem_estoque` (409 `itens_invalidos`) e nada é baixado.
+- Cancelar item ou pedido devolve exatamente o que foi baixado.
+- Produto ou opção cuja ficha não cabe no saldo fica indisponível sozinho
+  (`esgotado_auto`) e volta quando o estoque é reposto. Indisponível marcado à
+  mão pela loja não é religado. Insumo desativado não trava nada.
+- Ao cruzar o mínimo, a equipe recebe `estoque.baixo` no tempo real.
+- Produtos sem ficha técnica não mexem no estoque.
+
 ### Tempo real
 
 Os avisos são curtos; quem recebe recarrega o estado pela API (e sempre

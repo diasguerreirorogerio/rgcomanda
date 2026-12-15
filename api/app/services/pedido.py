@@ -45,6 +45,7 @@ from app.schemas.pedido import (
     SessaoSaida,
     item_saida,
 )
+from app.services import estoque
 from app.services.cardapio import dentro_do_horario
 from app.services.chamados import tipos_abertos
 from app.services.eventos import publicar, registrar
@@ -375,7 +376,7 @@ async def criar_pedido(
             raise
         return await _devolver_existente(db, existente, ponto)
 
-    db.add_all(
+    novos = [
         PedidoItem(
             loja_id=loja.id,
             pedido_id=pedido.id,
@@ -390,8 +391,24 @@ async def criar_pedido(
             setor_preparo=i.produto.setor_preparo,
         )
         for i in itens
-    )
+    ]
+    db.add_all(novos)
     await db.flush()
+    baixa = await estoque.baixar(
+        db,
+        loja.id,
+        [
+            estoque.Linha(
+                indice=n,
+                item_id=pi.id,
+                produto_id=i.produto.id,
+                opcao_ids=[uuid.UUID(a["opcao_id"]) for a in i.adicionais],
+                quantidade=i.quantidade,
+                nome=i.produto.nome,
+            )
+            for n, (i, pi) in enumerate(zip(itens, novos, strict=True))
+        ],
+    )
     if entrada.nome_cliente and not sessao.nome_cliente:
         sessao.nome_cliente = entrada.nome_cliente
     if pedido.status == "recebido":
@@ -414,6 +431,7 @@ async def criar_pedido(
         },
     )
     await db.commit()
+    await estoque.avisar(loja.id, baixa)
     await avisar_pedido(pedido, ponto.id, "pedido.criado")
     return pedido, sessao, True
 

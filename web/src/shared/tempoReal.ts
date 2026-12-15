@@ -19,6 +19,10 @@ export interface AvisoEquipe {
   numero?: number
   chamado?: string
   identificador?: string
+  /** estoque.baixo */
+  nome?: string
+  saldo?: string
+  unidade?: string
 }
 
 export type EstadoConexao = 'conectando' | 'conectado' | 'desconectado'
