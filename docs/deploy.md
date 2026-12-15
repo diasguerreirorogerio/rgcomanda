@@ -171,6 +171,15 @@ Os logs da API são JSON, com `loja_id`, `sessao_id` e `pedido_id`.
 **Nunca rode `docker compose down -v`**: o `-v` apaga os volumes, ou seja, o
 banco e as fotos.
 
+### Impressão automática na cozinha
+
+No painel da cozinha, o botão **🖨 Imprimir sozinho** imprime cada pedido novo
+em 80 mm. Ligue em **um aparelho só**, senão cada pedido sai em todas as
+impressoras. Para não aparecer a janela de impressão a cada pedido, abra o
+Chrome desse computador com a opção `--kiosk-printing` (atalho do Windows:
+botão direito › Propriedades › Destino, acrescente ` --kiosk-printing` no fim)
+e deixe a impressora térmica como padrão.
+
 ## 11. Segurança aplicada
 
 - HTTPS com certificado automático (Caddy + Let's Encrypt) e HSTS.

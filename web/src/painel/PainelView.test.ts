@@ -134,4 +134,20 @@ describe('painel da cozinha', () => {
     expect(w.findAll('.coluna')[0].text()).toContain('Mesa 04')
     expect(w.get('.conexao').text()).toContain('Ao vivo')
   })
+
+  it('impressão automática imprime só os pedidos novos', async () => {
+    const print = vi.fn()
+    vi.stubGlobal('print', print)
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    const w = await montar()
+    const botao = w.findAll('button').find((b) => b.text().includes('Imprimir sozinho'))!
+    await botao.trigger('click')
+    expect(localStorage.getItem('rgc:painel:impressao-auto')).toBeTruthy()
+    lista = [...lista, pedido('p4', 'recebido')]
+    sockets[0].onmessage!({ data: JSON.stringify({ tipo: 'pedido.criado', status: 'recebido' }) })
+    await vi.advanceTimersByTimeAsync(200)
+    vi.useRealTimers()
+    await flushPromises()
+    expect(print).toHaveBeenCalledTimes(1) // p4 só; os que já estavam na tela não
+  })
 })
