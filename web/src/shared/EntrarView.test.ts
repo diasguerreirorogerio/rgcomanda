@@ -11,7 +11,12 @@ function loginOk(perfil: string) {
 }
 
 async function entrarComo(perfil: string, redirect?: string) {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(loginOk(perfil)))
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url === '/api/auth/login' ? loginOk(perfil) : new Response('{}', { status: 503 }),
+    ),
+  )
   const router = criarRouter(createMemoryHistory())
   router.push({ name: 'entrar', query: redirect ? { redirect } : {} })
   await router.isReady()

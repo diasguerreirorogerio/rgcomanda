@@ -50,6 +50,7 @@ Edite com `sudo nano .env` e ajuste **todos** os itens abaixo:
 | `SUPERADMIN_EMAIL` / `SUPERADMIN_SENHA` | seu acesso à área `/plataforma` |
 | `PIX_PROVIDER_PADRAO` | `efi` para Pix com confirmação automática, ou deixe `fake` |
 | `SMTP_*` | opcional: servidor de e-mail para o "Esqueci minha senha" (veja a seção 10) |
+| `CADASTRO_ABERTO` | `true` para lojas se cadastrarem sozinhas em `/cadastro` (veja a seção 6) |
 
 Gerar os segredos:
 
@@ -109,6 +110,34 @@ sudo docker compose exec api python -m app.cli proteger-exemplo
 
 Ou suspenda a loja em `/plataforma`.
 
+### Cadastro pelo próprio dono
+
+Com `CADASTRO_ABERTO=true` no `.env`, a tela de login mostra **Cadastre sua
+loja** (`https://SEU-DOMINIO/cadastro`). O dono informa o nome da loja, o
+endereço (slug), os próprios dados e aceita os termos. A loja nasce no plano
+Free, com 10 mesas, balcão e cardápio de exemplo, e o dono já entra no
+`/admin`. Cada IP cria no máximo 3 lojas por hora. Você muda o plano depois
+em `/plataforma`.
+
+### Mensalidades
+
+Em `/plataforma`, seção **Cobrança das lojas**:
+
+1. Defina o valor mensal de cada plano (zero = sem cobrança), o dia do
+   vencimento e a tolerância em dias.
+2. Configure o Pix **da plataforma**, onde as lojas pagam: Pix estático (você
+   confere o extrato e clica em **marcar paga**) ou Efí (confirma sozinho).
+   Na Efí, use uma **chave Pix diferente** das chaves das lojas: a Efí aceita
+   um único webhook por chave. Clique em **Testar Pix** para cadastrar o
+   webhook.
+3. O worker gera a fatura do mês todo dia às 06h20 (Brasília). O mês em que
+   a loja foi criada não é cobrado. **Gerar faturas agora** faz o mesmo na
+   hora.
+4. O dono paga em **Admin › Assinatura**. Depois do vencimento mais a
+   tolerância, os pedidos pelo QR daquela loja ficam bloqueados (o cliente vê
+   "chame o atendente"); a equipe continua entrando e lançando pedidos.
+   Pagar libera na hora.
+
 ## 7. Backups
 
 O script `scripts/backup.sh` salva o banco (`pg_dump`) e as fotos dos
@@ -142,6 +171,30 @@ sudo scripts/restaurar.sh /var/backups/rgcomanda/banco-AAAAMMDD-HHMMSS.dump \
 
 O script pede confirmação, para a API, substitui **todo** o banco pelo backup
 e sobe a API de novo.
+
+### Trocar para um domínio próprio
+
+Para sair do `sslip.io` e usar, por exemplo, `app.rgcomanda.com.br`:
+
+1. No painel do seu domínio, crie um registro **A** de `app` apontando para o
+   IP da VPS e espere propagar (`ping app.rgcomanda.com.br` deve responder o
+   IP).
+2. No `.env`, troque `DOMINIO`, `PUBLIC_BASE_URL` e `CORS_ORIGINS` pelo novo
+   endereço (com `https://` nos dois últimos).
+3. Aplique:
+   ```bash
+   sudo docker compose up -d
+   ```
+   O Caddy emite o certificado HTTPS do domínio novo sozinho em até um
+   minuto. Se o HTTPS fica num proxy próprio (Nginx, outro Caddy), troque o
+   domínio lá também.
+4. **Reimprima os QR Codes** de todas as lojas: o endereço antigo está dentro
+   deles. Se quiser manter os QR antigos funcionando, deixe o domínio antigo
+   apontando para a VPS e redirecione-o para o novo no proxy.
+5. **Pix:** em cada loja com Efí e na cobrança da plataforma, clique em
+   **Testar** de novo, para a Efí passar a avisar o endereço novo.
+6. Os usuários entram de novo no endereço novo (as sessões ficam presas ao
+   domínio antigo).
 
 ## 8. Atualizar
 

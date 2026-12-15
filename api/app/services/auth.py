@@ -172,6 +172,11 @@ async def revogar_sessoes_do_usuario(db: AsyncSession, usuario_id: uuid.UUID) ->
 RESET_MINUTOS = 30
 
 
+def _recusar_exemplo(senha: str) -> None:
+    if senha == SENHA_EXEMPLO:
+        raise ErroApi("senha_fraca", "Esta senha é pública. Escolha outra.", 400)
+
+
 async def _buscar_usuario(
     db: AsyncSession, loja_slug: str | None, email: str
 ) -> tuple[Usuario | None, Loja | None]:
@@ -209,6 +214,7 @@ async def trocar_senha(
         raise ErroApi("senha_atual_incorreta", "A senha atual não confere.", 400)
     if atual == nova:
         raise ErroApi("senha_igual", "A nova senha precisa ser diferente da atual.", 400)
+    _recusar_exemplo(nova)
     usuario.senha_hash = hash_senha(nova)
     await revogar_sessoes_do_usuario(db, usuario.id)
     saida, refresh = await _emitir(db, usuario, loja, familia=uuid.uuid4())
@@ -262,6 +268,7 @@ async def redefinir_senha(db: AsyncSession, token: str, nova: str) -> None:
             "Este link de redefinição não vale mais. Peça um novo.",
             400,
         )
+    _recusar_exemplo(nova)
     usuario = await db.get(Usuario, pedido.usuario_id)
     if usuario is None or not usuario.ativo:
         raise ErroApi("link_invalido", "Este link de redefinição não vale mais. Peça um novo.", 400)

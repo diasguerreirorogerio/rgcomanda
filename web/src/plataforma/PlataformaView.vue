@@ -4,6 +4,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { api, ErroApi } from '@/shared/api'
 import AreaInterna from '@/shared/components/AreaInterna.vue'
 import { formatarDataHora } from '@/shared/formato'
+import CobrancaPainel from './CobrancaPainel.vue'
 import { gerarSlug } from './slug'
 
 type Plano = 'free' | 'basico' | 'pro'
@@ -16,6 +17,7 @@ interface Loja {
   endereco: string | null
   plano: Plano
   ativo: boolean
+  bloqueada?: boolean
   criado_em: string
   dono: { nome: string; email: string } | null
   uso: { pedidos_mes: number; pedidos_mes_anterior: number; usuarios: number; pontos: number }
@@ -226,6 +228,7 @@ onMounted(carregar)
           <td class="num">{{ l.uso.pedidos_mes_anterior }}</td>
           <td>
             <span class="status">{{ l.ativo ? '● Ativa' : '⏸ Suspensa' }}</span>
+            <span v-if="l.bloqueada" class="bloqueada"><br />⚠ Mensalidade atrasada: QR bloqueado</span>
             <button v-if="l.ativo" type="button" class="link perigo" @click="alterar(l, { ativo: false })">suspender</button>
             <button v-else type="button" class="link" @click="alterar(l, { ativo: true })">reativar</button>
           </td>
@@ -233,10 +236,16 @@ onMounted(carregar)
       </tbody>
     </table>
     <p v-if="!lojas.length" class="vazio">Nenhuma loja ainda. Crie a primeira.</p>
+
+    <CobrancaPainel @mudou="carregar" />
   </AreaInterna>
 </template>
 
 <style scoped>
+.bloqueada {
+  color: #b91c1c;
+  font-size: 0.875rem;
+}
 .topo {
   display: flex;
   justify-content: space-between;

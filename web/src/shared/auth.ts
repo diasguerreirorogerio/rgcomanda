@@ -24,7 +24,7 @@ export interface UsuarioSessao {
   loja: LojaResumo | null
 }
 
-interface TokenSaida {
+export interface TokenSaida {
   access_token: string
   expira_em: string
   usuario: UsuarioSessao
@@ -90,5 +90,15 @@ export const useAuth = defineStore('auth', () => {
     aplicar(t)
   }
 
-  return { token, usuario, autenticado, entrar, renovar, sair, limpar, trocarSenha }
+  return {
+    token,
+    usuario,
+    autenticado,
+    entrar,
+    renovar,
+    sair,
+    limpar,
+    trocarSenha,
+    aplicarToken: aplicar,
+  }
 })

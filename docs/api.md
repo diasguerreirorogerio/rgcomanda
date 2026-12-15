@@ -49,6 +49,14 @@ esse cookie.
 | POST | `/api/auth/refresh` | Troca o cookie por um novo access token e um novo cookie. Reusar um refresh já trocado revoga toda a família (todas as sessões daquele login). |
 | POST | `/api/auth/logout` | Revoga a família do cookie e o apaga. 204. |
 | GET | `/api/auth/me` | Usuário do token. |
+| POST | `/api/auth/senha` | `{senha_atual, nova_senha}` (mín. 8). Troca a própria senha, derruba as outras sessões e devolve token e cookie novos. Erros: `senha_atual_incorreta`, `senha_igual`, `senha_fraca`. |
+| POST | `/api/auth/esqueci` | `{loja?, email}`. Sempre 204 (não revela se a conta existe). Envia por e-mail um link `/redefinir-senha?token=` válido por 30 min. Limite: 5/min por IP e 3/min por e-mail. |
+| POST | `/api/auth/redefinir` | `{token, nova_senha}`. Uso único; pedir outro link invalida o anterior. Erro: `link_invalido`. 204. |
+| GET | `/api/cadastro` | `{aberto, precos}`: se o cadastro público está ligado (`CADASTRO_ABERTO`). |
+| POST | `/api/cadastro` | `{loja_nome, slug, telefone?, dono_nome, email, senha, aceite_termos: true}`. Cria loja free com 10 mesas, balcão e cardápio de exemplo e devolve o login do dono (201). Erros: `cadastro_fechado` (403), `slug_em_uso` (409). Limite: 3/hora por IP. |
+
+Fora de `APP_ENV=dev`, o login com a senha de exemplo `rgcomanda123` é
+recusado com `senha_padrao` (403).
 
 Resposta de login/refresh:
 
@@ -434,6 +442,30 @@ CSV para Excel (separador `;`, vírgula decimal, UTF-8 com BOM).
 
 Loja suspensa: a equipe não entra (tokens param na hora) e os QR Codes
 respondem "QR não ativo". O superadmin entra sem informar loja.
+
+### Assinatura das lojas
+
+| Método | Rota | |
+|---|---|---|
+| GET/PUT | `/plataforma/cobranca` | preços por plano, dia de vencimento (1 a 28), tolerância em dias e Pix da plataforma (`desligado`, `estatico` ou `psp`; credenciais cifradas, nunca devolvidas) |
+| POST | `/plataforma/cobranca/testar` | confere as credenciais; na Efí cadastra o webhook |
+| GET | `/plataforma/faturas?status=&loja_id=` | faturas com nome da loja e se ela está bloqueada |
+| POST | `/plataforma/faturas/{id}/pagar` | confirmação manual (idempotente) |
+| POST | `/plataforma/faturas/{id}/cancelar` | perdoa a fatura |
+| POST | `/plataforma/faturas/gerar` | roda já o job diário (faturas do mês e bloqueios) |
+| GET | `/admin/assinatura` | (dono, gerente) plano, valor, bloqueio e faturas da loja |
+| POST | `/admin/assinatura/faturas/{id}/pix` | gera (ou reaproveita) o Pix da fatura, válido por 24 h |
+| GET | `/admin/assinatura/faturas/{id}` | situação, para acompanhar a confirmação |
+| POST | `/webhooks/pix-plataforma/{psp}` | aviso do PSP da plataforma; confirma pela consulta |
+
+Regras:
+- O worker gera, todo dia, a fatura do mês para lojas ativas em plano com
+  preço maior que zero. O mês em que a loja foi criada não é cobrado.
+- Fatura em aberto depois do vencimento mais a tolerância bloqueia os pedidos
+  pelo QR (`pedidos_indisponiveis`, 409; `GET /publico/{qr}` traz
+  `loja.indisponivel: true`). A equipe continua entrando e lançando pedidos.
+- Pagar (Pix confirmado pelo PSP, confirmação manual ou cancelamento) libera
+  na hora, se não houver outra fatura atrasada.
 
 ## Isolamento entre lojas
 

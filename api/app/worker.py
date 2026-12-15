@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.logs import configurar_logs
 from app.models import Loja
-from app.services import pix
+from app.services import assinatura, pix
 from app.services.sessao import expirar_sessoes_inativas
 from app.tenancy import ativar_loja
 
@@ -87,12 +87,32 @@ async def startup(ctx: dict[str, Any]) -> None:
     log.info("worker_iniciado")
 
 
+async def cobrar_assinaturas(ctx: dict[str, Any]) -> dict[str, int]:
+    """Faturas do mês e bloqueio por atraso (uma vez por dia)."""
+    async with SessionLocal() as db:
+        r = await assinatura.cobrar(db)
+    if any(r.values()):
+        log.info("assinaturas_cobradas", extra=r)
+    return r
+
+
+async def conciliar_faturas(ctx: dict[str, Any]) -> int:
+    async with SessionLocal() as db:
+        pagas = await assinatura.conciliar(db)
+    if pagas:
+        log.info("faturas_conciliadas", extra={"pagas": pagas})
+    return pagas
+
+
 class WorkerSettings:
-    functions = [ping, expirar_sessoes, conciliar_pix]
+    functions = [ping, expirar_sessoes, conciliar_pix, cobrar_assinaturas, conciliar_faturas]
     cron_jobs = [
         cron(heartbeat, second=0),
         cron(expirar_sessoes, minute=set(range(0, 60, 10)), second=30),
         cron(conciliar_pix, minute=set(range(0, 60, 2)), second=15),
+        cron(conciliar_faturas, minute=set(range(1, 60, 2)), second=45),
+        # 06:20 em Brasília (09:20 UTC); roda de novo às 18:20 por segurança.
+        cron(cobrar_assinaturas, hour={9, 21}, minute=20, second=0),
     ]
     on_startup = startup
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)

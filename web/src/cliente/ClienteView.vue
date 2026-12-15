@@ -501,7 +501,10 @@ onBeforeUnmount(() => {
       <p v-if="aviso" class="aviso-pronto" role="alert" @click="aviso = null">🔔 {{ aviso }}</p>
       <p v-if="erroChamado" class="erro-chamado" role="alert">⚠ {{ erroChamado }}</p>
 
-      <p v-if="!info.loja.aberta" class="aviso-fechada" role="status">
+      <p v-if="info.loja.indisponivel" class="aviso-fechada" role="status">
+        Os pedidos pelo QR Code estão indisponíveis no momento. Chame o atendente para pedir.
+      </p>
+      <p v-else-if="!info.loja.aberta" class="aviso-fechada" role="status">
         A loja está fechada agora. Você pode ver o cardápio, mas os pedidos voltam no horário de
         atendimento.
       </p>

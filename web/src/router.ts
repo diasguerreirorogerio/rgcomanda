@@ -37,6 +37,11 @@ export const routes: RouteRecordRaw[] = [
   },
   { path: '/entrar', name: 'entrar', component: () => import('./shared/EntrarView.vue') },
   {
+    path: '/cadastro',
+    name: 'cadastro',
+    component: () => import('./shared/CadastroView.vue'),
+  },
+  {
     path: '/esqueci-senha',
     name: 'esqueci-senha',
     component: () => import('./shared/SenhaView.vue'),
@@ -128,6 +133,11 @@ export const routes: RouteRecordRaw[] = [
         path: 'config',
         name: 'admin-config',
         component: () => import('./admin/ConfigView.vue'),
+      },
+      {
+        path: 'assinatura',
+        name: 'admin-assinatura',
+        component: () => import('./admin/AssinaturaView.vue'),
       },
     ],
   },

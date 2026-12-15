@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_db
 from app.erros import ErroApi
 from app.models import Loja
-from app.services import pix
+from app.services import assinatura, pix
 from app.services.pagamento.base import ErroPsp
 from app.tenancy import ativar_loja
 
@@ -58,3 +58,37 @@ async def webhook_pix_sufixo(
 ) -> dict[str, Any]:
     """A Efí acrescenta `/pix` à URL cadastrada."""
     return await _receber(psp, loja_slug, request, db)
+
+
+# --- Mensalidades das lojas (Pix da plataforma) ---------------------------------------
+
+
+async def _receber_plataforma(psp: str, request: Request, db: AsyncSession) -> dict[str, Any]:
+    cfg = await assinatura.ler_config(db)
+    if cfg["pix"]["modo"] != "psp" or cfg["pix"]["psp"] != psp:
+        raise ErroApi("nao_encontrado", "Webhook não encontrado.", 404)
+    corpo = await request.body()
+    try:
+        txids = await assinatura.provider(cfg).validar_webhook(request, corpo)
+    except ErroPsp as e:
+        log.warning("webhook_plataforma_recusado", extra={"erro": str(e)})
+        raise ErroApi("webhook_invalido", str(e), 401) from None
+    resultado = {}
+    for txid in dict.fromkeys(txids[:MAX_TXIDS]):
+        resultado[txid] = await assinatura.processar_txid(db, txid)
+    log.info("webhook_plataforma", extra={"txids": resultado})
+    return {"ok": True, "recebidos": len(resultado)}
+
+
+@router.post("/pix-plataforma/{psp}")
+async def webhook_plataforma(
+    psp: str, request: Request, db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    return await _receber_plataforma(psp, request, db)
+
+
+@router.post("/pix-plataforma/{psp}/pix", include_in_schema=False)
+async def webhook_plataforma_sufixo(
+    psp: str, request: Request, db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    return await _receber_plataforma(psp, request, db)

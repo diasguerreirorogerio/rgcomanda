@@ -48,6 +48,7 @@ describe('plataforma', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string, init: RequestInit = {}) => {
+        if (url.includes('/cobranca') || url.includes('/faturas')) return json({}, 503)
         const corpo = init.body ? JSON.parse(init.body as string) : null
         chamadas.push([url, init.method, corpo])
         if (init.method === 'POST')
@@ -87,6 +88,7 @@ describe('plataforma', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string, init: RequestInit = {}) => {
+        if (url.includes('/cobranca') || url.includes('/faturas')) return json({}, 503)
         const corpo = init.body ? JSON.parse(init.body as string) : null
         chamadas.push([url, init.method, corpo])
         if (init.method === 'PATCH') return json(loja({ ...corpo, cnpj: corpo.cnpj || null }))
@@ -108,5 +110,71 @@ describe('plataforma', () => {
     expect(w.find('form.edicao').exists()).toBe(false)
     expect(w.text()).toContain('(62) 3333-4444 · Rua 1, 100')
     expect(w.text()).toContain('Dados de "Pão Quente Centro" salvos')
+  })
+})
+
+describe('cobrança das lojas', () => {
+  it('salva preços e Pix sem devolver segredos e marca fatura paga', async () => {
+    const enviados: [string, string | undefined, unknown][] = []
+    const cobranca = {
+      precos: { free: '0.00', basico: '49.90', pro: '99.90' },
+      dia_vencimento: 10,
+      tolerancia_dias: 7,
+      pix: {
+        modo: 'estatico',
+        psp: 'efi',
+        chave: 'plataforma@x.com',
+        nome_recebedor: 'RG',
+        cidade: 'Goiania',
+        credenciais: {},
+        url_webhook: null,
+        ativo: true,
+      },
+      psps: [{ id: 'efi', nome: 'Efí' }],
+    }
+    const fatura = {
+      id: 'f1',
+      loja_nome: 'Pão Quente',
+      loja_slug: 'pao-quente',
+      loja_bloqueada: true,
+      competencia: '2026-12-01',
+      plano: 'basico',
+      valor: '49.90',
+      vencimento: '2026-12-10',
+      status: 'aberta',
+      vencida: true,
+      modo: 'estatico',
+      pago_em: null,
+      pago_manual: false,
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        const corpo = init.body ? JSON.parse(init.body as string) : null
+        if (init.method) enviados.push([url, init.method, corpo])
+        if (url === '/api/plataforma/cobranca') return json(cobranca)
+        if (url.startsWith('/api/plataforma/faturas/f1/pagar')) return json({ ...fatura, status: 'paga' })
+        if (url.startsWith('/api/plataforma/faturas')) return json([fatura])
+        return json([])
+      }),
+    )
+    vi.stubGlobal('confirm', () => true)
+    const w = await montar()
+    expect(w.text()).toContain('QR bloqueado')
+    expect((w.get('input[name=preco-basico]').element as HTMLInputElement).value).toBe('49,90')
+
+    await w.get('input[name=preco-pro]').setValue('120,50')
+    await w.get('form.config').trigger('submit')
+    await flushPromises()
+    const put = enviados.find(([u, m]) => u === '/api/plataforma/cobranca' && m === 'PUT')!
+    expect(put[2]).toMatchObject({
+      precos: { free: '0.00', basico: '49.90', pro: '120.50' },
+      pix: { modo: 'estatico', chave: 'plataforma@x.com' },
+    })
+
+    const marcar = w.findAll('button').find((b) => b.text() === 'marcar paga')!
+    await marcar.trigger('click')
+    await flushPromises()
+    expect(enviados.some(([u, m]) => u === '/api/plataforma/faturas/f1/pagar' && m === 'POST')).toBe(true)
   })
 })

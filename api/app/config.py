@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     jwt_refresh_dias: int = 14
     fernet_key: str = ""
 
+    # Cadastro público de lojas em /cadastro (plano free). Desligado por padrão.
+    cadastro_aberto: bool = False
+
     storage_backend: Literal["local", "s3"] = "local"
     storage_path: str = "uploads"
     s3_endpoint: str = ""

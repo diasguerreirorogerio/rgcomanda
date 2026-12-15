@@ -38,6 +38,8 @@ class Loja(IdMixin, TimestampMixin, Base):
     cor_primaria: Mapped[str] = mapped_column(String(7), server_default="#C2410C")
     fuso: Mapped[str] = mapped_column(String(40), server_default="America/Sao_Paulo")
     ativo: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    # Pedidos pelo QR bloqueados por mensalidade em atraso ("inadimplencia").
+    bloqueio: Mapped[str | None] = mapped_column(String(30))
     plano: Mapped[str] = mapped_column(String(10), server_default="free")
     config: Mapped[dict[str, Any]] = mapped_column(
         JSONB, server_default=text("'{}'::jsonb"), default=dict
