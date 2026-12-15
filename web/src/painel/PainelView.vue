@@ -71,6 +71,7 @@ async function carregar(): Promise<void> {
     amarelo.value = r.alerta_amarelo_min
     vermelho.value = r.alerta_vermelho_min
     setores.value = r.setores
+    termicas.value = r.impressoras ?? 0
     erro.value = null
     void imprimirFila()
   } catch (e) {
@@ -158,6 +159,18 @@ function alternarImpressao(): void {
 }
 
 let imprimindoFila = false
+const termicas = ref(0)
+const reimpresso = ref<string | null>(null)
+async function reimprimirTermica(p: PedidoPainel): Promise<void> {
+  try {
+    await api(`/painel/pedidos/${p.id}/reimprimir`, { method: 'POST' })
+    reimpresso.value = p.id
+    setTimeout(() => (reimpresso.value = null), 3000)
+  } catch (e) {
+    erro.value = e instanceof ErroApi ? e.message : 'Não foi possível reimprimir.'
+  }
+}
+
 async function imprimirFila(): Promise<void> {
   if (imprimindoFila) return
   imprimindoFila = true
@@ -303,7 +316,22 @@ onBeforeUnmount(() => {
               >
                 ↩
               </button>
-              <button type="button" :aria-label="`Imprimir pedido ${p.numero}`" @click="imprimir(p)">🖨</button>
+              <button
+                v-if="termicas"
+                type="button"
+                :aria-label="`Reimprimir pedido ${p.numero} na impressora térmica`"
+                @click="reimprimirTermica(p)"
+              >
+                {{ reimpresso === p.id ? '✓' : '🖨' }}
+              </button>
+              <button
+                v-else
+                type="button"
+                :aria-label="`Imprimir pedido ${p.numero}`"
+                @click="imprimir(p)"
+              >
+                🖨
+              </button>
             </footer>
           </article>
         </section>

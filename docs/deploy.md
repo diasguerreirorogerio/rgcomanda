@@ -267,6 +267,45 @@ Chrome desse computador com a opção `--kiosk-printing` (atalho do Windows:
 botão direito › Propriedades › Destino, acrescente ` --kiosk-printing` no fim)
 e deixe a impressora térmica como padrão.
 
+### Impressão térmica direta (sem navegador)
+
+Para imprimir na impressora térmica (ESC/POS, 80 mm ou 58 mm) sem janela do
+navegador, use o programa `agente/rgcomanda_impressora.py`. Ele roda no
+computador da loja, busca os pedidos novos pela internet e imprime cada um, com
+os itens só dos setores escolhidos (ex.: uma impressora na cozinha, outra no
+bar). Usa só Python 3.9 ou mais novo, sem instalar pacotes (no Windows com
+impressora USB, `pip install pywin32`).
+
+1. Em **Admin › Impressoras**, crie a impressora, marque os setores e copie o
+   comando com o token (ele aparece uma vez só; se perder, use **Gerar outro
+   token**).
+2. Baixe o programa no computador da loja:
+   `https://raw.githubusercontent.com/<usuário>/rgcomanda/main/agente/rgcomanda_impressora.py`
+3. Teste com `--tela` (mostra o pedido no terminal, sem imprimir) e depois
+   escolha a saída:
+
+```bash
+# Impressora de rede (porta 9100)
+python3 rgcomanda_impressora.py --url https://<domínio> --token rgci_... --tcp 192.168.0.50:9100
+# Linux com impressora USB
+python3 rgcomanda_impressora.py --url https://<domínio> --token rgci_... --arquivo /dev/usb/lp0
+# Windows, pelo nome da impressora instalada
+py rgcomanda_impressora.py --url https://<domínio> --token rgci_... --windows "POS-80"
+```
+
+Para iniciar junto com o computador:
+- **Linux:** um serviço systemd com `Restart=always` e
+  `Environment=RGCOMANDA_TOKEN=rgci_...` (assim o token não fica na linha de
+  comando).
+- **Windows:** Agendador de Tarefas › Criar tarefa › Disparador "Ao fazer
+  logon" › Ação `py` com os argumentos acima.
+
+O pedido só é marcado como impresso depois que a impressora aceita os dados;
+se a impressora ou a internet cair, ele sai quando voltar. No painel da cozinha,
+o botão 🖨 do cartão manda o pedido de novo para as impressoras térmicas. Com
+impressora térmica cadastrada, não use também o "Imprimir sozinho" do painel,
+senão o pedido sai duas vezes.
+
 ## 11. Segurança aplicada
 
 - HTTPS com certificado automático (Caddy + Let's Encrypt) e HSTS.

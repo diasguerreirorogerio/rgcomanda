@@ -33,6 +33,8 @@ export interface RespostaPainel {
   alerta_vermelho_min: number
   setores: string[]
   agora: string
+  /** Impressoras térmicas ativas (agente local). */
+  impressoras?: number
 }
 
 export const COLUNAS = [

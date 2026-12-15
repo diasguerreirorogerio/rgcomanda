@@ -28,6 +28,7 @@ from app.routers import (
     cadastro,
     caixa,
     health,
+    impressao,
     painel,
     plataforma,
     publico,
@@ -91,6 +92,9 @@ def create_app() -> FastAPI:
         cadastro.router,
         webhooks.router,
         tempo_real.router,
+        impressao.router_admin,
+        impressao.router_agente,
+        impressao.router_painel,
     ):
         app.include_router(r, prefix="/api")
     _montar_arquivos(app, s)

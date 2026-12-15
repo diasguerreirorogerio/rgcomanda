@@ -541,6 +541,20 @@ Regras:
 - Pagar (Pix confirmado pelo PSP, confirmação manual ou cancelamento) libera
   na hora, se não houver outra fatura atrasada.
 
+### Impressão térmica direta
+
+| Método | Rota | |
+|---|---|---|
+| GET/POST | `/admin/impressoras` | (dono, gerente) lista e cria; o `POST` devolve o `token` (`rgci_...`) uma única vez, só o hash fica no banco |
+| PATCH/DELETE | `/admin/impressoras/{id}` | nome, setores (vazio = todos), colunas (32 a 64), ativo |
+| POST | `/admin/impressoras/{id}/token` | gera outro token; o anterior para de funcionar |
+| POST | `/painel/pedidos/{id}/reimprimir` | manda o pedido de novo às impressoras térmicas |
+| GET | `/impressao/pendentes` | (agente, `Authorization: Bearer rgci_...`) pedidos ainda não impressos nesta impressora, das últimas 6 h, com os itens dos setores dela |
+| POST | `/impressao/confirmar` | (agente) `{ "pedidos": [ids], "agente": {...} }` marca como impressos |
+
+`GET /painel/pedidos` traz `impressoras`: quantas impressoras térmicas ativas a
+loja tem. Pedidos aguardando confirmação ou pagamento não são impressos.
+
 ## Isolamento entre lojas
 
 1. **Aplicação:** rotas de loja usam a dependência `db_loja`, que pega o
