@@ -66,3 +66,21 @@ class RefreshToken(IdMixin, Base):
     expira_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     usado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revogado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SenhaReset(IdMixin, Base):
+    """Pedido de "esqueci minha senha": guardamos só o hash do código enviado
+    por e-mail. Vale uma vez e por pouco tempo."""
+
+    __tablename__ = "senha_reset"
+    __table_args__ = (Index("ix_senha_reset_usuario_id", "usuario_id"),)
+
+    usuario_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("usuario.id", ondelete="CASCADE")
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    criado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()")
+    )
+    expira_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    usado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -84,3 +84,8 @@ def gerar_refresh_token() -> tuple[str, str]:
 
 def hash_refresh(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+# Senha dos usuários da loja de exemplo (seed de desenvolvimento). Está
+# publicada no guia, então fora de APP_ENV=dev o login com ela é recusado.
+SENHA_EXEMPLO = "rgcomanda123"

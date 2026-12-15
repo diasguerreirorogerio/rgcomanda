@@ -81,5 +81,14 @@ export const useAuth = defineStore('auth', () => {
     }
   }
 
-  return { token, usuario, autenticado, entrar, renovar, sair, limpar }
+  /** Troca a própria senha. As outras sessões caem; esta continua com um token novo. */
+  async function trocarSenha(senhaAtual: string, novaSenha: string) {
+    const t = await api<TokenSaida>('/auth/senha', {
+      method: 'POST',
+      json: { senha_atual: senhaAtual, nova_senha: novaSenha },
+    })
+    aplicar(t)
+  }
+
+  return { token, usuario, autenticado, entrar, renovar, sair, limpar, trocarSenha }
 })

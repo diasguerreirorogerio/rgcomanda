@@ -44,6 +44,13 @@ class Settings(BaseSettings):
     pix_provider_padrao: str = "fake"
 
     superadmin_email: str = ""
+    # E-mail (esqueci minha senha). Sem SMTP_HOST, o link vai só para o log.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_usuario: str = ""
+    smtp_senha: str = ""
+    smtp_remetente: str = ""
+    smtp_ssl: bool = False  # True para a porta 465; senão usa STARTTLS
     superadmin_senha: str = ""
 
     log_level: str = "INFO"

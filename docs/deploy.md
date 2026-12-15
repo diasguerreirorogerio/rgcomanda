@@ -49,6 +49,7 @@ Edite com `sudo nano .env` e ajuste **todos** os itens abaixo:
 | `POSTGRES_PASSWORD` | senha forte do banco |
 | `SUPERADMIN_EMAIL` / `SUPERADMIN_SENHA` | seu acesso à área `/plataforma` |
 | `PIX_PROVIDER_PADRAO` | `efi` para Pix com confirmação automática, ou deixe `fake` |
+| `SMTP_*` | opcional: servidor de e-mail para o "Esqueci minha senha" (veja a seção 10) |
 
 Gerar os segredos:
 
@@ -97,7 +98,16 @@ A resposta deve ser `{"status":"ok", ... "banco":"ok","redis":"ok"}`.
 3. O dono entra em `https://SEU-DOMINIO/admin`, ajusta o cardápio, configura o
    Pix e imprime os QR Codes em **Mesas e QR**.
 
-Em produção o sistema **não** cria a loja de exemplo "Pão Quente".
+Em produção o sistema **não** cria a loja de exemplo "Pão Quente". Se ela já
+existe no banco (por exemplo, porque o servidor rodou antes com `APP_ENV=dev`),
+fora de `dev` o login com a senha de exemplo `rgcomanda123` é recusado. Para
+gerar senhas novas para os usuários dela:
+
+```bash
+sudo docker compose exec api python -m app.cli proteger-exemplo
+```
+
+Ou suspenda a loja em `/plataforma`.
 
 ## 7. Backups
 
@@ -170,6 +180,23 @@ Os logs da API são JSON, com `loja_id`, `sessao_id` e `pedido_id`.
 
 **Nunca rode `docker compose down -v`**: o `-v` apaga os volumes, ou seja, o
 banco e as fotos.
+
+### Senhas
+
+- Cada usuário troca a própria senha em **Minha senha**, no topo das áreas
+  internas. Os outros aparelhos conectados com a senha antiga são
+  desconectados.
+- **Esqueci minha senha**, na tela de login, envia um link válido por 30
+  minutos. Precisa de um servidor de e-mail nas variáveis `SMTP_*` (Gmail com
+  senha de app, Brevo, Amazon SES, Zoho etc.). Sem SMTP, nenhum e-mail sai (em `dev`
+  o link aparece no log da API).
+- O dono ou gerente redefine a senha da equipe em **Admin › Usuários**.
+- Sem e-mail configurado, gere uma senha nova pelo servidor:
+
+```bash
+sudo docker compose exec api python -m app.cli nova-senha SLUG-DA-LOJA email@da.pessoa
+sudo docker compose exec api python -m app.cli nova-senha --superadmin seu@email
+```
 
 ### Impressão automática na cozinha
 

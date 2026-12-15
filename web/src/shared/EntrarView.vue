@@ -81,6 +81,11 @@ async function enviar() {
       <button type="submit" class="primario" :disabled="enviando">
         {{ enviando ? 'Entrando…' : 'Entrar' }}
       </button>
+      <RouterLink
+        class="esqueci"
+        :to="{ name: 'esqueci-senha', query: plataforma ? { plataforma: '1' } : {} }"
+        >Esqueci minha senha</RouterLink
+      >
     </form>
   </main>
   <RodapeMarca />
@@ -105,6 +110,10 @@ label {
   display: grid;
   gap: 0.25rem;
   font-weight: 500;
+}
+.esqueci {
+  justify-self: center;
+  padding: 0.5rem;
 }
 .erro {
   margin: 0;
