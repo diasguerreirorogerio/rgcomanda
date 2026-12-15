@@ -1,18 +1,103 @@
 <script setup lang="ts">
 /** Revisão do carrinho e envio. Erros por item vindos do servidor ficam em destaque. */
+import { computed, reactive, watch } from 'vue'
 import { formatarReais } from '@/shared/formato'
 import { useCarrinho } from './carrinho'
-import { formatarQuantidade } from './centavos'
+import { deCentavos, formatarQuantidade, paraCentavos } from './centavos'
+import type { ConfigOnline, DadosEntrega } from './tipos'
 
-defineProps<{
+const props = defineProps<{
   enviando: boolean
   erro: string | null
   /** chave do item do carrinho → mensagem do servidor */
   errosItens: Record<string, string>
   pedeNome: boolean
+  /** Pedido online: retirada ou entrega, com os dados de contato. */
+  online?: ConfigOnline | null
 }>()
-const emit = defineEmits<{ fechar: []; enviar: [] }>()
+const emit = defineEmits<{ fechar: []; enviar: [entrega: DadosEntrega | null] }>()
 const carrinho = useCarrinho()
+
+// Dados de contato guardados só nesta aba (sessionStorage), para não
+// redigitar se a pessoa voltar ao cardápio.
+const CHAVE_CONTATO = 'rgc:contato'
+function lerContato(): Partial<DadosEntrega> {
+  try {
+    return JSON.parse(sessionStorage.getItem(CHAVE_CONTATO) ?? '{}') ?? {}
+  } catch {
+    return {}
+  }
+}
+const salvo = lerContato()
+const form = reactive({
+  modalidade: (salvo.modalidade ??
+    (props.online?.retirada === false ? 'entrega' : 'retirada')) as DadosEntrega['modalidade'],
+  nome: salvo.nome ?? '',
+  telefone: salvo.telefone ?? '',
+  endereco: salvo.endereco ?? '',
+  complemento: salvo.complemento ?? '',
+  bairro: salvo.bairro ?? '',
+  referencia: salvo.referencia ?? '',
+})
+if (props.online && !props.online[form.modalidade]) {
+  form.modalidade = props.online.retirada ? 'retirada' : 'entrega'
+}
+watch(form, () => {
+  try {
+    sessionStorage.setItem(CHAVE_CONTATO, JSON.stringify(form))
+  } catch {
+    /* modo privado: segue sem guardar */
+  }
+})
+
+const taxaCentavos = computed(() => {
+  if (!props.online || form.modalidade !== 'entrega') return 0
+  const b = props.online.bairros.find((x) => x.nome === form.bairro)
+  return b ? paraCentavos(b.taxa) : 0
+})
+const minimoCentavos = computed(() =>
+  props.online ? paraCentavos(props.online.pedido_minimo) : 0,
+)
+const abaixoDoMinimo = computed(() => paraCentavos(carrinho.total) < minimoCentavos.value)
+const totalComEntrega = computed(() =>
+  deCentavos(paraCentavos(carrinho.total) + taxaCentavos.value),
+)
+const digitos = computed(() => form.telefone.replace(/\D/g, ''))
+const faltando = computed<string | null>(() => {
+  if (!props.online) return null
+  if (form.nome.trim().length < 2) return 'Informe seu nome.'
+  if (digitos.value.length < 10 || digitos.value.length > 13)
+    return 'Informe um telefone com DDD.'
+  if (form.modalidade === 'entrega') {
+    if (!form.bairro) return 'Escolha o bairro.'
+    if (form.endereco.trim().length < 3) return 'Informe o endereço.'
+  }
+  return null
+})
+const prazo = computed(() =>
+  form.modalidade === 'entrega'
+    ? props.online?.tempo_entrega_min
+    : props.online?.tempo_retirada_min,
+)
+
+function enviar(): void {
+  if (!props.online) return emit('enviar', null)
+  if (faltando.value || abaixoDoMinimo.value) return
+  const entrega: DadosEntrega = {
+    modalidade: form.modalidade,
+    nome: form.nome.trim(),
+    telefone: form.telefone.trim(),
+  }
+  if (form.modalidade === 'entrega') {
+    Object.assign(entrega, {
+      endereco: form.endereco.trim(),
+      complemento: form.complemento.trim() || null,
+      bairro: form.bairro,
+      referencia: form.referencia.trim() || null,
+    })
+  }
+  emit('enviar', entrega)
+}
 </script>
 
 <template>
@@ -73,7 +158,74 @@ const carrinho = useCarrinho()
               @input="carrinho.definirObservacao(($event.target as HTMLTextAreaElement).value)"
             />
           </label>
-          <label class="campo">
+          <fieldset v-if="online" class="online">
+            <legend>Como você quer receber?</legend>
+            <div class="modalidades" role="radiogroup">
+              <label v-if="online.retirada" :class="{ ativo: form.modalidade === 'retirada' }">
+                <input v-model="form.modalidade" type="radio" value="retirada" />
+                🛍 Retirar no balcão
+              </label>
+              <label v-if="online.entrega" :class="{ ativo: form.modalidade === 'entrega' }">
+                <input v-model="form.modalidade" type="radio" value="entrega" />
+                🛵 Receber em casa
+              </label>
+            </div>
+            <p class="nota">Fica pronto em cerca de {{ prazo }} min.</p>
+            <label class="campo">
+              <span>Seu nome</span>
+              <input v-model="form.nome" maxlength="60" autocomplete="name" required />
+            </label>
+            <label class="campo">
+              <span>Celular com DDD</span>
+              <input
+                v-model="form.telefone"
+                type="tel"
+                inputmode="tel"
+                maxlength="20"
+                autocomplete="tel"
+                placeholder="(62) 99999-0000"
+                required
+              />
+            </label>
+            <template v-if="form.modalidade === 'entrega'">
+              <label class="campo">
+                <span>Bairro</span>
+                <select v-model="form.bairro" required>
+                  <option value="" disabled>Escolha o bairro</option>
+                  <option v-for="b in online.bairros" :key="b.nome" :value="b.nome">
+                    {{ b.nome }} · entrega {{ formatarReais(b.taxa) }}
+                  </option>
+                </select>
+              </label>
+              <label class="campo">
+                <span>Endereço (rua e número)</span>
+                <input
+                  v-model="form.endereco"
+                  maxlength="160"
+                  autocomplete="street-address"
+                  required
+                />
+              </label>
+              <label class="campo">
+                <span>Complemento (opcional)</span>
+                <input v-model="form.complemento" maxlength="80" />
+              </label>
+              <label class="campo">
+                <span>Ponto de referência (opcional)</span>
+                <input v-model="form.referencia" maxlength="120" />
+              </label>
+            </template>
+            <p class="nota">
+              {{
+                online.pagamento === 'pix'
+                  ? 'O pagamento é por Pix, logo depois de enviar.'
+                  : form.modalidade === 'entrega'
+                    ? 'Você paga ao receber.'
+                    : 'Você paga ao retirar.'
+              }}
+            </p>
+          </fieldset>
+          <label v-else class="campo">
             <span>Seu nome {{ pedeNome ? '(para chamarmos você)' : '(opcional)' }}</span>
             <input
               :value="carrinho.nomeCliente"
@@ -86,12 +238,31 @@ const carrinho = useCarrinho()
       </div>
       <footer v-if="carrinho.itens.length" class="acoes">
         <p v-if="erro" class="erro" role="alert">⚠ {{ erro }}</p>
+        <template v-if="online && taxaCentavos">
+          <p class="total parcial">
+            <span>Itens</span>
+            <span>{{ formatarReais(carrinho.total) }}</span>
+          </p>
+          <p class="total parcial">
+            <span>Entrega</span>
+            <span>{{ formatarReais(deCentavos(taxaCentavos)) }}</span>
+          </p>
+        </template>
         <p class="total">
           <span>Total</span>
-          <strong>{{ formatarReais(carrinho.total) }}</strong>
+          <strong>{{ formatarReais(online ? totalComEntrega : carrinho.total) }}</strong>
         </p>
+        <p v-if="online && abaixoDoMinimo" class="erro" role="alert">
+          O pedido mínimo é de {{ formatarReais(online.pedido_minimo) }}.
+        </p>
+        <p v-else-if="online && faltando" class="nota">{{ faltando }}</p>
         <p class="nota">O valor é conferido pela loja ao enviar.</p>
-        <button class="primario" type="button" :disabled="enviando" @click="emit('enviar')">
+        <button
+          class="primario"
+          type="button"
+          :disabled="enviando || (!!online && (!!faltando || abaixoDoMinimo))"
+          @click="enviar"
+        >
           {{ enviando ? 'Enviando…' : 'Enviar pedido' }}
         </button>
       </footer>
@@ -100,6 +271,45 @@ const carrinho = useCarrinho()
 </template>
 
 <style scoped>
+.online {
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+  padding: 0.5rem 0.75rem;
+  margin: 0.75rem 0;
+}
+.online legend {
+  font-weight: 600;
+  padding: 0 0.25rem;
+}
+.modalidades {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.modalidades label {
+  flex: 1;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+  padding: 0.5rem 0.75rem;
+  cursor: pointer;
+}
+.modalidades label.ativo {
+  border: 2px solid var(--cor-primaria);
+  font-weight: 600;
+}
+.campo select {
+  min-height: 44px;
+  font: inherit;
+}
+.total.parcial {
+  font-size: 0.9rem;
+  color: var(--cor-texto-suave);
+  margin: 0;
+}
 .fundo {
   position: fixed;
   inset: 0;

@@ -12,6 +12,7 @@ import { paraDecimal, paraTexto } from '@/shared/dinheiro'
 import { formatarDataHora, formatarHora, formatarReais } from '@/shared/formato'
 import { formatarQuantidade } from '@/cliente/centavos'
 import QrPix from '@/shared/pix/QrPix.vue'
+import EntregaInfo from '@/shared/EntregaInfo.vue'
 import {
   METODOS,
   itensAtivos,
@@ -228,6 +229,7 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
           <template v-if="conta.pessoas"> · {{ conta.pessoas }} pessoas</template>
           <template v-if="conta.nome_cliente"> · {{ conta.nome_cliente }}</template>
         </p>
+        <EntregaInfo v-if="conta.entrega" :entrega="conta.entrega" />
       </div>
       <button type="button" @click="imprimir">🖨 Conferência</button>
     </header>
@@ -265,6 +267,10 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
         <dl class="totais">
           <dt>Subtotal</dt>
           <dd>{{ formatarReais(conta.subtotal) }}</dd>
+          <template v-if="Number(conta.taxa_entrega)">
+            <dt>Taxa de entrega</dt>
+            <dd>{{ formatarReais(conta.taxa_entrega!) }}</dd>
+          </template>
           <template v-if="conta.ponto.tipo === 'mesa'">
             <dt>Taxa de serviço</dt>
             <dd>{{ formatarReais(conta.taxa_servico) }}</dd>
@@ -457,6 +463,16 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
         </p>
         <hr />
         <p class="i-linha"><span>Subtotal</span><span>{{ formatarReais(conta.subtotal) }}</span></p>
+        <template v-if="conta.entrega">
+          <p>{{ conta.entrega.modalidade === 'entrega' ? 'Entrega' : 'Retirada' }} · {{ conta.entrega.telefone }}</p>
+          <p v-if="conta.entrega.endereco">
+            {{ conta.entrega.endereco }}<template v-if="conta.entrega.complemento">, {{ conta.entrega.complemento }}</template>
+            · {{ conta.entrega.bairro }}
+          </p>
+        </template>
+        <p v-if="Number(conta.taxa_entrega)" class="i-linha">
+          <span>Taxa de entrega</span><span>{{ formatarReais(conta.taxa_entrega!) }}</span>
+        </p>
         <p v-if="Number(conta.taxa_servico)" class="i-linha">
           <span>Taxa de serviço (opcional)</span><span>{{ formatarReais(conta.taxa_servico) }}</span>
         </p>

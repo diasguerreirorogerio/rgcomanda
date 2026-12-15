@@ -10,6 +10,7 @@ import { api } from '@/shared/api'
 import { formatarHora, formatarReais } from '@/shared/formato'
 import type { ItemPedido, Pedido } from '@/cliente/tipos'
 import MotivoDialogo from './MotivoDialogo.vue'
+import EntregaInfo from '@/shared/EntregaInfo.vue'
 import {
   ROTULO_STATUS_PEDIDO,
   mensagemDeErro,
@@ -165,6 +166,7 @@ const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${N
           <template v-if="sessao.pessoas"> · {{ sessao.pessoas }} pessoas</template>
           <template v-if="sessao.nome_cliente"> · {{ sessao.nome_cliente }}</template>
         </p>
+        <EntregaInfo v-if="sessao.entrega" :entrega="sessao.entrega" />
       </div>
       <button v-if="ativa" type="button" class="primario" @click="lancar">+ Lançar pedido</button>
     </header>
@@ -239,6 +241,10 @@ const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${N
       <template v-if="Number(sessao.taxa_servico)">
         <dt>Taxa de serviço</dt>
         <dd>{{ formatarReais(sessao.taxa_servico) }}</dd>
+      </template>
+      <template v-if="Number(sessao.taxa_entrega)">
+        <dt>Taxa de entrega</dt>
+        <dd>{{ formatarReais(sessao.taxa_entrega!) }}</dd>
       </template>
       <template v-if="Number(sessao.desconto)">
         <dt>Desconto</dt>

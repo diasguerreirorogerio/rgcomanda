@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, exists, func, select, update
+from sqlalchemy import and_, case, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erros import ErroApi
@@ -79,8 +79,9 @@ async def sessao_para_pedido(
 
 async def recalcular_sessao(db: AsyncSession, sessao: Sessao, loja: Loja, tipo_ponto: str) -> None:
     """Subtotal = itens não cancelados de pedidos não cancelados. Taxa de serviço
-    (% da config) só em mesa e se o cliente não a recusou.
-    Total = subtotal + taxa − desconto (mínimo 0)."""
+    (% da config) só em mesa e se o cliente não a recusou. Taxa de entrega só
+    em pedido online para entrega, e só enquanto há algo a entregar.
+    Total = subtotal + taxas − desconto (mínimo 0)."""
     subtotal = await db.scalar(
         select(func.coalesce(func.sum(PedidoItem.total), 0))
         .join(
@@ -100,7 +101,8 @@ async def recalcular_sessao(db: AsyncSession, sessao: Sessao, loja: Loja, tipo_p
     taxa = arredondar(subtotal * pct / 100) if cobra else Decimal("0.00")
     sessao.subtotal = subtotal
     sessao.taxa_servico = taxa
-    sessao.total = max(Decimal("0.00"), subtotal + taxa - sessao.desconto)
+    entrega = sessao.taxa_entrega if subtotal > 0 else Decimal("0.00")
+    sessao.total = max(Decimal("0.00"), subtotal + taxa + entrega - sessao.desconto)
 
 
 async def expirar_sessoes_inativas(db: AsyncSession, loja: Loja, agora: datetime) -> dict[str, int]:
@@ -144,9 +146,25 @@ async def expirar_sessoes_inativas(db: AsyncSession, loja: Loja, agora: datetime
             Sessao.loja_id == loja.id,
             Sessao.status.in_(("fechada", "cancelada")),
             Sessao.fechada_em < agora - timedelta(days=DIAS_RETENCAO_NOME),
-            Sessao.nome_cliente.is_not(None),
+            or_(Sessao.nome_cliente.is_not(None), Sessao.entrega.has_key("nome")),
         )
-        .values(nome_cliente=None)
+        # Pedido online: some nome, telefone e endereço; fica só a modalidade e o
+        # bairro (relatórios).
+        .values(
+            nome_cliente=None,
+            entrega=case(
+                (
+                    Sessao.entrega.is_not(None),
+                    func.jsonb_build_object(
+                        "modalidade",
+                        Sessao.entrega["modalidade"],
+                        "bairro",
+                        Sessao.entrega["bairro"],
+                    ),
+                ),
+                else_=None,
+            ),
+        )
         .execution_options(synchronize_session=False)
     )
     return {

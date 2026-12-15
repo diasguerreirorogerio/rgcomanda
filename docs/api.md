@@ -249,6 +249,35 @@ Resposta 201 (novo) ou 200 (mesma chave de antes, mesmo pedido):
 valor em aberto, ganha `alerta_inatividade_em` para o caixa. O nome do cliente
 é apagado 30 dias após o fechamento.
 
+### Pedido online: retirada e entrega
+
+Cada loja tem um ponto `online`, criado quando o dono liga o pedido online.
+Ele não aparece em Mesas e QR. O link de divulgação é `/p/<slug>`.
+
+- `GET /publico/lojas/{slug}/online` → `{qr_token}` do ponto online (404 se
+  desligado). O front redireciona para `/m/<qr_token>`.
+- `GET /publico/{qr_token}` traz `loja.online` (retirada, entrega, bairros com
+  taxa, pedido mínimo, tempos e forma de pagamento).
+- `POST /publico/{qr_token}/pedidos` exige `entrega`:
+  `{modalidade: "retirada"|"entrega", nome, telefone, endereco?, complemento?,
+  bairro?, referencia?}`. A taxa de entrega vem da tabela de bairros da loja
+  (o navegador não manda valor). Erros: `online_desligado`,
+  `entrega_obrigatoria`, `modalidade_indisponivel`, `pedido_minimo`,
+  `endereco_obrigatorio`, `bairro_fora_da_area`.
+- Cada pedido online abre sua própria conta (`sessao_token`, como no balcão),
+  com `taxa_entrega` e `entrega`. Total = subtotal + taxa de entrega −
+  desconto (sem taxa de serviço). Origem `online`.
+- Pagamento `pix`: nasce `aguardando_pagamento`; o Pix do pedido inclui a taxa
+  de entrega. Pagamento `na_entrega` (ou Pix desligado): nasce
+  `aguardando_confirmacao` e a loja aceita pelo atendente.
+- Sem chamados, transferência ou juntar mesas. Painel mostra só modalidade e
+  bairro; atendente e caixa veem nome, telefone e endereço.
+- LGPD: 30 dias após fechar, nome, telefone e endereço são apagados; ficam a
+  modalidade e o bairro.
+- Admin: `GET/PUT /admin/online` (dono, gerente) com `ativo`, `retirada`,
+  `entrega`, `bairros[{nome, taxa}]`, `pedido_minimo`, `tempo_retirada_min`,
+  `tempo_entrega_min`, `pagamento` (`pix` | `na_entrega`). Devolve `link`.
+
 ### Tempo real
 
 Os avisos são curtos; quem recebe recarrega o estado pela API (e sempre

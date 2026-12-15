@@ -21,6 +21,9 @@ import AreaInterna from '@/shared/components/AreaInterna.vue'
       <RouterLink :to="{ name: 'admin-relatorios' }" class="aba" active-class="ativa">
         Relatórios
       </RouterLink>
+      <RouterLink :to="{ name: 'admin-online' }" class="aba" active-class="ativa">
+        Pedido online
+      </RouterLink>
       <RouterLink :to="{ name: 'admin-config' }" class="aba" active-class="ativa">
         Configurações e Pix
       </RouterLink>

@@ -251,6 +251,13 @@ sudo docker compose exec api python -m app.cli nova-senha SLUG-DA-LOJA email@da.
 sudo docker compose exec api python -m app.cli nova-senha --superadmin seu@email
 ```
 
+### Pedido online (retirada e entrega)
+
+Em **Admin › Pedido online**, ligue a opção, escolha retirada e/ou entrega,
+cadastre os bairros com a taxa e copie o link (`https://<domínio>/p/<loja>`)
+para o WhatsApp, o Instagram e o Google. Os pedidos aparecem no atendente como
+"Pedido online" e na cozinha com 🛵 Entrega ou 🛍 Retirada.
+
 ### Impressão automática na cozinha
 
 No painel da cozinha, o botão **🖨 Imprimir sozinho** imprime cada pedido novo

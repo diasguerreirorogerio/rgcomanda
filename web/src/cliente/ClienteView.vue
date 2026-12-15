@@ -21,6 +21,7 @@ import type {
   Cardapio,
   Categoria,
   ErroItem,
+  DadosEntrega,
   InfoQr,
   Pedido,
   PedidoCriado,
@@ -70,6 +71,9 @@ const cabecalhoSessao = (): Record<string, string> => {
 }
 
 const ehMesa = computed(() => info.value?.ponto.tipo === 'mesa')
+const online = computed(() =>
+  info.value?.ponto.tipo === 'online' ? (info.value.loja.online ?? null) : null,
+)
 const podePedir = computed(() => !!info.value?.loja.aberta)
 
 const estiloLoja = computed(() => {
@@ -403,7 +407,7 @@ function adicionar(
   erroEnvio.value = null
 }
 
-async function enviar(): Promise<void> {
+async function enviar(entrega: DadosEntrega | null = null): Promise<void> {
   if (enviando.value || !carrinho.itens.length) return
   enviando.value = true
   erroEnvio.value = null
@@ -412,7 +416,9 @@ async function enviar(): Promise<void> {
   try {
     const r = await api<PedidoCriado>(`/publico/${encodeURIComponent(props.token)}/pedidos`, {
       method: 'POST',
-      json: carrinho.corpoDoPedido(),
+      json: entrega
+        ? { ...carrinho.corpoDoPedido(), nome_cliente: entrega.nome, entrega }
+        : carrinho.corpoDoPedido(),
       headers: { 'Idempotency-Key': chave },
     })
     if (r.sessao_token) {
@@ -744,6 +750,7 @@ onBeforeUnmount(() => {
         :erro="erroEnvio"
         :erros-itens="errosItens"
         :pede-nome="!ehMesa"
+        :online="online"
         @fechar="carrinhoAberto = false"
         @enviar="enviar"
       />
@@ -760,13 +767,20 @@ onBeforeUnmount(() => {
               :disabled="pixOcupado"
               @click="pagarPix({ pedido_id: enviado.id })"
             >
-              Pagar {{ formatarReais(enviado.total) }} com Pix
+              Pagar {{ formatarReais(online && sessao ? sessao.total : enviado.total) }} com Pix
             </button>
           </template>
           <p v-else-if="enviado.status === 'aguardando_confirmacao'">
-            Um atendente vai confirmar seu pedido em instantes.
+            {{ online ? 'A loja vai confirmar seu pedido em instantes.' : 'Um atendente vai confirmar seu pedido em instantes.' }}
           </p>
           <p v-else-if="ehMesa">Já está com a equipe. É só aguardar na mesa.</p>
+          <p v-else-if="sessao?.entrega?.modalidade === 'entrega'">
+            Já está com a equipe. Previsão de entrega: cerca de
+            {{ online?.tempo_entrega_min }} min.
+          </p>
+          <p v-else-if="sessao?.entrega">
+            Já está com a equipe. Fica pronto em cerca de {{ online?.tempo_retirada_min }} min.
+          </p>
           <p v-else>Guarde o número: vamos chamar quando estiver pronto.</p>
           <button
             :class="{ primario: enviado.status !== 'aguardando_pagamento' }"

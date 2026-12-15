@@ -26,7 +26,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, IdMixin, LojaMixin, TimestampMixin
 
-TIPOS_PONTO = ("mesa", "balcao", "totem")
+TIPOS_PONTO = ("mesa", "balcao", "totem", "online")
 STATUS_SESSAO = ("aberta", "conta_solicitada", "fechada", "cancelada")
 STATUS_SESSAO_ATIVA = ("aberta", "conta_solicitada")
 STATUS_PEDIDO = (
@@ -38,7 +38,7 @@ STATUS_PEDIDO = (
     "entregue",
     "cancelado",
 )
-ORIGENS = ("qr", "atendente", "balcao")
+ORIGENS = ("qr", "atendente", "balcao", "online")
 
 
 def _em(valores: tuple[str, ...]) -> str:
@@ -104,6 +104,10 @@ class Sessao(IdMixin, LojaMixin, TimestampMixin, Base):
     desconto: Mapped[Decimal] = _dinheiro()
     total: Mapped[Decimal] = _dinheiro()
     total_pago: Mapped[Decimal] = _dinheiro()
+    # Pedido online: taxa de entrega (da tabela de bairros) e dados de contato
+    # e endereço ({modalidade, nome, telefone, endereco, bairro, ...}).
+    taxa_entrega: Mapped[Decimal] = _dinheiro()
+    entrega: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # O cliente pode recusar a taxa de serviço no caixa.
     cobrar_taxa: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
     fechada_por: Mapped[uuid.UUID | None] = mapped_column(

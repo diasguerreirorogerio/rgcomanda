@@ -342,7 +342,7 @@ async def aplicar_desconto(
     """Desconto em reais sobre a conta (só gerente ou dono; a rota verifica)."""
     sessao = await _travar_sessao(db, loja.id, sessao_id)
     exigir_ativa(sessao)
-    bruto = sessao.subtotal + sessao.taxa_servico
+    bruto = sessao.subtotal + sessao.taxa_servico + sessao.taxa_entrega
     if valor > bruto:
         raise ErroApi(
             "desconto_maior_que_conta",

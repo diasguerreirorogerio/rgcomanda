@@ -16,6 +16,14 @@ const emit = defineEmits<{ atualizar: [] }>()
         {{ atualizando ? 'Atualizando…' : 'Atualizar' }}
       </button>
     </header>
+    <p v-if="sessao.entrega" class="entrega">
+      <template v-if="sessao.entrega.modalidade === 'entrega'">
+        🛵 Entrega para {{ sessao.entrega.nome }}: {{ sessao.entrega.endereco }}
+        <template v-if="sessao.entrega.complemento">, {{ sessao.entrega.complemento }}</template>
+        · {{ sessao.entrega.bairro }}
+      </template>
+      <template v-else>🛍 Retirada no balcão · {{ sessao.entrega.nome }}</template>
+    </p>
     <ol class="pedidos">
       <li v-for="p in sessao.pedidos" :key="p.id" class="pedido">
         <div class="linha">
@@ -38,6 +46,10 @@ const emit = defineEmits<{ atualizar: [] }>()
       <div v-if="paraCentavos(sessao.taxa_servico) !== 0">
         <dt>Taxa de serviço (opcional)</dt>
         <dd>{{ formatarReais(sessao.taxa_servico) }}</dd>
+      </div>
+      <div v-if="paraCentavos(sessao.taxa_entrega ?? '0') !== 0">
+        <dt>Taxa de entrega</dt>
+        <dd>{{ formatarReais(sessao.taxa_entrega!) }}</dd>
       </div>
       <div v-if="paraCentavos(sessao.desconto) !== 0">
         <dt>Desconto</dt>
@@ -62,6 +74,12 @@ const emit = defineEmits<{ atualizar: [] }>()
 </template>
 
 <style scoped>
+.entrega {
+  background: var(--cor-superficie, #f5f5f5);
+  border-radius: var(--raio);
+  padding: 0.5rem 0.75rem;
+  margin: 0.5rem 0;
+}
 .totais .pago {
   color: #166534;
 }

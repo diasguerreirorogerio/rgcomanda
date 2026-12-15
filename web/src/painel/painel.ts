@@ -17,6 +17,8 @@ export interface PedidoPainel {
   origem: string
   ponto: { tipo: string; identificador: string }
   nome_cliente: string | null
+  /** Pedido online: entrega ou retirada (a cozinha só vê o bairro). */
+  entrega?: { modalidade: 'entrega' | 'retirada'; bairro: string | null } | null
   observacao: string | null
   criado_em: string
   preparo_em: string | null

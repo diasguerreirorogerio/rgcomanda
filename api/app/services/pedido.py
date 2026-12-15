@@ -48,6 +48,7 @@ from app.schemas.pedido import (
 from app.services.cardapio import dentro_do_horario
 from app.services.chamados import tipos_abertos
 from app.services.eventos import publicar, registrar
+from app.services.online import config_online, validar_entrega
 from app.services.sessao import config_da_loja, recalcular_sessao, sessao_para_pedido
 
 UM = Decimal("1")
@@ -269,11 +270,22 @@ def liberar(pedido: Pedido, loja: Loja, setores: list[str], agora: datetime) -> 
 
 
 async def _status_inicial(
-    db: AsyncSession, loja: Loja, sessao: Sessao, origem: str, itens: list[_ItemValidado]
+    db: AsyncSession,
+    loja: Loja,
+    sessao: Sessao,
+    origem: str,
+    itens: list[_ItemValidado],
+    tipo_ponto: str = "mesa",
 ) -> str:
     from app.services.pix import pix_ativo
 
     cfg = config_da_loja(loja)
+    if tipo_ponto == "online" and origem == "online":
+        # Online: com Pix obrigatório, só vai para a cozinha depois de pago;
+        # pagando na retirada/entrega, espera o aceite da loja.
+        if config_online(loja)["pagamento"] == "pix" and pix_ativo(loja):
+            return "aguardando_pagamento"
+        return "aguardando_confirmacao"
     if origem == "qr" and cfg.get("exigir_pagamento_antecipado") and pix_ativo(loja):
         # Só vai para a cozinha depois do Pix pago (seção 6.2). O Pix pago já
         # basta contra pedido falso: não pede também a confirmação.
@@ -324,7 +336,16 @@ async def criar_pedido(
         return await _devolver_existente(db, existente, ponto)
 
     itens = await _validar_itens(db, loja, entrada, agora_utc)
+    entrega, taxa_entrega = None, None
+    if ponto.tipo == "online" and origem == "online":
+        entrega, taxa_entrega = validar_entrega(
+            loja, entrada.entrega, sum((i.total for i in itens), Decimal("0.00"))
+        )
     sessao = await sessao_para_pedido(db, ponto, sessao)
+    if entrega is not None:
+        sessao.entrega = entrega
+        sessao.taxa_entrega = taxa_entrega
+        sessao.nome_cliente = entrega["nome"]
     data_ref, numero = await _proximo_numero(db, loja, agora_utc)
     pedido = Pedido(
         loja_id=loja.id,
@@ -332,7 +353,7 @@ async def criar_pedido(
         data_ref=data_ref,
         numero=numero,
         origem=origem,
-        status=await _status_inicial(db, loja, sessao, origem, itens),
+        status=await _status_inicial(db, loja, sessao, origem, itens, ponto.tipo),
         observacao=entrada.observacao,
         total=sum((i.total for i in itens), Decimal("0.00")),
         idempotency_key=idempotency_key,
@@ -543,6 +564,8 @@ async def sessao_saida(db: AsyncSession, sessao: Sessao, com_pedidos: bool = Tru
         total=sessao.total,
         total_pago=sessao.total_pago,
         cobrar_taxa=sessao.cobrar_taxa is not False,
+        taxa_entrega=sessao.taxa_entrega,
+        entrega=sessao.entrega,
         pedidos=await pedidos_da_sessao(db, sessao) if com_pedidos else [],
         chamados=await tipos_abertos(db, sessao),
     )

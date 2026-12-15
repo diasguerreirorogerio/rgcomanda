@@ -74,6 +74,9 @@ export interface Sessao {
   nome_cliente: string | null
   subtotal: string
   taxa_servico: string
+  /** Pedido online: taxa de entrega (vem da tabela de bairros da loja). */
+  taxa_entrega?: string
+  entrega?: DadosEntrega | null
   desconto: string
   total: string
   total_pago: string
@@ -96,9 +99,32 @@ export interface InfoQr {
     pix: 'psp' | 'estatico' | null
     pagamento_antecipado: boolean
     aceita_pagar_no_caixa: boolean
+    /** Só no link de pedido online (`/p/<slug>`). */
+    online?: ConfigOnline
   }
-  ponto: { tipo: 'mesa' | 'balcao' | 'totem'; identificador: string }
+  ponto: { tipo: 'mesa' | 'balcao' | 'totem' | 'online'; identificador: string }
   sessao: Sessao | null
+}
+
+export interface ConfigOnline {
+  retirada: boolean
+  entrega: boolean
+  bairros: { nome: string; taxa: string }[]
+  pedido_minimo: string
+  tempo_retirada_min: number
+  tempo_entrega_min: number
+  /** 'pix': paga ao pedir; 'na_entrega': paga ao retirar ou receber. */
+  pagamento: 'pix' | 'na_entrega'
+}
+
+export interface DadosEntrega {
+  modalidade: 'retirada' | 'entrega'
+  nome: string
+  telefone: string
+  endereco?: string | null
+  complemento?: string | null
+  bairro?: string | null
+  referencia?: string | null
 }
 
 export interface PedidoCriado {

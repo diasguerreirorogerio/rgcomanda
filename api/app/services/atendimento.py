@@ -185,6 +185,12 @@ async def cancelar_pedido(
 # --- Transferir e juntar --------------------------------------------------------------
 
 
+def _online_nao_mistura() -> ErroApi:
+    return ErroApi(
+        "pedido_online", "Pedido online não pode ser transferido nem juntado com mesas.", 409
+    )
+
+
 async def transferir(
     db: AsyncSession,
     *,
@@ -195,6 +201,8 @@ async def transferir(
 ) -> Sessao:
     """Leva a conta inteira (pedidos e chamados) para outra mesa livre."""
     exigir_ativa(sessao)
+    if sessao.entrega or destino.tipo == "online":
+        raise _online_nao_mistura()
     if not destino.ativo:
         raise ErroApi("ponto_inativo", "Esse ponto está desativado.", 409)
     if destino.id == sessao.ponto_id:
@@ -249,6 +257,8 @@ async def juntar(
     """Junta as contas de outras mesas na conta de destino. As contas de
     origem ficam canceladas (vazias), com o registro de para onde foram."""
     exigir_ativa(destino)
+    if destino.entrega or any(o.entrega for o in origens):
+        raise _online_nao_mistura()
     if not origens:
         raise ErroApi("sem_origem", "Escolha ao menos uma mesa para juntar.", 400)
     for o in origens:

@@ -28,7 +28,7 @@ from app.models import Loja, Pagamento, Pedido, PontoAtendimento, Sessao
 from app.ratelimit import limitar
 from app.schemas.comum import Dinheiro
 from app.schemas.pedido import PedidoCriado, PedidoEntrada
-from app.services import pix
+from app.services import online, pix
 from app.services.cardapio import aplicar_horario, obter_estrutura
 from app.services.chamados import criar_chamado
 from app.services.eventos import assinatura, para_cliente, proxima, publicar, registrar
@@ -83,6 +83,25 @@ async def cardapio_da_loja(
     return resposta_com_etag(request, aplicar_horario(estrutura, datetime.now(UTC)))
 
 
+@router.get("/lojas/{slug}/online")
+async def pedido_online_da_loja(slug: str, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    """Link de divulgação `/p/<slug>`: devolve o token do ponto online da loja."""
+    loja = await db.scalar(select(Loja).where(Loja.slug == slug.lower(), Loja.ativo.is_(True)))
+    if loja is None or not online.config_online(loja)["ativo"]:
+        raise ErroApi("online_desligado", "Esta loja não está recebendo pedidos online.", 404)
+    await ativar_loja(db, loja.id)
+    ponto = await db.scalar(
+        select(PontoAtendimento).where(
+            PontoAtendimento.loja_id == loja.id,
+            PontoAtendimento.tipo == "online",
+            PontoAtendimento.ativo.is_(True),
+        )
+    )
+    if ponto is None:
+        raise ErroApi("online_desligado", "Esta loja não está recebendo pedidos online.", 404)
+    return {"qr_token": ponto.qr_token}
+
+
 # --- Por QR --------------------------------------------------------------------------
 
 
@@ -130,9 +149,13 @@ async def _sessao_visivel(
     )
 
 
-def _loja_publica(loja: Loja) -> dict[str, Any]:
+def _loja_publica(loja: Loja, ponto: PontoAtendimento | None = None) -> dict[str, Any]:
     cfg = config_da_loja(loja)
+    extra: dict[str, Any] = {}
+    if ponto is not None and ponto.tipo == "online":
+        extra["online"] = online.publico(loja)
     return {
+        **extra,
         "nome": loja.nome,
         "slug": loja.slug,
         "logo_url": loja.logo_url,
@@ -180,7 +203,7 @@ async def abrir_qr(
             identificador=ponto.identificador,
         )
     return {
-        "loja": _loja_publica(loja),
+        "loja": _loja_publica(loja, ponto),
         "ponto": {"tipo": ponto.tipo, "identificador": ponto.identificador},
         "sessao": (await sessao_saida(db, sessao)).model_dump(mode="json") if sessao else None,
     }
@@ -242,7 +265,7 @@ async def enviar_pedido(
         loja=loja,
         ponto=ponto,
         entrada=entrada,
-        origem="qr",
+        origem="online" if ponto.tipo == "online" else "qr",
         idempotency_key=chave,
         dispositivo_hash=hash_dispositivo(_ip(request), request.headers.get("user-agent")),
     )
@@ -272,6 +295,8 @@ async def chamar(
 ) -> JSONResponse:
     """Chamar o garçom ou pedir a conta. Tocar de novo não duplica o chamado."""
     _, ponto = await _resolver_qr(db, qr_token)
+    if ponto.tipo == "online":
+        raise ErroApi("chamado_indisponivel", "Chamados só existem nas mesas.", 409)
     await limitar(f"chamado:ponto:{ponto.id}", 6)
     await limitar(f"chamado:ip:{_ip(request)}", 12)
     sessao = await _sessao_visivel(db, ponto, x_sessao)
@@ -328,6 +353,9 @@ async def pagar_pix(
         if pedido is None or pedido.status != "aguardando_pagamento":
             raise ErroApi("pedido_nao_aguarda_pagamento", "Este pedido não aguarda Pix.", 409)
         pedido_id, valor = pedido.id, pedido.total
+        if ponto.tipo == "online":
+            # Pedido online: um pedido por conta, e a entrega vai junto no Pix.
+            valor += sessao.taxa_entrega
         descricao = f"Pedido {pedido.numero:03d}"
     else:
         from app.services.caixa import pendente, recalcular_pago

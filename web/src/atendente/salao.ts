@@ -1,3 +1,4 @@
+import type { DadosEntrega } from '@/cliente/tipos'
 /**
  * Estado do salão para o atendente: mapa de mesas, chamados e pedidos que
  * pedem ação (aguardando confirmação e prontos). O layout mantém o WebSocket e
@@ -23,11 +24,12 @@ export interface SessaoResumo {
   chamados: string[]
   aguardando: number
   prontos: number
+  entrega?: DadosEntrega | null
 }
 
 export interface Mesa {
   id: string
-  tipo: 'mesa' | 'balcao' | 'totem'
+  tipo: 'mesa' | 'balcao' | 'totem' | 'online'
   identificador: string
   situacao: Situacao
   sessoes: SessaoResumo[]

@@ -10,16 +10,16 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.erros import ErroApi
-from app.models import Loja
+from app.models import Loja, PontoAtendimento
 from app.perfis import AREAS
 from app.schemas.cardapio import HorarioDisponivel
 from app.schemas.comum import Dinheiro
-from app.services import pix
+from app.services import online, pix
 from app.services.cifra import cifrar, decifrar
 from app.services.pagamento.base import ErroPsp
 from app.services.pagamento.efi import EfiPixProvider
@@ -105,6 +105,78 @@ async def salvar_config(
     await db.commit()
     await db.refresh(loja)
     return _config_saida(loja)
+
+
+# --- Pedido online (retirada e entrega) -----------------------------------------------
+
+
+class BairroEntrega(BaseModel):
+    nome: str = Field(min_length=2, max_length=60)
+    taxa: Dinheiro = Field(ge=Decimal("0"), le=Decimal("999"))
+
+    @field_validator("nome")
+    @classmethod
+    def _nome(cls, v: str) -> str:
+        return " ".join(v.split())
+
+
+class ConfigOnline(BaseModel):
+    ativo: bool
+    retirada: bool
+    entrega: bool
+    bairros: list[BairroEntrega] = Field(default_factory=list, max_length=200)
+    pedido_minimo: Dinheiro = Field(default=Decimal("0"), ge=Decimal("0"), le=Decimal("9999"))
+    tempo_retirada_min: int = Field(default=20, ge=1, le=480)
+    tempo_entrega_min: int = Field(default=50, ge=1, le=480)
+    pagamento: Literal["pix", "na_entrega"] = "pix"
+
+    @field_validator("bairros")
+    @classmethod
+    def _sem_repetir(cls, v: list[BairroEntrega]) -> list[BairroEntrega]:
+        nomes = [online._chave(b.nome) for b in v]
+        if len(nomes) != len(set(nomes)):
+            raise ValueError("bairro repetido")
+        return v
+
+
+async def _online_saida(db: AsyncSession, loja: Loja) -> dict[str, Any]:
+    c = online.config_online(loja)
+    base = get_settings().public_base_url.rstrip("/")
+    return {
+        **ConfigOnline.model_validate(c).model_dump(mode="json"),
+        "link": f"{base}/p/{loja.slug}",
+        "pix_ativo": pix.pix_ativo(loja),
+    }
+
+
+@router.get("/online")
+async def ver_online(
+    ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    return await _online_saida(db, await _loja(db, ator))
+
+
+@router.put("/online")
+async def salvar_online(
+    entrada: ConfigOnline, ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    if entrada.ativo and not (entrada.retirada or entrada.entrega):
+        raise ErroApi("sem_modalidade", "Ligue a retirada, a entrega ou as duas.", 422)
+    if entrada.ativo and entrada.entrega and not entrada.bairros:
+        raise ErroApi("sem_bairros", "Cadastre ao menos um bairro com a taxa de entrega.", 422)
+    loja = await _loja(db, ator)
+    loja.config = {**(loja.config or {}), "online": entrada.model_dump(mode="json")}
+    if entrada.ativo:
+        await online.garantir_ponto(db, loja)
+    else:
+        await db.execute(
+            update(PontoAtendimento)
+            .where(PontoAtendimento.loja_id == loja.id, PontoAtendimento.tipo == "online")
+            .values(ativo=False)
+        )
+    await db.commit()
+    await db.refresh(loja)
+    return await _online_saida(db, loja)
 
 
 # --- Pix ---------------------------------------------------------------------------------

@@ -80,14 +80,21 @@ function detalhe(m: Mesa): string {
   <section v-for="p in outros" :key="p.id" :aria-label="p.identificador" class="balcao">
     <div class="cabeca">
       <h2>{{ p.identificador }} <small>{{ p.sessoes.length }} em aberto</small></h2>
-      <RouterLink class="botao primario" :to="{ name: 'atendente-lancar', params: { pontoId: p.id } }">
+      <RouterLink
+        v-if="p.tipo !== 'online'"
+        class="botao primario"
+        :to="{ name: 'atendente-lancar', params: { pontoId: p.id } }"
+      >
         + Novo pedido
       </RouterLink>
     </div>
     <ul class="lista">
       <li v-for="s in p.sessoes" :key="s.id">
         <RouterLink :to="{ name: 'atendente-sessao', params: { id: s.id } }" class="linha">
-          <span>{{ s.nome_cliente || 'Sem nome' }}</span>
+          <span>
+            <template v-if="s.entrega">{{ s.entrega.modalidade === 'entrega' ? '🛵' : '🛍' }}</template>
+            {{ s.nome_cliente || 'Sem nome' }}
+          </span>
           <span>{{ formatarReais(s.total) }}</span>
           <span v-if="s.aguardando" class="marca alerta">a confirmar</span>
           <span v-else-if="s.prontos" class="marca">pronto</span>

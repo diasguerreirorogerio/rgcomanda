@@ -258,6 +258,10 @@ onBeforeUnmount(() => {
               <span>{{ formatarHora(p.criado_em) }} · {{ textoTempo(minutosDesde(p.criado_em, agora)) }}</span>
               <strong v-if="alerta(p) !== 'normal'" class="selo">⏱ {{ ROTULO_ALERTA[alerta(p)] }}</strong>
             </p>
+            <p v-if="p.entrega" class="cliente">
+              {{ p.entrega.modalidade === 'entrega' ? '🛵 Entrega' : '🛍 Retirada' }}
+              <template v-if="p.entrega.bairro"> · {{ p.entrega.bairro }}</template>
+            </p>
             <p v-if="p.nome_cliente" class="cliente">{{ p.nome_cliente }}</p>
             <ul class="itens">
               <li v-for="i in p.itens" :key="i.id">
@@ -310,6 +314,9 @@ onBeforeUnmount(() => {
       <div v-if="imprimindo" class="impressao">
         <p class="i-grande">{{ imprimindo.ponto.identificador }}</p>
         <p>Pedido #{{ String(imprimindo.numero).padStart(3, '0') }} · {{ formatarHora(imprimindo.criado_em) }}</p>
+        <p v-if="imprimindo.entrega" class="i-grande">
+          {{ imprimindo.entrega.modalidade === 'entrega' ? 'ENTREGA' : 'RETIRADA' }}
+        </p>
         <p v-if="imprimindo.nome_cliente">{{ imprimindo.nome_cliente }}</p>
         <hr />
         <div v-for="i in imprimindo.itens" :key="i.id" class="i-item">
