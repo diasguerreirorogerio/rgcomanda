@@ -251,6 +251,23 @@ async def _proximo_numero(db: AsyncSession, loja: Loja, agora_utc: datetime):  #
     return data_ref, (await db.execute(stmt)).scalar_one()
 
 
+def liberar(pedido: Pedido, loja: Loja, setores: list[str], agora: datetime) -> None:
+    """Status de um pedido que vai para a produção.
+
+    Sem nada a preparar (ex.: bebida em lata) ele pula a cozinha: fica
+    "pronto" para o salão levar, ou já "entregue" se a loja ligou
+    `sem_preparo_ja_entregue` (balcão em que o item sai na hora)."""
+    if setores and all(s == "nenhum" for s in setores):
+        if config_da_loja(loja).get("sem_preparo_ja_entregue"):
+            pedido.status = "entregue"
+            pedido.pronto_em = pedido.entregue_em = agora
+        else:
+            pedido.status = "pronto"
+            pedido.pronto_em = agora
+    else:
+        pedido.status = "recebido"
+
+
 async def _status_inicial(
     db: AsyncSession, loja: Loja, sessao: Sessao, origem: str, itens: list[_ItemValidado]
 ) -> str:
@@ -276,9 +293,7 @@ async def _status_inicial(
         )
         if ja_confirmada is None:
             return "aguardando_confirmacao"
-    if all(i.produto.setor_preparo == "nenhum" for i in itens):
-        return "pronto"  # nada para a cozinha preparar (ex.: só bebidas em lata)
-    return "recebido"
+    return "recebido"  # `liberar` decide entre recebido, pronto e entregue
 
 
 async def pedido_por_chave(db: AsyncSession, loja_id: uuid.UUID, chave: str) -> Pedido | None:
@@ -358,8 +373,8 @@ async def criar_pedido(
     await db.flush()
     if entrada.nome_cliente and not sessao.nome_cliente:
         sessao.nome_cliente = entrada.nome_cliente
-    if pedido.status == "pronto":
-        pedido.pronto_em = agora_utc
+    if pedido.status == "recebido":
+        liberar(pedido, loja, [i.produto.setor_preparo for i in itens], agora_utc)
     sessao.ultimo_movimento_em = agora_utc
     sessao.alerta_inatividade_em = None
     await recalcular_sessao(db, sessao, loja, ponto.tipo)
@@ -399,8 +414,10 @@ async def avisar_pedido(pedido: Pedido, ponto_id: uuid.UUID, tipo: str) -> None:
 # Para onde cada status pode ir pelo painel (inclui voltar um passo, para desfazer
 # um toque errado). Entregar é do salão; cancelar entra com o atendente (Fase 6).
 TRANSICOES = {
-    "recebido": ("em_preparo", "pronto"),
-    "em_preparo": ("pronto", "recebido"),
+    # O salão pode entregar direto, sem a cozinha passar por "pronto"
+    # (pão, café, item de balcão). A cozinha continua sem marcar entregue.
+    "recebido": ("em_preparo", "pronto", "entregue"),
+    "em_preparo": ("pronto", "recebido", "entregue"),
     "pronto": ("entregue", "em_preparo"),
 }
 VOLTAS = {("em_preparo", "recebido"), ("pronto", "em_preparo")}

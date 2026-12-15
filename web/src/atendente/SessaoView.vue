@@ -221,7 +221,13 @@ const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${N
           </button>
           <button type="button" class="primario" :disabled="ocupado" @click="confirmar(p)">Confirmar</button>
         </template>
-        <button v-else-if="p.status === 'pronto'" type="button" class="primario" :disabled="ocupado" @click="entregar(p)">
+        <button
+          v-else-if="['recebido', 'em_preparo', 'pronto'].includes(p.status)"
+          type="button"
+          :class="{ primario: p.status === 'pronto' }"
+          :disabled="ocupado"
+          @click="entregar(p)"
+        >
           Entregue
         </button>
       </footer>

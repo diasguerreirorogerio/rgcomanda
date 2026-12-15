@@ -233,7 +233,9 @@ async def _sessao(db: AsyncSession, pag: Pagamento) -> Sessao:
     )
 
 
-async def _liberar_pedido(db: AsyncSession, pedido_id: uuid.UUID, agora: datetime) -> Pedido | None:
+async def _liberar_pedido(
+    db: AsyncSession, loja: Loja, pedido_id: uuid.UUID, agora: datetime
+) -> Pedido | None:
     """Pagamento antecipado: Pix pago libera o pedido para a produção."""
     pedido = await db.scalar(select(Pedido).where(Pedido.id == pedido_id).with_for_update())
     if pedido is None or pedido.status != "aguardando_pagamento":
@@ -247,10 +249,10 @@ async def _liberar_pedido(db: AsyncSession, pedido_id: uuid.UUID, agora: datetim
             )
         )
     )
-    pedido.status = "pronto" if all(s == "nenhum" for s in setores) else "recebido"
+    from app.services.pedido import liberar
+
+    liberar(pedido, loja, setores, agora)
     pedido.confirmado_em = agora
-    if pedido.status == "pronto":
-        pedido.pronto_em = agora
     return pedido
 
 
@@ -283,7 +285,7 @@ async def confirmar(
     await db.flush()
     await recalcular_pago(db, sessao)
     sessao.ultimo_movimento_em = agora
-    pedido = await _liberar_pedido(db, pag.pedido_id, agora) if pag.pedido_id else None
+    pedido = await _liberar_pedido(db, loja, pag.pedido_id, agora) if pag.pedido_id else None
     registrar(
         db,
         loja.id,
