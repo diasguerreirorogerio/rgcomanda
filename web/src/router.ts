@@ -5,7 +5,7 @@ import {
   type RouterHistory,
 } from 'vue-router'
 import { useAuth } from './shared/auth'
-import { AREAS, type Perfil } from './shared/perfis'
+import { AREAS, NOME_PERFIL, type Perfil } from './shared/perfis'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -36,6 +36,30 @@ export const routes: RouteRecordRaw[] = [
     props: { tipo: 'privacidade' },
   },
   { path: '/entrar', name: 'entrar', component: () => import('./shared/EntrarView.vue') },
+  {
+    path: '/cadastro',
+    name: 'cadastro',
+    component: () => import('./shared/CadastroView.vue'),
+  },
+  {
+    path: '/esqueci-senha',
+    name: 'esqueci-senha',
+    component: () => import('./shared/SenhaView.vue'),
+    props: { modo: 'esqueci' },
+  },
+  {
+    path: '/redefinir-senha',
+    name: 'redefinir-senha',
+    component: () => import('./shared/SenhaView.vue'),
+    props: { modo: 'redefinir' },
+  },
+  {
+    path: '/minha-senha',
+    name: 'minha-senha',
+    component: () => import('./shared/SenhaView.vue'),
+    props: { modo: 'trocar' },
+    meta: { perfis: Object.keys(NOME_PERFIL) as Perfil[] },
+  },
   { path: '/sem-acesso', name: 'sem-acesso', component: () => import('./shared/SemAcesso.vue') },
   {
     path: '/painel',
@@ -109,6 +133,11 @@ export const routes: RouteRecordRaw[] = [
         path: 'config',
         name: 'admin-config',
         component: () => import('./admin/ConfigView.vue'),
+      },
+      {
+        path: 'assinatura',
+        name: 'admin-assinatura',
+        component: () => import('./admin/AssinaturaView.vue'),
       },
     ],
   },

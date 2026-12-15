@@ -138,7 +138,9 @@ def _loja_publica(loja: Loja) -> dict[str, Any]:
         "logo_url": loja.logo_url,
         "cor_primaria": loja.cor_primaria,
         "mensagem_boas_vindas": cfg.get("mensagem_boas_vindas") or None,
-        "aberta": loja_aberta(loja),
+        "aberta": loja_aberta(loja) and not loja.bloqueio,
+        # Mensalidade em atraso: o cardápio aparece, mas sem pedidos pelo QR.
+        "indisponivel": bool(loja.bloqueio),
         "horario_funcionamento": cfg.get("horario_funcionamento") or None,
         "pix": pix.config_pix(loja)["modo"] if pix.pix_ativo(loja) else None,
         "pagamento_antecipado": bool(cfg.get("exigir_pagamento_antecipado"))
@@ -159,7 +161,7 @@ async def abrir_qr(
     Balcão e totem: a sessão nasce no pedido."""
     loja, ponto = await _resolver_qr(db, qr_token)
     sessao = await _sessao_visivel(db, ponto, x_sessao)
-    if sessao is None and ponto.tipo == "mesa" and loja_aberta(loja):
+    if sessao is None and ponto.tipo == "mesa" and loja_aberta(loja) and not loja.bloqueio:
         sessao = await sessao_para_pedido(db, ponto)
         registrar(
             db,
@@ -216,7 +218,15 @@ async def enviar_pedido(
 ) -> JSONResponse:
     chave = validar_idempotency_key(idempotency_key)
     loja, ponto = await _resolver_qr(db, qr_token)
-    if not loja_aberta(loja) and await pedido_por_chave(db, loja.id, chave) is None:
+    if (not loja_aberta(loja) or loja.bloqueio) and await pedido_por_chave(
+        db, loja.id, chave
+    ) is None:
+        if loja.bloqueio:
+            raise ErroApi(
+                "pedidos_indisponiveis",
+                "Os pedidos pelo QR Code estão indisponíveis nesta loja. Chame o atendente.",
+                409,
+            )
         raise ErroApi(
             "loja_fechada", "A loja está fechada agora. Volte no horário de atendimento.", 409
         )

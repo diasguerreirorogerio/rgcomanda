@@ -30,6 +30,7 @@ async function sair() {
         >
       </small>
     </span>
+    <RouterLink v-if="auth.usuario" to="/minha-senha" class="senha">Minha senha</RouterLink>
     <button v-if="auth.usuario" type="button" class="sair" @click="sair">Sair</button>
   </header>
   <nav v-if="$slots.menu" class="menu"><slot name="menu" /></nav>
@@ -60,6 +61,10 @@ async function sair() {
 }
 .usuario small {
   opacity: 0.85;
+}
+.senha {
+  color: #fff;
+  padding: 0.5rem 0.25rem;
 }
 .sair {
   background: transparent;

@@ -27,6 +27,7 @@ import {
 
 const auth = useAuth()
 const CHAVE_SETOR = 'rgc:painel:setor'
+const CHAVE_IMPRESSAO = 'rgc:painel:impressao-auto'
 
 const pedidos = ref<PedidoPainel[]>([])
 const amarelo = ref(10)
@@ -42,6 +43,9 @@ const imprimindo = ref<PedidoPainel | null>(null)
 const telaCheia = ref(false)
 let audio: AudioContext | null = null
 const somAtivo = ref(false)
+/** Imprime sozinho cada pedido novo. Fica gravado neste aparelho: ligue em um só. */
+const impressaoAuto = ref(ler(CHAVE_IMPRESSAO) === '1')
+const filaImpressao: PedidoPainel[] = []
 const vistos = new Set<string>()
 
 const podeEntregar = computed(() => auth.usuario?.perfil !== 'cozinha')
@@ -59,6 +63,7 @@ async function carregar(): Promise<void> {
       if (!vistos.has(p.id) && !primeira && p.status === 'recebido') {
         novos.value.add(p.id)
         setTimeout(() => novos.value.delete(p.id), 8000)
+        if (impressaoAuto.value) filaImpressao.push(p)
       }
       vistos.add(p.id)
     }
@@ -67,6 +72,7 @@ async function carregar(): Promise<void> {
     vermelho.value = r.alerta_vermelho_min
     setores.value = r.setores
     erro.value = null
+    void imprimirFila()
   } catch (e) {
     erro.value = e instanceof ErroApi ? e.message : 'Não foi possível carregar os pedidos.'
   } finally {
@@ -146,6 +152,22 @@ function aoMudarTelaCheia(): void {
   telaCheia.value = !!document.fullscreenElement
 }
 
+function alternarImpressao(): void {
+  impressaoAuto.value = !impressaoAuto.value
+  gravar(CHAVE_IMPRESSAO, impressaoAuto.value ? '1' : '')
+}
+
+let imprimindoFila = false
+async function imprimirFila(): Promise<void> {
+  if (imprimindoFila) return
+  imprimindoFila = true
+  try {
+    for (let p = filaImpressao.shift(); p; p = filaImpressao.shift()) await imprimir(p)
+  } finally {
+    imprimindoFila = false
+  }
+}
+
 async function imprimir(p: PedidoPainel): Promise<void> {
   imprimindo.value = p
   await nextTick()
@@ -199,6 +221,14 @@ onBeforeUnmount(() => {
           </span>
           <button type="button" :aria-pressed="somAtivo" @click="ativarSom">
             {{ somAtivo ? '🔔 Som ligado' : '🔕 Ativar som' }}
+          </button>
+          <button
+            type="button"
+            :aria-pressed="impressaoAuto"
+            title="Imprime sozinho cada pedido novo. Ligue em um aparelho só."
+            @click="alternarImpressao"
+          >
+            {{ impressaoAuto ? '🖨 Impressão automática' : '🖨 Imprimir sozinho' }}
           </button>
           <button type="button" @click="alternarTelaCheia">
             {{ telaCheia ? 'Sair da tela cheia' : 'Tela cheia' }}

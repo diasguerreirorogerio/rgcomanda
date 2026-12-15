@@ -127,6 +127,15 @@ const sessaoDetalhe = () => ({
       total: '6.00',
       itens: [item('i2', 'Refri', '6.00'), item('i3', 'Batata', '9.00', 'cancelado')],
     },
+    {
+      ...pedidoAguardando,
+      id: 'pc',
+      numero: 9,
+      status: 'recebido',
+      origem: 'qr',
+      total: '0.00',
+      itens: [item('i4', 'Pão', '0.00')],
+    },
   ],
 })
 
@@ -316,6 +325,19 @@ describe('conta da mesa', () => {
     expect(w.get('.totais').text()).toContain('28,60')
     // Chamado aberto desta mesa aparece com botão
     expect(w.text()).toContain('Chamou o garçom')
+    w.unmount()
+  })
+
+  it('entrega direto, sem a cozinha passar por pronto', async () => {
+    const { w } = await montar('/atendente/conta/s1')
+    const pc = w.findAll('article').find((a) => a.text().includes('#009'))!
+    await pc.findAll('button').find((b) => b.text() === 'Entregue')!.trigger('click')
+    await flushPromises()
+    const patch = chamadas.find((c) => c.url === '/api/painel/pedidos/pc')!
+    expect(corpo(patch)).toEqual({ status: 'entregue' })
+    // Aguardando confirmação não tem "Entregue".
+    const pa = w.findAll('article').find((a) => a.text().includes('#007'))!
+    expect(pa.findAll('button').some((b) => b.text() === 'Entregue')).toBe(false)
     w.unmount()
   })
 

@@ -11,19 +11,15 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
 from app.erros import ErroApi
 from app.models import Loja, Pedido, PontoAtendimento, Usuario
-from app.models.loja import CONFIG_PADRAO
 from app.perfis import AREAS
 from app.schemas.usuario import normalizar_email
-from app.security import hash_senha
 from app.services.cardapio import invalidar_cache
-from app.services.cardapio_exemplo import criar_cardapio_exemplo
-from app.services.qrcodes import gerar_qr_token
+from app.services.onboarding import criar_loja
 from app.tenancy import Principal, exigir_perfil
 
 router = APIRouter(prefix="/plataforma", tags=["plataforma"])
@@ -33,7 +29,19 @@ superadmin = exigir_perfil(*AREAS["plataforma"])
 Plano = Literal["free", "basico", "pro"]
 _SLUG = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$")
 _COR = re.compile(r"^#[0-9a-fA-F]{6}$")
-RESERVADOS = {"admin", "api", "plataforma", "www", "app", "painel", "caixa", "atendente"}
+RESERVADOS = {
+    "admin",
+    "api",
+    "plataforma",
+    "www",
+    "app",
+    "painel",
+    "caixa",
+    "atendente",
+    "cadastro",
+    "entrar",
+    "suporte",
+}
 
 
 def _inicio_mes(agora: datetime, meses_atras: int = 0) -> datetime:
@@ -96,6 +104,7 @@ async def _saida(db: AsyncSession, loja: Loja, uso: dict | None = None) -> dict[
         "cor_primaria": loja.cor_primaria,
         "plano": loja.plano,
         "ativo": loja.ativo,
+        "bloqueada": bool(loja.bloqueio),
         "criado_em": loja.criado_em.isoformat(),
         "dono": {"nome": dono.nome, "email": dono.email} if dono else None,
         "uso": uso,
@@ -173,38 +182,17 @@ async def criar(
     dados: NovaLoja, _: Principal = Depends(superadmin), db: AsyncSession = Depends(get_db)
 ) -> dict[str, Any]:
     """Onboarding: loja + usuário dono + mesas/balcão + cardápio de exemplo."""
-    loja = Loja(
-        **dados.model_dump(include=set(DadosLoja.model_fields)),
+    loja, _dono = await criar_loja(
+        db,
+        dados_loja=dados.model_dump(include=set(DadosLoja.model_fields)),
         slug=dados.slug,
-        config=dict(CONFIG_PADRAO),
+        dono_nome=dados.dono_nome,
+        dono_email=dados.dono_email,
+        dono_senha=dados.dono_senha,
+        mesas=dados.mesas,
+        balcao=dados.balcao,
+        cardapio_exemplo=dados.cardapio_exemplo,
     )
-    db.add(loja)
-    try:
-        await db.flush()
-    except IntegrityError:
-        await db.rollback()
-        raise ErroApi("slug_em_uso", "Já existe uma loja com este endereço.", 409) from None
-    db.add(
-        Usuario(
-            loja_id=loja.id,
-            nome=dados.dono_nome.strip(),
-            email=dados.dono_email,
-            senha_hash=hash_senha(dados.dono_senha),
-            perfil="dono",
-        )
-    )
-    pontos = [("mesa", f"Mesa {n:02d}") for n in range(1, dados.mesas + 1)]
-    if dados.balcao:
-        pontos.append(("balcao", "Balcão"))
-    db.add_all(
-        PontoAtendimento(loja_id=loja.id, tipo=t, identificador=i, qr_token=gerar_qr_token())
-        for t, i in pontos
-    )
-    if dados.cardapio_exemplo:
-        await criar_cardapio_exemplo(db, loja.id)
-    await db.commit()
-    await invalidar_cache(loja.id)
-    await db.refresh(loja)
     return await _saida(db, loja)
 
 

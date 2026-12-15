@@ -17,7 +17,7 @@ from app.db import SessionLocal, engine
 from app.logs import configurar_logs
 from app.models import Loja, PontoAtendimento, Usuario
 from app.models.loja import CONFIG_PADRAO
-from app.security import hash_senha
+from app.security import SENHA_EXEMPLO, hash_senha
 from app.services.cardapio import invalidar_cache
 from app.services.cardapio_exemplo import criar_cardapio_exemplo
 from app.services.qrcodes import gerar_qr_token
@@ -35,7 +35,7 @@ LOJA_EXEMPLO = {
 }
 
 # Só para desenvolvimento local; nunca criado fora de APP_ENV=dev.
-SENHA_DEV = "rgcomanda123"
+SENHA_DEV = SENHA_EXEMPLO
 USUARIOS_EXEMPLO = [
     ("Dona Maria", "dono@paoquente.dev.br", "dono"),
     ("Gerson Gerente", "gerente@paoquente.dev.br", "gerente"),

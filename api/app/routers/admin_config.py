@@ -59,6 +59,7 @@ class ConfigLoja(BaseModel):
     taxa_servico_pct: Dinheiro = Field(ge=Decimal("0"), le=Decimal("30"))
     exigir_confirmacao_primeiro_pedido: bool
     fechar_conta_paga_auto: bool = True
+    sem_preparo_ja_entregue: bool = False
     cozinha_alerta_amarelo_min: int = Field(ge=1, le=240)
     cozinha_alerta_vermelho_min: int = Field(ge=1, le=480)
     sessao_inatividade_horas: int = Field(ge=1, le=72)

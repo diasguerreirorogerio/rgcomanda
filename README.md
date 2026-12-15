@@ -19,7 +19,7 @@ Em `APP_ENV=dev` a API aplica as migrations e cria a loja de exemplo ao iniciar.
 
 ### Acessos de desenvolvimento
 
-Loja `pao-quente`, senha `rgcomanda123` para todos (só em `APP_ENV=dev`):
+Loja `pao-quente`, senha `rgcomanda123` para todos (só em `APP_ENV=dev`; fora de dev essa senha é recusada no login):
 
 | Perfil | E-mail |
 |---|---|

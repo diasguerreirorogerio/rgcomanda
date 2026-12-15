@@ -1,5 +1,6 @@
 """Importa todos os modelos para que o Alembic os enxergue."""
 
+from app.models.assinatura import Fatura, PlataformaConfig
 from app.models.atendimento import (
     Chamado,
     ContadorPedido,
@@ -20,7 +21,7 @@ from app.models.cardapio import (
 from app.models.evento import Evento
 from app.models.financeiro import CaixaTurno, MovimentoCaixa, Pagamento
 from app.models.loja import Loja
-from app.models.usuario import RefreshToken, Usuario
+from app.models.usuario import RefreshToken, SenhaReset, Usuario
 
 __all__ = [
     "Base",
@@ -29,17 +30,20 @@ __all__ = [
     "Chamado",
     "ContadorPedido",
     "Evento",
+    "Fatura",
     "GrupoAdicional",
     "Loja",
     "MovimentoCaixa",
     "OpcaoAdicional",
     "Pagamento",
     "Pedido",
+    "PlataformaConfig",
     "PedidoItem",
     "PontoAtendimento",
     "Produto",
     "ProdutoGrupoAdicional",
     "RefreshToken",
+    "SenhaReset",
     "Sessao",
     "Sugestao",
     "Usuario",

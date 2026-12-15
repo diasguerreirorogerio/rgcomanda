@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     jwt_refresh_dias: int = 14
     fernet_key: str = ""
 
+    # Cadastro público de lojas em /cadastro (plano free). Desligado por padrão.
+    cadastro_aberto: bool = False
+
     storage_backend: Literal["local", "s3"] = "local"
     storage_path: str = "uploads"
     s3_endpoint: str = ""
@@ -44,6 +47,13 @@ class Settings(BaseSettings):
     pix_provider_padrao: str = "fake"
 
     superadmin_email: str = ""
+    # E-mail (esqueci minha senha). Sem SMTP_HOST, o link vai só para o log.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_usuario: str = ""
+    smtp_senha: str = ""
+    smtp_remetente: str = ""
+    smtp_ssl: bool = False  # True para a porta 465; senão usa STARTTLS
     superadmin_senha: str = ""
 
     log_level: str = "INFO"

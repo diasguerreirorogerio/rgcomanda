@@ -8,7 +8,13 @@ from app.config import get_settings
 from app.db import get_db
 from app.erros import ErroApi, corpo_erro
 from app.ratelimit import limitar
-from app.schemas.auth import LoginEntrada, TokenSaida
+from app.schemas.auth import (
+    EsqueciEntrada,
+    LoginEntrada,
+    RedefinirEntrada,
+    TokenSaida,
+    TrocarSenhaEntrada,
+)
 from app.services import auth as servico
 from app.tenancy import Principal, principal_atual
 
@@ -90,3 +96,42 @@ async def me(principal: Principal = Depends(principal_atual)) -> dict:
         "perfil": principal.perfil,
         "loja_id": str(principal.loja_id) if principal.loja_id else None,
     }
+
+
+@router.post("/senha", response_model=TokenSaida)
+async def trocar_senha(
+    dados: TrocarSenhaEntrada,
+    request: Request,
+    response: Response,
+    principal: Principal = Depends(principal_atual),
+    db: AsyncSession = Depends(get_db),
+) -> TokenSaida:
+    """O próprio usuário troca a senha (precisa da atual). As outras sessões
+    abertas com a senha antiga caem."""
+    await limitar(f"senha:usuario:{principal.usuario_id}", limite=5)
+    saida, refresh = await servico.trocar_senha(
+        db, principal.usuario_id, dados.senha_atual, dados.nova_senha
+    )
+    _gravar_cookie(response, refresh)
+    return saida
+
+
+@router.post("/esqueci", status_code=204)
+async def esqueci(
+    dados: EsqueciEntrada, request: Request, db: AsyncSession = Depends(get_db)
+) -> Response:
+    """Envia por e-mail um link para criar senha nova. Responde igual exista
+    ou não a conta."""
+    await limitar(f"esqueci:ip:{_ip(request)}", limite=5)
+    await limitar(f"esqueci:email:{dados.email.strip().lower()}", limite=3)
+    await servico.pedir_reset(db, dados.loja, dados.email)
+    return Response(status_code=204)
+
+
+@router.post("/redefinir", status_code=204)
+async def redefinir(
+    dados: RedefinirEntrada, request: Request, db: AsyncSession = Depends(get_db)
+) -> Response:
+    await limitar(f"redefinir:ip:{_ip(request)}", limite=10)
+    await servico.redefinir_senha(db, dados.token, dados.nova_senha)
+    return Response(status_code=204)

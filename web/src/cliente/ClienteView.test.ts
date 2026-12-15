@@ -225,6 +225,17 @@ describe('cardápio do cliente', () => {
     expect(w.get('.item.com-erro').text()).toContain('Misto quente está esgotado.')
   })
 
+  it('mensalidade em atraso: avisa para chamar o atendente', async () => {
+    const f = vi.fn(async (url: string) =>
+      url.endsWith('/cardapio')
+        ? json(cardapio)
+        : json({ ...info(false), loja: { ...info(false).loja, indisponivel: true } }),
+    )
+    const w = await montar(f)
+    expect(w.text()).toContain('pedidos pelo QR Code estão indisponíveis')
+    expect(w.text()).not.toContain('A loja está fechada agora')
+  })
+
   it('loja fechada: mostra aviso e não deixa pedir', async () => {
     const f = vi.fn(async (url: string) =>
       url.endsWith('/cardapio') ? json(cardapio) : json(info(false)),

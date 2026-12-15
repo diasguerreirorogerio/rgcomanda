@@ -90,6 +90,8 @@ export interface InfoQr {
     cor_primaria: string | null
     mensagem_boas_vindas: string | null
     aberta: boolean
+    /** Mensalidade da loja em atraso: cardápio sem pedidos pelo QR. */
+    indisponivel?: boolean
     /** Pix pelo sistema: 'psp' (confirma sozinho), 'estatico' ou null. */
     pix: 'psp' | 'estatico' | null
     pagamento_antecipado: boolean

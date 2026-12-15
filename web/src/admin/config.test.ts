@@ -11,6 +11,7 @@ const config = {
   taxa_servico_pct: '10.00',
   exigir_confirmacao_primeiro_pedido: false,
   fechar_conta_paga_auto: true,
+  sem_preparo_ja_entregue: false,
   cozinha_alerta_amarelo_min: 10,
   cozinha_alerta_vermelho_min: 20,
   sessao_inatividade_horas: 6,
@@ -60,7 +61,7 @@ describe('configurações da loja', () => {
     expect((w.get('input[name=taxa]').element as HTMLInputElement).value).toBe('10,00')
 
     await w.get('input[name=taxa]').setValue('12,5')
-    await w.findAll('.marca input')[4].setValue(true) // horário de funcionamento
+    await w.findAll('.marca input')[5].setValue(true) // horário de funcionamento
     await w.findAll('form')[0].trigger('submit')
     await flushPromises()
     const [, geral] = enviados[0] as [string, Record<string, unknown>]

@@ -13,6 +13,7 @@ interface Config {
   taxa_servico_pct: string
   exigir_confirmacao_primeiro_pedido: boolean
   fechar_conta_paga_auto: boolean
+  sem_preparo_ja_entregue: boolean
   cozinha_alerta_amarelo_min: number
   cozinha_alerta_vermelho_min: number
   sessao_inatividade_horas: number
@@ -207,6 +208,11 @@ onMounted(carregar)
       <input v-model="cfg.fechar_conta_paga_auto" type="checkbox" />
       Fechar a conta sozinha quando estiver toda paga e entregue (a mesa fica livre sem passar
       no caixa)
+    </label>
+    <label class="marca">
+      <input v-model="cfg.sem_preparo_ja_entregue" type="checkbox" />
+      Pedido só com itens sem preparo (ex.: bebida em lata) já sai como entregue, sem o garçom
+      marcar
     </label>
     <div class="grade">
       <label>

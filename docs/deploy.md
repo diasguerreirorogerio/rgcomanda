@@ -49,6 +49,8 @@ Edite com `sudo nano .env` e ajuste **todos** os itens abaixo:
 | `POSTGRES_PASSWORD` | senha forte do banco |
 | `SUPERADMIN_EMAIL` / `SUPERADMIN_SENHA` | seu acesso à área `/plataforma` |
 | `PIX_PROVIDER_PADRAO` | `efi` para Pix com confirmação automática, ou deixe `fake` |
+| `SMTP_*` | opcional: servidor de e-mail para o "Esqueci minha senha" (veja a seção 10) |
+| `CADASTRO_ABERTO` | `true` para lojas se cadastrarem sozinhas em `/cadastro` (veja a seção 6) |
 
 Gerar os segredos:
 
@@ -97,7 +99,44 @@ A resposta deve ser `{"status":"ok", ... "banco":"ok","redis":"ok"}`.
 3. O dono entra em `https://SEU-DOMINIO/admin`, ajusta o cardápio, configura o
    Pix e imprime os QR Codes em **Mesas e QR**.
 
-Em produção o sistema **não** cria a loja de exemplo "Pão Quente".
+Em produção o sistema **não** cria a loja de exemplo "Pão Quente". Se ela já
+existe no banco (por exemplo, porque o servidor rodou antes com `APP_ENV=dev`),
+fora de `dev` o login com a senha de exemplo `rgcomanda123` é recusado. Para
+gerar senhas novas para os usuários dela:
+
+```bash
+sudo docker compose exec api python -m app.cli proteger-exemplo
+```
+
+Ou suspenda a loja em `/plataforma`.
+
+### Cadastro pelo próprio dono
+
+Com `CADASTRO_ABERTO=true` no `.env`, a tela de login mostra **Cadastre sua
+loja** (`https://SEU-DOMINIO/cadastro`). O dono informa o nome da loja, o
+endereço (slug), os próprios dados e aceita os termos. A loja nasce no plano
+Free, com 10 mesas, balcão e cardápio de exemplo, e o dono já entra no
+`/admin`. Cada IP cria no máximo 3 lojas por hora. Você muda o plano depois
+em `/plataforma`.
+
+### Mensalidades
+
+Em `/plataforma`, seção **Cobrança das lojas**:
+
+1. Defina o valor mensal de cada plano (zero = sem cobrança), o dia do
+   vencimento e a tolerância em dias.
+2. Configure o Pix **da plataforma**, onde as lojas pagam: Pix estático (você
+   confere o extrato e clica em **marcar paga**) ou Efí (confirma sozinho).
+   Na Efí, use uma **chave Pix diferente** das chaves das lojas: a Efí aceita
+   um único webhook por chave. Clique em **Testar Pix** para cadastrar o
+   webhook.
+3. O worker gera a fatura do mês todo dia às 06h20 (Brasília). O mês em que
+   a loja foi criada não é cobrado. **Gerar faturas agora** faz o mesmo na
+   hora.
+4. O dono paga em **Admin › Assinatura**. Depois do vencimento mais a
+   tolerância, os pedidos pelo QR daquela loja ficam bloqueados (o cliente vê
+   "chame o atendente"); a equipe continua entrando e lançando pedidos.
+   Pagar libera na hora.
 
 ## 7. Backups
 
@@ -132,6 +171,30 @@ sudo scripts/restaurar.sh /var/backups/rgcomanda/banco-AAAAMMDD-HHMMSS.dump \
 
 O script pede confirmação, para a API, substitui **todo** o banco pelo backup
 e sobe a API de novo.
+
+### Trocar para um domínio próprio
+
+Para sair do `sslip.io` e usar, por exemplo, `app.rgcomanda.com.br`:
+
+1. No painel do seu domínio, crie um registro **A** de `app` apontando para o
+   IP da VPS e espere propagar (`ping app.rgcomanda.com.br` deve responder o
+   IP).
+2. No `.env`, troque `DOMINIO`, `PUBLIC_BASE_URL` e `CORS_ORIGINS` pelo novo
+   endereço (com `https://` nos dois últimos).
+3. Aplique:
+   ```bash
+   sudo docker compose up -d
+   ```
+   O Caddy emite o certificado HTTPS do domínio novo sozinho em até um
+   minuto. Se o HTTPS fica num proxy próprio (Nginx, outro Caddy), troque o
+   domínio lá também.
+4. **Reimprima os QR Codes** de todas as lojas: o endereço antigo está dentro
+   deles. Se quiser manter os QR antigos funcionando, deixe o domínio antigo
+   apontando para a VPS e redirecione-o para o novo no proxy.
+5. **Pix:** em cada loja com Efí e na cobrança da plataforma, clique em
+   **Testar** de novo, para a Efí passar a avisar o endereço novo.
+6. Os usuários entram de novo no endereço novo (as sessões ficam presas ao
+   domínio antigo).
 
 ## 8. Atualizar
 
@@ -170,6 +233,32 @@ Os logs da API são JSON, com `loja_id`, `sessao_id` e `pedido_id`.
 
 **Nunca rode `docker compose down -v`**: o `-v` apaga os volumes, ou seja, o
 banco e as fotos.
+
+### Senhas
+
+- Cada usuário troca a própria senha em **Minha senha**, no topo das áreas
+  internas. Os outros aparelhos conectados com a senha antiga são
+  desconectados.
+- **Esqueci minha senha**, na tela de login, envia um link válido por 30
+  minutos. Precisa de um servidor de e-mail nas variáveis `SMTP_*` (Gmail com
+  senha de app, Brevo, Amazon SES, Zoho etc.). Sem SMTP, nenhum e-mail sai (em `dev`
+  o link aparece no log da API).
+- O dono ou gerente redefine a senha da equipe em **Admin › Usuários**.
+- Sem e-mail configurado, gere uma senha nova pelo servidor:
+
+```bash
+sudo docker compose exec api python -m app.cli nova-senha SLUG-DA-LOJA email@da.pessoa
+sudo docker compose exec api python -m app.cli nova-senha --superadmin seu@email
+```
+
+### Impressão automática na cozinha
+
+No painel da cozinha, o botão **🖨 Imprimir sozinho** imprime cada pedido novo
+em 80 mm. Ligue em **um aparelho só**, senão cada pedido sai em todas as
+impressoras. Para não aparecer a janela de impressão a cada pedido, abra o
+Chrome desse computador com a opção `--kiosk-printing` (atalho do Windows:
+botão direito › Propriedades › Destino, acrescente ` --kiosk-printing` no fim)
+e deixe a impressora térmica como padrão.
 
 ## 11. Segurança aplicada
 

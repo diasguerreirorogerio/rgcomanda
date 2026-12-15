@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ErroApi } from './api'
+import { api, ErroApi } from './api'
 import { ler, gravar } from './armazenamento'
 import { useAuth } from './auth'
 import { BRAND } from './brand'
@@ -18,6 +18,16 @@ const email = ref('')
 const senha = ref('')
 const erro = ref('')
 const enviando = ref(false)
+const cadastroAberto = ref(false)
+
+onMounted(async () => {
+  if (plataforma.value) return
+  try {
+    cadastroAberto.value = (await api<{ aberto: boolean }>('/cadastro')).aberto
+  } catch {
+    // Sem a informação, só não mostra o link de cadastro.
+  }
+})
 
 /** Volta para a página pedida se o perfil puder abri-la; senão, vai para a área do perfil. */
 function destinoPermitido(): string {
@@ -81,7 +91,16 @@ async function enviar() {
       <button type="submit" class="primario" :disabled="enviando">
         {{ enviando ? 'Entrando…' : 'Entrar' }}
       </button>
+      <RouterLink
+        class="esqueci"
+        :to="{ name: 'esqueci-senha', query: plataforma ? { plataforma: '1' } : {} }"
+        >Esqueci minha senha</RouterLink
+      >
     </form>
+    <p v-if="cadastroAberto" class="cadastro">
+      Ainda não usa o {{ BRAND.produto }}?
+      <RouterLink :to="{ name: 'cadastro' }">Cadastre sua loja</RouterLink>
+    </p>
   </main>
   <RodapeMarca />
 </template>
@@ -105,6 +124,13 @@ label {
   display: grid;
   gap: 0.25rem;
   font-weight: 500;
+}
+.cadastro {
+  margin: 0.5rem 0 0;
+}
+.esqueci {
+  justify-self: center;
+  padding: 0.5rem;
 }
 .erro {
   margin: 0;

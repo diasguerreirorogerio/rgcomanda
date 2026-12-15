@@ -390,3 +390,32 @@ async def test_ws_ticket_vale_uma_vez(client: AsyncClient, db):
 
 async def test_ws_ticket_exige_login(client: AsyncClient):
     assert (await client.post("/api/ws/ticket")).status_code == 401
+
+
+async def test_salao_entrega_direto_sem_passar_por_pronto(client: AsyncClient, db):
+    loja, mesa, p, h = await _cenario(db, client, "atendente")
+    pid = (await _pedir(client, mesa, p["burger"]))["pedido"]["id"]
+    r = await client.patch(f"/api/painel/pedidos/{pid}", json={"status": "entregue"}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "entregue"
+    assert r.json()["pronto_em"] is None  # não entra no tempo de preparo
+
+
+async def test_cozinha_nao_entrega_nem_direto(client: AsyncClient, db):
+    loja, mesa, p, h = await _cenario(db, client)
+    pid = (await _pedir(client, mesa, p["burger"]))["pedido"]["id"]
+    r = await client.patch(f"/api/painel/pedidos/{pid}", json={"status": "entregue"}, headers=h)
+    assert r.status_code == 403
+
+
+async def test_sem_preparo_ja_entregue(client: AsyncClient, db):
+    loja, mesa, p, h = await _cenario(db, client)
+    ped = (await _pedir(client, mesa, p["lata"]))["pedido"]
+    assert ped["status"] == "pronto"  # padrão: o salão leva
+    loja.config = {**loja.config, "sem_preparo_ja_entregue": True}
+    await db.commit()
+    ped = (await _pedir(client, mesa, p["lata"]))["pedido"]
+    assert ped["status"] == "entregue"
+    # Com algo a preparar, vai para a cozinha normalmente.
+    ped = (await _pedir(client, mesa, p["lata"], p["burger"]))["pedido"]
+    assert ped["status"] == "recebido"

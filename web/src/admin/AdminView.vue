@@ -24,6 +24,9 @@ import AreaInterna from '@/shared/components/AreaInterna.vue'
       <RouterLink :to="{ name: 'admin-config' }" class="aba" active-class="ativa">
         Configurações e Pix
       </RouterLink>
+      <RouterLink :to="{ name: 'admin-assinatura' }" class="aba" active-class="ativa">
+        Assinatura
+      </RouterLink>
     </template>
     <RouterView />
   </AreaInterna>

@@ -68,10 +68,10 @@ async def confirmar_pedido(
         raise ErroApi("pedido_ja_confirmado", "Este pedido não está aguardando confirmação.", 409)
     agora = datetime.now(UTC)
     itens = [i for i in await _itens(db, pedido) if i.status == "normal"]
-    pedido.status = "pronto" if all(i.setor_preparo == "nenhum" for i in itens) else "recebido"
+    from app.services.pedido import liberar
+
+    liberar(pedido, loja, [i.setor_preparo for i in itens], agora)
     pedido.confirmado_em = agora
-    if pedido.status == "pronto":
-        pedido.pronto_em = agora
     registrar(
         db,
         loja.id,
