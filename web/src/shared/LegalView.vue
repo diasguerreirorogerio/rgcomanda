@@ -84,7 +84,18 @@ function voltar(): void {
       </p>
       <h2>2. Dados tratados</h2>
       <ul>
-        <li><strong>Não pedimos cadastro, e-mail, CPF ou telefone.</strong></li>
+        <li>
+          <strong>Não pedimos cadastro, e-mail ou CPF.</strong> Telefone só quando você escolhe:
+        </li>
+        <li>
+          <strong>Pedido online (retirada ou entrega):</strong> nome, telefone e, na entrega,
+          endereço, usados só para preparar e entregar o pedido. São apagados 30 dias após o
+          fechamento; fica apenas a modalidade e o bairro, para estatística.
+        </li>
+        <li>
+          <strong>Cashback (opcional):</strong> se você aceitar participar, a loja guarda seu
+          celular e o saldo do programa. Peça à loja para apagar o cadastro a qualquer momento.
+        </li>
         <li>
           <strong>Nome (opcional):</strong> se você informar, serve só para a loja chamar você. É
           apagado automaticamente 30 dias após o fechamento da conta.

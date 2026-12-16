@@ -18,6 +18,8 @@ from app.routers import (
     admin,
     admin_cardapio,
     admin_config,
+    admin_estoque,
+    admin_fidelidade,
     admin_pontos,
     admin_relatorios,
     assinatura,
@@ -26,6 +28,7 @@ from app.routers import (
     cadastro,
     caixa,
     health,
+    impressao,
     painel,
     plataforma,
     publico,
@@ -75,6 +78,8 @@ def create_app() -> FastAPI:
         admin.router,
         admin_cardapio.router,
         admin_pontos.router,
+        admin_estoque.router,
+        admin_fidelidade.router,
         publico.router,
         painel.router,
         atendente.router,
@@ -87,6 +92,9 @@ def create_app() -> FastAPI:
         cadastro.router,
         webhooks.router,
         tempo_real.router,
+        impressao.router_admin,
+        impressao.router_agente,
+        impressao.router_painel,
     ):
         app.include_router(r, prefix="/api")
     _montar_arquivos(app, s)

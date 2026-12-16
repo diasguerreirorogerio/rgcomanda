@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.erros import ErroApi
 from app.models import Chamado, Loja, Pagamento, Pedido, PedidoItem, PontoAtendimento, Sessao
 from app.models.atendimento import STATUS_SESSAO_ATIVA
+from app.services import estoque
 from app.services.eventos import publicar, registrar
 from app.services.pedido import avisar_pedido
 from app.services.sessao import recalcular_sessao, sessao_ativa_do_ponto
@@ -98,8 +99,9 @@ async def _aplicar_cancelamento(
     itens: list[PedidoItem],
     motivo: str,
     usuario_id: uuid.UUID,
-) -> Sessao:
+) -> tuple[Sessao, estoque.Resultado]:
     agora = datetime.now(UTC)
+    devolvido = await estoque.estornar_itens(db, loja.id, itens)
     for item in itens:
         item.status = "cancelado"
         item.motivo_cancelamento = motivo
@@ -113,7 +115,7 @@ async def _aplicar_cancelamento(
     sessao.ultimo_movimento_em = agora
     await db.flush()
     await _recalcular(db, loja, sessao)
-    return sessao
+    return sessao, devolvido
 
 
 async def cancelar_item(
@@ -126,7 +128,7 @@ async def cancelar_item(
     )
     sessao = await obter_sessao(db, loja.id, pedido.sessao_id)
     exigir_ativa(sessao)
-    sessao = await _aplicar_cancelamento(
+    sessao, devolvido = await _aplicar_cancelamento(
         db, loja=loja, pedido=pedido, itens=[item], motivo=motivo, usuario_id=usuario_id
     )
     registrar(
@@ -146,6 +148,7 @@ async def cancelar_item(
         },
     )
     await db.commit()
+    await estoque.avisar(loja.id, devolvido)
     await avisar_pedido(pedido, sessao.ponto_id, "pedido.atualizado")
     return pedido, sessao
 
@@ -160,7 +163,7 @@ async def cancelar_pedido(
     exigir_ativa(sessao)
     itens = [i for i in await _itens(db, pedido) if i.status == "normal"]
     anterior = pedido.status
-    sessao = await _aplicar_cancelamento(
+    sessao, devolvido = await _aplicar_cancelamento(
         db, loja=loja, pedido=pedido, itens=itens, motivo=motivo, usuario_id=usuario_id
     )
     registrar(
@@ -178,11 +181,18 @@ async def cancelar_pedido(
         },
     )
     await db.commit()
+    await estoque.avisar(loja.id, devolvido)
     await avisar_pedido(pedido, sessao.ponto_id, "pedido.atualizado")
     return pedido, sessao
 
 
 # --- Transferir e juntar --------------------------------------------------------------
+
+
+def _online_nao_mistura() -> ErroApi:
+    return ErroApi(
+        "pedido_online", "Pedido online não pode ser transferido nem juntado com mesas.", 409
+    )
 
 
 async def transferir(
@@ -195,6 +205,8 @@ async def transferir(
 ) -> Sessao:
     """Leva a conta inteira (pedidos e chamados) para outra mesa livre."""
     exigir_ativa(sessao)
+    if sessao.entrega or destino.tipo == "online":
+        raise _online_nao_mistura()
     if not destino.ativo:
         raise ErroApi("ponto_inativo", "Esse ponto está desativado.", 409)
     if destino.id == sessao.ponto_id:
@@ -249,6 +261,12 @@ async def juntar(
     """Junta as contas de outras mesas na conta de destino. As contas de
     origem ficam canceladas (vazias), com o registro de para onde foram."""
     exigir_ativa(destino)
+    if destino.entrega or any(o.entrega for o in origens):
+        raise _online_nao_mistura()
+    if any(o.cashback_usado > 0 for o in origens):
+        raise ErroApi(
+            "cashback_em_uso", "Desfaça o cashback usado na mesa de origem antes de juntar.", 409
+        )
     if not origens:
         raise ErroApi("sem_origem", "Escolha ao menos uma mesa para juntar.", 400)
     for o in origens:

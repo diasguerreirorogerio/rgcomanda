@@ -28,6 +28,12 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('./cliente/ClienteView.vue'),
     props: true,
   },
+  {
+    path: '/p/:slug',
+    name: 'pedido-online',
+    component: () => import('./cliente/OnlineRedirect.vue'),
+    props: true,
+  },
   { path: '/termos', name: 'termos', component: () => import('./shared/LegalView.vue'), props: { tipo: 'termos' } },
   {
     path: '/privacidade',
@@ -133,6 +139,26 @@ export const routes: RouteRecordRaw[] = [
         path: 'config',
         name: 'admin-config',
         component: () => import('./admin/ConfigView.vue'),
+      },
+      {
+        path: 'estoque',
+        name: 'admin-estoque',
+        component: () => import('./admin/EstoqueView.vue'),
+      },
+      {
+        path: 'fidelidade',
+        name: 'admin-fidelidade',
+        component: () => import('./admin/FidelidadeView.vue'),
+      },
+      {
+        path: 'impressoras',
+        name: 'admin-impressoras',
+        component: () => import('./admin/ImpressorasView.vue'),
+      },
+      {
+        path: 'online',
+        name: 'admin-online',
+        component: () => import('./admin/OnlineView.vue'),
       },
       {
         path: 'assinatura',

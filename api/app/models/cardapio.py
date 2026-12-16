@@ -82,6 +82,10 @@ class Produto(IdMixin, LojaMixin, TimestampMixin, Base):
         String(10), server_default="cozinha", default="cozinha"
     )
     disponivel: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
+    # Ficou indisponível porque um insumo acabou: volta sozinho na reposição.
+    esgotado_auto: Mapped[bool] = mapped_column(
+        Boolean, server_default=text("false"), default=False
+    )
     destaque: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     ordem: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
     codigo: Mapped[str | None] = mapped_column(String(30))
@@ -118,6 +122,9 @@ class OpcaoAdicional(IdMixin, LojaMixin, TimestampMixin, Base):
         Numeric(12, 2), server_default="0", default=Decimal("0")
     )
     disponivel: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
+    esgotado_auto: Mapped[bool] = mapped_column(
+        Boolean, server_default=text("false"), default=False
+    )
     ordem: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
 
 

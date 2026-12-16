@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.logs import configurar_logs
 from app.models import Loja
-from app.services import assinatura, pix
+from app.services import assinatura, fidelidade, pix
 from app.services.sessao import expirar_sessoes_inativas
 from app.tenancy import ativar_loja
 
@@ -82,6 +82,24 @@ async def conciliar_pix(ctx: dict[str, Any]) -> dict[str, int]:
     return totais
 
 
+async def expirar_cashback(ctx: dict[str, Any]) -> int:
+    """Diário: saldo de cashback parado além da validade da loja expira."""
+    total = 0
+    async with SessionLocal() as db:
+        lojas = list(await db.scalars(select(Loja).where(Loja.ativo.is_(True))))
+        await db.commit()
+        for loja in lojas:
+            try:
+                total += await fidelidade.expirar(db, loja, datetime.now(UTC))
+                await db.commit()
+            except Exception:
+                await db.rollback()
+                log.exception("expirar_cashback_falhou", extra={"loja_id": str(loja.id)})
+    if total:
+        log.info("cashback_expirado", extra={"clientes": total})
+    return total
+
+
 async def startup(ctx: dict[str, Any]) -> None:
     configurar_logs(get_settings().log_level)
     log.info("worker_iniciado")
@@ -105,7 +123,14 @@ async def conciliar_faturas(ctx: dict[str, Any]) -> int:
 
 
 class WorkerSettings:
-    functions = [ping, expirar_sessoes, conciliar_pix, cobrar_assinaturas, conciliar_faturas]
+    functions = [
+        ping,
+        expirar_sessoes,
+        conciliar_pix,
+        cobrar_assinaturas,
+        conciliar_faturas,
+        expirar_cashback,
+    ]
     cron_jobs = [
         cron(heartbeat, second=0),
         cron(expirar_sessoes, minute=set(range(0, 60, 10)), second=30),
@@ -113,6 +138,7 @@ class WorkerSettings:
         cron(conciliar_faturas, minute=set(range(1, 60, 2)), second=45),
         # 06:20 em Brasília (09:20 UTC); roda de novo às 18:20 por segurança.
         cron(cobrar_assinaturas, hour={9, 21}, minute=20, second=0),
+        cron(expirar_cashback, hour=6, minute=40, second=0),
     ]
     on_startup = startup
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)

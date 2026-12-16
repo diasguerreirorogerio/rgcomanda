@@ -7,11 +7,11 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erros import ErroApi
-from app.models import Loja, Pedido, PedidoItem, PontoAtendimento, Sessao
+from app.models import Impressora, Loja, Pedido, PedidoItem, PontoAtendimento, Sessao
 from app.perfis import AREAS
 from app.services.pedido import mudar_status
 from app.services.sessao import config_da_loja
@@ -77,6 +77,12 @@ async def _montar(
                 "origem": p.origem,
                 "ponto": {"tipo": ponto.tipo, "identificador": ponto.identificador},
                 "nome_cliente": s.nome_cliente,
+                # Pedido online: a cozinha só precisa saber se é entrega ou retirada.
+                "entrega": (
+                    {"modalidade": s.entrega.get("modalidade"), "bairro": s.entrega.get("bairro")}
+                    if s.entrega
+                    else None
+                ),
                 "observacao": p.observacao,
                 "criado_em": p.criado_em.isoformat(),
                 "preparo_em": p.preparo_em.isoformat() if p.preparo_em else None,
@@ -131,6 +137,12 @@ async def listar(
         "alerta_vermelho_min": int(cfg.get("cozinha_alerta_vermelho_min") or 20),
         "setores": list(SETORES),
         "agora": datetime.now(UTC).isoformat(),
+        # Impressoras térmicas (agente local) ativas: o painel mostra "reimprimir".
+        "impressoras": await db.scalar(
+            select(func.count())
+            .select_from(Impressora)
+            .where(Impressora.loja_id == ator.loja_id, Impressora.ativo.is_(True))
+        ),
     }
 
 

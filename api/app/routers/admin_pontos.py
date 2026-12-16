@@ -40,7 +40,9 @@ def _duplicado(nome: str) -> ErroApi:
 async def _obter(db: AsyncSession, id_: uuid.UUID, loja_id: uuid.UUID) -> PontoAtendimento:
     p = await db.scalar(
         select(PontoAtendimento).where(
-            PontoAtendimento.id == id_, PontoAtendimento.loja_id == loja_id
+            PontoAtendimento.id == id_,
+            PontoAtendimento.loja_id == loja_id,
+            PontoAtendimento.tipo != "online",
         )
     )
     if p is None:
@@ -50,7 +52,12 @@ async def _obter(db: AsyncSession, id_: uuid.UUID, loja_id: uuid.UUID) -> PontoA
 
 async def _listar(db: AsyncSession, loja_id: uuid.UUID) -> list[PontoAtendimento]:
     pontos = list(
-        await db.scalars(select(PontoAtendimento).where(PontoAtendimento.loja_id == loja_id))
+        await db.scalars(
+            # O ponto "Pedido online" é da loja toda e se gerencia em Configurações.
+            select(PontoAtendimento).where(
+                PontoAtendimento.loja_id == loja_id, PontoAtendimento.tipo != "online"
+            )
+        )
     )
 
     # Ordem natural: "Mesa 2" antes de "Mesa 10".
@@ -65,7 +72,7 @@ async def _contar(db: AsyncSession, loja_id: uuid.UUID) -> int:
     return await db.scalar(
         select(func.count())
         .select_from(PontoAtendimento)
-        .where(PontoAtendimento.loja_id == loja_id)
+        .where(PontoAtendimento.loja_id == loja_id, PontoAtendimento.tipo != "online")
     )
 
 

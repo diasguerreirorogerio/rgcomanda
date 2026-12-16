@@ -20,6 +20,7 @@ from app.schemas.pedido import PedidoCriado, PedidoEntrada
 from app.services import atendimento
 from app.services.cardapio import aplicar_horario, obter_estrutura
 from app.services.chamados import atender_chamado
+from app.services.online import resumo as resumo_entrega
 from app.services.pedido import (
     criar_pedido,
     pedido_saida,
@@ -166,6 +167,7 @@ def _resumo_sessao(s: Sessao, extras: dict[str, Any]) -> dict[str, Any]:
         "chamados": sorted(extras.get("chamados", set())),
         "aguardando": extras.get("aguardando", 0),
         "prontos": extras.get("prontos", 0),
+        "entrega": resumo_entrega(s.entrega),
     }
 
 

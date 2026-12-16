@@ -342,7 +342,7 @@ async def aplicar_desconto(
     """Desconto em reais sobre a conta (só gerente ou dono; a rota verifica)."""
     sessao = await _travar_sessao(db, loja.id, sessao_id)
     exigir_ativa(sessao)
-    bruto = sessao.subtotal + sessao.taxa_servico
+    bruto = sessao.subtotal + sessao.taxa_servico + sessao.taxa_entrega
     if valor > bruto:
         raise ErroApi(
             "desconto_maior_que_conta",
@@ -367,6 +367,95 @@ async def aplicar_desconto(
         ref_id=sessao.id,
         usuario_id=usuario_id,
         dados={"de": str(anterior), "para": str(valor), "motivo": motivo},
+    )
+    await db.commit()
+    await avisar_sessao(loja.id, sessao, sessao.ponto_id)
+    return sessao
+
+
+# --- Fidelidade ---------------------------------------------------------------------------
+
+
+async def identificar_cliente(
+    db: AsyncSession,
+    *,
+    loja: Loja,
+    sessao_id: uuid.UUID,
+    telefone: str,
+    nome: str | None,
+    usuario_id: uuid.UUID | None,
+) -> Sessao:
+    from app.services import fidelidade
+
+    sessao = await _travar_sessao(db, loja.id, sessao_id)
+    exigir_ativa(sessao)
+    c = await fidelidade.identificar(db, loja, sessao, telefone, nome)
+    registrar(
+        db,
+        loja.id,
+        "fidelidade.identificado",
+        ref_tabela="sessao",
+        ref_id=sessao.id,
+        usuario_id=usuario_id,
+        dados={"cliente_id": str(c.id)},
+    )
+    await db.commit()
+    await avisar_sessao(loja.id, sessao, sessao.ponto_id)
+    return sessao
+
+
+async def usar_cashback(
+    db: AsyncSession,
+    *,
+    loja: Loja,
+    sessao_id: uuid.UUID,
+    valor: Decimal | None,
+    usuario_id: uuid.UUID,
+) -> Sessao:
+    """Usa o saldo do cliente como desconto. Sem valor: o máximo possível."""
+    from app.services import fidelidade
+
+    sessao = await _travar_sessao(db, loja.id, sessao_id)
+    exigir_ativa(sessao)
+    await _recalcular(db, loja, sessao)
+    if valor is None:
+        resumo = await fidelidade.resumo(db, loja, sessao)
+        saldo = Decimal(resumo["saldo"]) if resumo else ZERO
+        valor = min(saldo, pendente(sessao))
+    await fidelidade.resgatar(db, loja, sessao, valor, usuario_id)
+    await _recalcular(db, loja, sessao)
+    registrar(
+        db,
+        loja.id,
+        "fidelidade.resgate",
+        ref_tabela="sessao",
+        ref_id=sessao.id,
+        usuario_id=usuario_id,
+        dados={"valor": str(valor)},
+    )
+    await db.commit()
+    await avisar_sessao(loja.id, sessao, sessao.ponto_id)
+    return sessao
+
+
+async def desfazer_cashback(
+    db: AsyncSession, *, loja: Loja, sessao_id: uuid.UUID, usuario_id: uuid.UUID
+) -> Sessao:
+    from app.services import fidelidade
+
+    sessao = await _travar_sessao(db, loja.id, sessao_id)
+    exigir_ativa(sessao)
+    valor = sessao.cashback_usado
+    await fidelidade.desfazer_resgate(db, loja, sessao, usuario_id)
+    await _recalcular(db, loja, sessao)
+    registrar(
+        db,
+        loja.id,
+        "fidelidade.resgate_desfeito",
+        ref_tabela="sessao",
+        ref_id=sessao.id,
+        usuario_id=usuario_id,
+        dados={"valor": str(valor)},
     )
     await db.commit()
     await avisar_sessao(loja.id, sessao, sessao.ponto_id)
@@ -689,9 +778,11 @@ async def _fechar(
         .values(status="atendido", atendido_por=usuario_id, atendido_em=agora)
         .execution_options(synchronize_session=False)
     )
+    from app.services.fidelidade import creditar
     from app.services.pix import cancelar_pendentes_da_sessao
 
     await cancelar_pendentes_da_sessao(db, loja, sessao)
+    cashback = await creditar(db, loja, sessao)
     registrar(
         db,
         loja.id,
@@ -703,6 +794,7 @@ async def _fechar(
             "total": str(sessao.total),
             "total_pago": str(sessao.total_pago),
             "automatico": automatico,
+            "cashback": str(cashback),
         },
     )
     await db.commit()

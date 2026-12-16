@@ -18,7 +18,12 @@ from app.models import Pagamento, Pedido, PedidoItem, Sessao, Usuario
 from app.schemas.comum import arredondar
 
 MAX_DIAS = 366
-ORIGENS = {"qr": "QR Code", "atendente": "Atendente", "balcao": "Balcão"}
+ORIGENS = {
+    "qr": "QR Code",
+    "atendente": "Atendente",
+    "balcao": "Balcão",
+    "online": "Pedido online",
+}
 
 
 @dataclass(frozen=True)

@@ -86,6 +86,7 @@ export interface Conta extends Sessao {
   pagamentos: PagamentoConta[]
   /** Pix com QR na tela: 'psp' confirma sozinho; 'estatico', o caixa confirma. */
   pix_modo: 'psp' | 'estatico' | null
+  fidelidade_ativa?: boolean
 }
 
 export interface Parte {

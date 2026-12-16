@@ -71,6 +71,7 @@ async function carregar(): Promise<void> {
     amarelo.value = r.alerta_amarelo_min
     vermelho.value = r.alerta_vermelho_min
     setores.value = r.setores
+    termicas.value = r.impressoras ?? 0
     erro.value = null
     void imprimirFila()
   } catch (e) {
@@ -158,6 +159,18 @@ function alternarImpressao(): void {
 }
 
 let imprimindoFila = false
+const termicas = ref(0)
+const reimpresso = ref<string | null>(null)
+async function reimprimirTermica(p: PedidoPainel): Promise<void> {
+  try {
+    await api(`/painel/pedidos/${p.id}/reimprimir`, { method: 'POST' })
+    reimpresso.value = p.id
+    setTimeout(() => (reimpresso.value = null), 3000)
+  } catch (e) {
+    erro.value = e instanceof ErroApi ? e.message : 'Não foi possível reimprimir.'
+  }
+}
+
 async function imprimirFila(): Promise<void> {
   if (imprimindoFila) return
   imprimindoFila = true
@@ -258,6 +271,10 @@ onBeforeUnmount(() => {
               <span>{{ formatarHora(p.criado_em) }} · {{ textoTempo(minutosDesde(p.criado_em, agora)) }}</span>
               <strong v-if="alerta(p) !== 'normal'" class="selo">⏱ {{ ROTULO_ALERTA[alerta(p)] }}</strong>
             </p>
+            <p v-if="p.entrega" class="cliente">
+              {{ p.entrega.modalidade === 'entrega' ? '🛵 Entrega' : '🛍 Retirada' }}
+              <template v-if="p.entrega.bairro"> · {{ p.entrega.bairro }}</template>
+            </p>
             <p v-if="p.nome_cliente" class="cliente">{{ p.nome_cliente }}</p>
             <ul class="itens">
               <li v-for="i in p.itens" :key="i.id">
@@ -299,7 +316,22 @@ onBeforeUnmount(() => {
               >
                 ↩
               </button>
-              <button type="button" :aria-label="`Imprimir pedido ${p.numero}`" @click="imprimir(p)">🖨</button>
+              <button
+                v-if="termicas"
+                type="button"
+                :aria-label="`Reimprimir pedido ${p.numero} na impressora térmica`"
+                @click="reimprimirTermica(p)"
+              >
+                {{ reimpresso === p.id ? '✓' : '🖨' }}
+              </button>
+              <button
+                v-else
+                type="button"
+                :aria-label="`Imprimir pedido ${p.numero}`"
+                @click="imprimir(p)"
+              >
+                🖨
+              </button>
             </footer>
           </article>
         </section>
@@ -310,6 +342,9 @@ onBeforeUnmount(() => {
       <div v-if="imprimindo" class="impressao">
         <p class="i-grande">{{ imprimindo.ponto.identificador }}</p>
         <p>Pedido #{{ String(imprimindo.numero).padStart(3, '0') }} · {{ formatarHora(imprimindo.criado_em) }}</p>
+        <p v-if="imprimindo.entrega" class="i-grande">
+          {{ imprimindo.entrega.modalidade === 'entrega' ? 'ENTREGA' : 'RETIRADA' }}
+        </p>
         <p v-if="imprimindo.nome_cliente">{{ imprimindo.nome_cliente }}</p>
         <hr />
         <div v-for="i in imprimindo.itens" :key="i.id" class="i-item">

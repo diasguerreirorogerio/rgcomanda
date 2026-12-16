@@ -1,7 +1,8 @@
+import re
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -24,12 +25,38 @@ class ItemEntrada(BaseModel):
         return (v or "").strip() or None
 
 
+class EntregaEntrada(BaseModel):
+    """Pedido online: retirar no balcão ou receber em casa."""
+
+    modalidade: Literal["retirada", "entrega"]
+    nome: str = Field(min_length=2, max_length=60)
+    telefone: str = Field(min_length=8, max_length=20)
+    endereco: str | None = Field(default=None, max_length=160)
+    complemento: str | None = Field(default=None, max_length=80)
+    bairro: str | None = Field(default=None, max_length=60)
+    referencia: str | None = Field(default=None, max_length=120)
+
+    @field_validator("nome", "endereco", "complemento", "bairro", "referencia")
+    @classmethod
+    def _texto(cls, v: str | None) -> str | None:
+        return (v or "").strip() or None
+
+    @field_validator("telefone")
+    @classmethod
+    def _telefone(cls, v: str) -> str:
+        digitos = re.sub(r"\D", "", v)
+        if not 10 <= len(digitos) <= 13:
+            raise ValueError("informe o telefone com DDD")
+        return digitos
+
+
 class PedidoEntrada(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     itens: list[ItemEntrada] = Field(min_length=1, max_length=50)
     observacao: str | None = Field(default=None, max_length=300)
     nome_cliente: str | None = Field(default=None, max_length=60)
+    entrega: EntregaEntrada | None = None
 
     @field_validator("observacao", "nome_cliente")
     @classmethod
@@ -81,6 +108,11 @@ class SessaoSaida(BaseModel):
     total: Decimal
     total_pago: Decimal
     cobrar_taxa: bool = True
+    taxa_entrega: Decimal = Decimal("0.00")
+    entrega: dict[str, Any] | None = None
+    cashback_usado: Decimal = Decimal("0.00")
+    # Fidelidade: cliente da conta (celular mascarado), saldo e cashback previsto.
+    fidelidade: dict[str, Any] | None = None
     pedidos: list[PedidoSaida] = []
     # Chamados em aberto nesta sessão: "garcom", "conta".
     chamados: list[str] = []

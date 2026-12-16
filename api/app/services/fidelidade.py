@@ -1,0 +1,237 @@
+"""Fidelidade com cashback: identificar o cliente pelo celular, creditar ao
+fechar a conta, resgatar como desconto no caixa e expirar saldo parado."""
+
+import re
+import uuid
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.erros import ErroApi
+from app.models import ClienteFidelidade, Loja, MovimentoFidelidade, Sessao
+from app.schemas.comum import arredondar
+
+ZERO = Decimal("0.00")
+PADRAO: dict[str, Any] = {
+    "ativo": False,
+    "pct": "5.00",  # % do consumo que vira cashback
+    "validade_dias": 90,  # saldo sem compra nesse prazo expira (0 = nunca)
+    "resgate_minimo": "5.00",  # saldo mínimo para usar
+}
+
+
+def config_fidelidade(loja: Loja) -> dict[str, Any]:
+    return {**PADRAO, **((loja.config or {}).get("fidelidade") or {})}
+
+
+def ativa(loja: Loja) -> bool:
+    return bool(config_fidelidade(loja)["ativo"])
+
+
+def publico(loja: Loja) -> dict[str, Any] | None:
+    c = config_fidelidade(loja)
+    if not c["ativo"]:
+        return None
+    return {
+        "pct": str(c["pct"]),
+        "validade_dias": c["validade_dias"],
+        "resgate_minimo": str(c["resgate_minimo"]),
+    }
+
+
+def normalizar_telefone(t: str) -> str:
+    d = re.sub(r"\D", "", t or "")
+    if d.startswith("55") and len(d) in (12, 13):
+        d = d[2:]
+    if len(d) not in (10, 11):
+        raise ErroApi("telefone_invalido", "Informe o celular com DDD.", 422)
+    return d
+
+
+def mascarar(telefone: str) -> str:
+    return f"({telefone[:2]}) •••••-{telefone[-4:]}"
+
+
+def _mov(
+    c: ClienteFidelidade,
+    tipo: str,
+    valor: Decimal,
+    sessao_id: uuid.UUID | None = None,
+    usuario_id: uuid.UUID | None = None,
+) -> MovimentoFidelidade:
+    c.saldo = c.saldo + valor
+    return MovimentoFidelidade(
+        loja_id=c.loja_id,
+        cliente_id=c.id,
+        tipo=tipo,
+        valor=valor,
+        saldo_apos=c.saldo,
+        sessao_id=sessao_id,
+        usuario_id=usuario_id,
+    )
+
+
+async def _cliente(
+    db: AsyncSession, loja_id: uuid.UUID, cliente_id: uuid.UUID | None, travar: bool = False
+) -> ClienteFidelidade | None:
+    if cliente_id is None:
+        return None
+    q = select(ClienteFidelidade).where(
+        ClienteFidelidade.loja_id == loja_id, ClienteFidelidade.id == cliente_id
+    )
+    return await db.scalar(q.with_for_update() if travar else q)
+
+
+async def identificar(
+    db: AsyncSession, loja: Loja, sessao: Sessao, telefone: str, nome: str | None
+) -> ClienteFidelidade:
+    """Liga a conta ao cliente do celular (cria o cadastro na primeira vez)."""
+    if not ativa(loja):
+        raise ErroApi("fidelidade_desligada", "Esta loja não tem programa de fidelidade.", 409)
+    tel = normalizar_telefone(telefone)
+    c = await db.scalar(
+        select(ClienteFidelidade).where(
+            ClienteFidelidade.loja_id == loja.id, ClienteFidelidade.telefone == tel
+        )
+    )
+    if c is None:
+        c = ClienteFidelidade(loja_id=loja.id, telefone=tel, nome=(nome or "").strip() or None)
+        db.add(c)
+        await db.flush()
+    elif nome and not c.nome:
+        c.nome = nome.strip()[:60]
+    if sessao.cliente_fidelidade_id not in (None, c.id) and sessao.cashback_usado > 0:
+        raise ErroApi(
+            "cashback_em_uso",
+            "Esta conta já usou o cashback de outro cliente. Peça ao caixa para desfazer.",
+            409,
+        )
+    sessao.cliente_fidelidade_id = c.id
+    return c
+
+
+async def resumo(db: AsyncSession, loja: Loja, sessao: Sessao) -> dict[str, Any] | None:
+    """O que a conta mostra: cliente (mascarado), saldo e cashback previsto."""
+    if not sessao.cliente_fidelidade_id:
+        return None
+    c = await _cliente(db, loja.id, sessao.cliente_fidelidade_id)
+    if c is None:
+        return None
+    cfg = config_fidelidade(loja)
+    return {
+        "telefone": mascarar(c.telefone),
+        "nome": c.nome,
+        "saldo": str(c.saldo),
+        "previsto": str(credito_da_sessao(cfg, sessao)) if ativa(loja) else "0.00",
+        "pode_usar": ativa(loja) and c.saldo >= Decimal(str(cfg["resgate_minimo"])),
+    }
+
+
+def credito_da_sessao(cfg: dict[str, Any], sessao: Sessao) -> Decimal:
+    """Cashback sobre o consumo (sem taxa de serviço e de entrega), depois de
+    descontos e do cashback usado."""
+    base = max(ZERO, sessao.subtotal - sessao.desconto - sessao.cashback_usado)
+    return arredondar(base * Decimal(str(cfg["pct"])) / 100)
+
+
+async def creditar(db: AsyncSession, loja: Loja, sessao: Sessao) -> Decimal:
+    """No fechamento da conta. Uma vez por conta (índice único)."""
+    if not sessao.cliente_fidelidade_id or not ativa(loja):
+        return ZERO
+    valor = credito_da_sessao(config_fidelidade(loja), sessao)
+    if valor <= 0:
+        return ZERO
+    c = await _cliente(db, loja.id, sessao.cliente_fidelidade_id, travar=True)
+    if c is None:
+        return ZERO
+    ja = await db.scalar(
+        select(MovimentoFidelidade.id).where(
+            MovimentoFidelidade.loja_id == loja.id,
+            MovimentoFidelidade.sessao_id == sessao.id,
+            MovimentoFidelidade.tipo == "credito",
+        )
+    )
+    if ja:
+        return ZERO
+    db.add(_mov(c, "credito", valor, sessao.id))
+    c.ultimo_credito_em = datetime.now(UTC)
+    return valor
+
+
+async def resgatar(
+    db: AsyncSession, loja: Loja, sessao: Sessao, valor: Decimal, usuario_id: uuid.UUID
+) -> ClienteFidelidade:
+    """Usa o saldo como desconto nesta conta (o caixa chama `_recalcular` depois)."""
+    if not ativa(loja):
+        raise ErroApi("fidelidade_desligada", "Esta loja não tem programa de fidelidade.", 409)
+    c = await _cliente(db, loja.id, sessao.cliente_fidelidade_id, travar=True)
+    if c is None:
+        raise ErroApi("sem_cliente", "Identifique o cliente pelo celular antes.", 409)
+    minimo = Decimal(str(config_fidelidade(loja)["resgate_minimo"]))
+    if c.saldo < minimo:
+        raise ErroApi(
+            "saldo_insuficiente",
+            f"O cashback pode ser usado a partir de R$ {minimo:.2f}".replace(".", ",") + ".",
+            409,
+        )
+    if valor <= 0 or valor > c.saldo:
+        raise ErroApi(
+            "saldo_insuficiente", "O cliente não tem esse saldo.", 409, {"saldo": str(c.saldo)}
+        )
+    falta = max(ZERO, sessao.total - sessao.total_pago)
+    if valor > falta:
+        raise ErroApi(
+            "valor_maior_que_pendente",
+            "O cashback não pode passar do que falta pagar.",
+            422,
+            {"pendente": str(falta)},
+        )
+    db.add(_mov(c, "resgate", -valor, sessao.id, usuario_id))
+    sessao.cashback_usado = sessao.cashback_usado + valor
+    return c
+
+
+async def desfazer_resgate(
+    db: AsyncSession, loja: Loja, sessao: Sessao, usuario_id: uuid.UUID
+) -> None:
+    if sessao.cashback_usado <= 0:
+        raise ErroApi("sem_resgate", "Esta conta não usou cashback.", 409)
+    c = await _cliente(db, loja.id, sessao.cliente_fidelidade_id, travar=True)
+    if c is not None:
+        db.add(_mov(c, "estorno", sessao.cashback_usado, sessao.id, usuario_id))
+    sessao.cashback_usado = ZERO
+
+
+async def expirar(db: AsyncSession, loja: Loja, agora: datetime) -> int:
+    """Saldo sem compra há `validade_dias` expira. Devolve quantos expiraram."""
+    dias = int(config_fidelidade(loja)["validade_dias"] or 0)
+    if dias <= 0:
+        return 0
+    limite = agora - timedelta(days=dias)
+    clientes = list(
+        await db.scalars(
+            select(ClienteFidelidade)
+            .where(
+                ClienteFidelidade.loja_id == loja.id,
+                ClienteFidelidade.saldo > 0,
+                ClienteFidelidade.ultimo_credito_em < limite,
+            )
+            .with_for_update(skip_locked=True)
+        )
+    )
+    for c in clientes:
+        db.add(_mov(c, "expiracao", -c.saldo))
+    return len(clientes)
+
+
+async def sessoes_sem_cliente(db: AsyncSession, cliente_id: uuid.UUID) -> None:
+    """LGPD: ao apagar o cliente, as contas perdem o vínculo (o FK faz o resto)."""
+    await db.execute(
+        update(Sessao)
+        .where(Sessao.cliente_fidelidade_id == cliente_id)
+        .values(cliente_fidelidade_id=None)
+        .execution_options(synchronize_session=False)
+    )

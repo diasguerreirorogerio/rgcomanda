@@ -249,6 +249,80 @@ Resposta 201 (novo) ou 200 (mesma chave de antes, mesmo pedido):
 valor em aberto, ganha `alerta_inatividade_em` para o caixa. O nome do cliente
 é apagado 30 dias após o fechamento.
 
+### Pedido online: retirada e entrega
+
+Cada loja tem um ponto `online`, criado quando o dono liga o pedido online.
+Ele não aparece em Mesas e QR. O link de divulgação é `/p/<slug>`.
+
+- `GET /publico/lojas/{slug}/online` → `{qr_token}` do ponto online (404 se
+  desligado). O front redireciona para `/m/<qr_token>`.
+- `GET /publico/{qr_token}` traz `loja.online` (retirada, entrega, bairros com
+  taxa, pedido mínimo, tempos e forma de pagamento).
+- `POST /publico/{qr_token}/pedidos` exige `entrega`:
+  `{modalidade: "retirada"|"entrega", nome, telefone, endereco?, complemento?,
+  bairro?, referencia?}`. A taxa de entrega vem da tabela de bairros da loja
+  (o navegador não manda valor). Erros: `online_desligado`,
+  `entrega_obrigatoria`, `modalidade_indisponivel`, `pedido_minimo`,
+  `endereco_obrigatorio`, `bairro_fora_da_area`.
+- Cada pedido online abre sua própria conta (`sessao_token`, como no balcão),
+  com `taxa_entrega` e `entrega`. Total = subtotal + taxa de entrega −
+  desconto (sem taxa de serviço). Origem `online`.
+- Pagamento `pix`: nasce `aguardando_pagamento`; o Pix do pedido inclui a taxa
+  de entrega. Pagamento `na_entrega` (ou Pix desligado): nasce
+  `aguardando_confirmacao` e a loja aceita pelo atendente.
+- Sem chamados, transferência ou juntar mesas. Painel mostra só modalidade e
+  bairro; atendente e caixa veem nome, telefone e endereço.
+- LGPD: 30 dias após fechar, nome, telefone e endereço são apagados; ficam a
+  modalidade e o bairro.
+- Admin: `GET/PUT /admin/online` (dono, gerente) com `ativo`, `retirada`,
+  `entrega`, `bairros[{nome, taxa}]`, `pedido_minimo`, `tempo_retirada_min`,
+  `tempo_entrega_min`, `pagamento` (`pix` | `na_entrega`). Devolve `link`.
+
+### Estoque com ficha técnica (dono, gerente)
+
+- `GET/POST /admin/estoque/insumos`, `PATCH/DELETE /admin/estoque/insumos/{id}`:
+  `nome`, `unidade` (`un`, `kg`, `g`, `l`, `ml`), `estoque_minimo`, `ativo`.
+  A saída traz `saldo`, `baixo` e `em_uso`. Insumo com movimentos não é
+  excluído (`insumo_com_historico`): desative.
+- `POST /admin/estoque/insumos/{id}/movimentos` `{tipo: entrada|perda|contagem,
+  quantidade, motivo}`. Perda exige motivo; contagem define o saldo.
+- `GET /admin/estoque/movimentos?insumo_id=&limite=`: histórico com saldo
+  depois de cada movimento (entrada, perda, contagem, baixa, estorno).
+- `GET/PUT /admin/estoque/produtos/{id}/ficha` e `/admin/estoque/opcoes/{id}/ficha`:
+  `[{insumo_id, quantidade}]`, consumo por unidade (ou por kg) do produto, ou
+  por item com a opção. `GET /admin/estoque/fichas` lista quem tem ficha.
+
+Regras:
+- O pedido baixa o estoque dos itens com ficha; se não houver saldo, o item
+  volta com `sem_estoque` (409 `itens_invalidos`) e nada é baixado.
+- Cancelar item ou pedido devolve exatamente o que foi baixado.
+- Produto ou opção cuja ficha não cabe no saldo fica indisponível sozinho
+  (`esgotado_auto`) e volta quando o estoque é reposto. Indisponível marcado à
+  mão pela loja não é religado. Insumo desativado não trava nada.
+- Ao cruzar o mínimo, a equipe recebe `estoque.baixo` no tempo real.
+- Produtos sem ficha técnica não mexem no estoque.
+
+### Fidelidade com cashback
+
+- Config (dono, gerente): `GET/PUT /admin/fidelidade` `{ativo, pct, validade_dias,
+  resgate_minimo}`. `GET /admin/fidelidade/clientes?busca=`,
+  `GET /admin/fidelidade/clientes/{id}/movimentos`,
+  `DELETE /admin/fidelidade/clientes/{id}` (LGPD: apaga celular, saldo e histórico).
+- Cliente: `GET /publico/{qr_token}` traz `loja.fidelidade` (`pct`,
+  `validade_dias`, `resgate_minimo`) quando ligado.
+  `POST /publico/{qr_token}/fidelidade` `{telefone, nome?, aceite: true}` liga a
+  conta ao cliente (cria o cadastro na primeira vez). Sem `aceite`:
+  `aceite_obrigatorio`. Limite: 5/min por IP.
+- Caixa: `POST /caixa/sessoes/{id}/fidelidade` `{telefone, nome?}`;
+  `POST /caixa/sessoes/{id}/cashback` `{valor?}` (sem valor: o máximo possível);
+  `DELETE /caixa/sessoes/{id}/cashback` devolve o saldo.
+- A conta (`sessao`) traz `cashback_usado` e `fidelidade` (`telefone` mascarado,
+  `nome`, `saldo`, `previsto`, `pode_usar`). Total = subtotal + taxas − desconto −
+  cashback usado.
+- Crédito ao fechar a conta: `pct` % de (subtotal − desconto − cashback usado),
+  sem taxa de serviço e de entrega. Uma vez por conta.
+- Saldo sem compra há `validade_dias` expira (job diário). 0 = nunca.
+
 ### Tempo real
 
 Os avisos são curtos; quem recebe recarrega o estado pela API (e sempre
@@ -466,6 +540,20 @@ Regras:
   `loja.indisponivel: true`). A equipe continua entrando e lançando pedidos.
 - Pagar (Pix confirmado pelo PSP, confirmação manual ou cancelamento) libera
   na hora, se não houver outra fatura atrasada.
+
+### Impressão térmica direta
+
+| Método | Rota | |
+|---|---|---|
+| GET/POST | `/admin/impressoras` | (dono, gerente) lista e cria; o `POST` devolve o `token` (`rgci_...`) uma única vez, só o hash fica no banco |
+| PATCH/DELETE | `/admin/impressoras/{id}` | nome, setores (vazio = todos), colunas (32 a 64), ativo |
+| POST | `/admin/impressoras/{id}/token` | gera outro token; o anterior para de funcionar |
+| POST | `/painel/pedidos/{id}/reimprimir` | manda o pedido de novo às impressoras térmicas |
+| GET | `/impressao/pendentes` | (agente, `Authorization: Bearer rgci_...`) pedidos ainda não impressos nesta impressora, das últimas 6 h, com os itens dos setores dela |
+| POST | `/impressao/confirmar` | (agente) `{ "pedidos": [ids], "agente": {...} }` marca como impressos |
+
+`GET /painel/pedidos` traz `impressoras`: quantas impressoras térmicas ativas a
+loja tem. Pedidos aguardando confirmação ou pagamento não são impressos.
 
 ## Isolamento entre lojas
 
