@@ -17,7 +17,9 @@ router = APIRouter(prefix="/publico/senhas", tags=["público"])
 
 
 @router.get("/{token}")
-async def painel(token: str, request: Request, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+async def painel(
+    token: str, request: Request, db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
     if len(token) > 64:
         raise ErroApi("nao_encontrado", "Painel não encontrado.", 404)
     ip = request.client.host if request.client else "?"

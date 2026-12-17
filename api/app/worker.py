@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.logs import configurar_logs
 from app.models import Loja
-from app.services import assinatura, fidelidade, nfce, pix
+from app.services import assinatura, fidelidade, nfce, pix, whatsapp
 from app.services.sessao import expirar_sessoes_inativas
 from app.tenancy import ativar_loja
 
@@ -131,6 +131,11 @@ async def emitir_nfce(ctx: dict[str, Any]) -> int:
     return await _por_loja("emitir_nfce", nfce.ativo, nfce.processar_pendentes)
 
 
+async def enviar_whatsapp(ctx: dict[str, Any]) -> int:
+    """Avisos de pedido pronto na fila do WhatsApp."""
+    return await _por_loja("enviar_whatsapp", whatsapp.ativo, whatsapp.enviar_pendentes)
+
+
 async def startup(ctx: dict[str, Any]) -> None:
     configurar_logs(get_settings().log_level)
     log.info("worker_iniciado")
@@ -162,6 +167,7 @@ class WorkerSettings:
         conciliar_faturas,
         expirar_cashback,
         emitir_nfce,
+        enviar_whatsapp,
     ]
     cron_jobs = [
         cron(heartbeat, second=0),
@@ -172,6 +178,7 @@ class WorkerSettings:
         cron(cobrar_assinaturas, hour={9, 21}, minute=20, second=0),
         cron(expirar_cashback, hour=6, minute=40, second=0),
         cron(emitir_nfce, second={10, 40}),
+        cron(enviar_whatsapp, second={5, 25, 45}),
     ]
     on_startup = startup
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)

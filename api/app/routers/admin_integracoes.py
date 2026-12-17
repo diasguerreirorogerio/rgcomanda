@@ -12,9 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.erros import ErroApi
-from app.models import Loja
+from app.models import Loja, MensagemWhatsapp
 from app.perfis import AREAS
-from app.services import senhas, tef
+from app.services import senhas, tef, whatsapp
+from app.services.cifra import cifrar
+from app.services.mensageria.whatsapp import ErroEnvio
 from app.tenancy import Principal, db_loja, exigir_perfil
 
 router = APIRouter(prefix="/admin", tags=["admin: integrações"])
@@ -135,3 +137,86 @@ async def novo_link_senhas(
     _gravar(loja, "senhas", {**senhas.config_senhas(loja), "token": senhas.novo_token()})
     await db.commit()
     return _senhas_saida(loja)
+
+
+# --- WhatsApp ----------------------------------------------------------------------
+
+
+class ConfigWhatsapp(BaseModel):
+    provedor: Literal["desligado", "fake", "evolution"]
+    url: str = Field(default="", max_length=300)
+    instancia: str = Field(default="", max_length=80)
+    apikey: str = Field(default="", max_length=300)  # vazio mantém a gravada
+    avisar_pronto: bool = True
+    texto_retirada: str = Field(default=whatsapp.TEXTO_RETIRADA, min_length=5, max_length=500)
+    texto_entrega: str = Field(default=whatsapp.TEXTO_ENTREGA, min_length=5, max_length=500)
+
+
+def _whatsapp_saida(loja: Loja) -> dict[str, Any]:
+    cfg = whatsapp.config_whatsapp(loja)
+    return {
+        **{k: cfg[k] for k in ConfigWhatsapp.model_fields if k != "apikey"},
+        "apikey_definida": bool(cfg.get("apikey")),
+    }
+
+
+@router.get("/whatsapp")
+async def ver_whatsapp(
+    ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    return _whatsapp_saida(await _loja(db, ator))
+
+
+@router.put("/whatsapp")
+async def salvar_whatsapp(
+    entrada: ConfigWhatsapp, ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    loja = await _loja(db, ator)
+    atual = whatsapp.config_whatsapp(loja)
+    dados = entrada.model_dump(exclude={"apikey"})
+    dados["url"] = dados["url"].strip()
+    dados["instancia"] = dados["instancia"].strip()
+    apikey = entrada.apikey.strip()
+    dados["apikey"] = cifrar({"apikey": apikey}) if apikey else atual.get("apikey", "")
+    if entrada.provedor == "evolution" and not (
+        dados["url"] and dados["instancia"] and dados["apikey"]
+    ):
+        raise ErroApi(
+            "config_incompleta", "Informe o endereço, a instância e a chave da Evolution API.", 422
+        )
+    _gravar(loja, "whatsapp", dados)
+    await db.commit()
+    return _whatsapp_saida(loja)
+
+
+class Teste(BaseModel):
+    telefone: str = Field(min_length=10, max_length=20)
+
+
+@router.post("/whatsapp/testar")
+async def testar_whatsapp(
+    entrada: Teste, ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    """Manda uma mensagem de teste para o número informado."""
+    loja = await _loja(db, ator)
+    if not whatsapp.ativo(loja):
+        raise ErroApi("whatsapp_desligado", "Ligue o WhatsApp antes de testar.", 409)
+    numero = whatsapp.numero_whatsapp(entrada.telefone)
+    try:
+        await whatsapp.enviador(loja).enviar(numero, f"Teste do {loja.nome}: o aviso está ligado.")
+    except ErroEnvio as e:
+        return {"ok": False, "mensagem": str(e)}
+    return {"ok": True, "mensagem": f"Mensagem enviada para {numero}."}
+
+
+@router.get("/whatsapp/mensagens")
+async def mensagens_whatsapp(
+    ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> list[dict[str, Any]]:
+    msgs = await db.scalars(
+        select(MensagemWhatsapp)
+        .where(MensagemWhatsapp.loja_id == ator.loja_id)
+        .order_by(MensagemWhatsapp.criado_em.desc())
+        .limit(50)
+    )
+    return [whatsapp.mensagem_saida(m) for m in msgs]

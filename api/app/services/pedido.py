@@ -506,6 +506,10 @@ async def mudar_status(
             Sessao.loja_id == pedido.loja_id, Sessao.id == pedido.sessao_id
         )
     )
+    if novo == "pronto":
+        from app.services.whatsapp import avisar_pronto
+
+        await avisar_pronto(db, pedido)
     await db.commit()
     await avisar_pedido(pedido, ponto_id, "pedido.atualizado")
     if novo in ("entregue", "cancelado"):

@@ -18,9 +18,7 @@ async def test_painel_de_senhas(db: AsyncSession, client: AsyncClient) -> None:
 
     r = await client.get("/api/admin/senhas", headers=h)
     assert r.json()["ativo"] is False and r.json()["link"] is None
-    r = await client.put(
-        "/api/admin/senhas", json={"ativo": True, "mostrar_nome": True}, headers=h
-    )
+    r = await client.put("/api/admin/senhas", json={"ativo": True, "mostrar_nome": True}, headers=h)
     assert r.status_code == 200, r.text
     link = r.json()["link"]
     token = link.rsplit("/", 1)[1]
