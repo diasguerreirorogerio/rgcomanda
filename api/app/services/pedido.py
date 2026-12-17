@@ -12,7 +12,7 @@
 import hashlib
 import uuid
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -50,6 +50,7 @@ from app.services.cardapio import dentro_do_horario
 from app.services.chamados import tipos_abertos
 from app.services.eventos import publicar, registrar
 from app.services.online import config_online, validar_entrega
+from app.services.promocoes import preco_com_promocao, promocoes_ativas
 from app.services.sessao import config_da_loja, recalcular_sessao, sessao_para_pedido
 
 UM = Decimal("1")
@@ -63,6 +64,9 @@ class _ItemValidado:
     preco_unitario: Decimal
     total: Decimal
     observacao: str | None
+    preco_original: Decimal | None = None
+    promocao: str | None = None
+    componentes: list[dict[str, Any]] = field(default_factory=list)
 
 
 def hash_dispositivo(ip: str | None, user_agent: str | None) -> str:
@@ -131,6 +135,7 @@ async def _validar_itens(
     }
 
     agora_loja = agora_utc.astimezone(ZoneInfo(loja.fuso))
+    promos = await promocoes_ativas(db, loja.id)
     validados: list[_ItemValidado] = []
     erros: list[dict[str, Any]] = []
 
@@ -216,15 +221,20 @@ async def _validar_itens(
             for o in escolhidas.get(gid, [])
         ]
         extras = sum((o.preco_extra for lista in escolhidas.values() for o in lista), Decimal("0"))
-        unitario = produto.preco + extras
+        preco, promocao = preco_com_promocao(
+            promos, str(produto.id), str(categoria.id), produto.preco, agora_utc, loja.fuso
+        )
+        unitario = preco + extras
         validados.append(
             _ItemValidado(
                 produto=produto,
                 quantidade=item.quantidade,
                 adicionais=adicionais,
-                preco_unitario=produto.preco,
+                preco_unitario=preco,
                 total=arredondar(unitario * item.quantidade),
                 observacao=item.observacao,
+                preco_original=produto.preco if promocao else None,
+                promocao=promocao,
             )
         )
 
@@ -389,6 +399,9 @@ async def criar_pedido(
             total=i.total,
             observacao=i.observacao,
             setor_preparo=i.produto.setor_preparo,
+            preco_original=i.preco_original,
+            promocao=i.promocao,
+            componentes=i.componentes,
         )
         for i in itens
     ]
@@ -411,6 +424,11 @@ async def criar_pedido(
     )
     if entrada.nome_cliente and not sessao.nome_cliente:
         sessao.nome_cliente = entrada.nome_cliente
+    if entrada.cupom:
+        from app.services.promocoes import cupom_valido, vincular
+
+        soma = (sessao.subtotal or Decimal("0.00")) + sum((i.total for i in itens), Decimal("0.00"))
+        vincular(sessao, await cupom_valido(db, loja, entrada.cupom, soma))
     if pedido.status == "recebido":
         liberar(pedido, loja, [i.produto.setor_preparo for i in itens], agora_utc)
     sessao.ultimo_movimento_em = agora_utc
@@ -598,6 +616,8 @@ async def sessao_saida(db: AsyncSession, sessao: Sessao, com_pedidos: bool = Tru
         taxa_entrega=sessao.taxa_entrega,
         entrega=sessao.entrega,
         cashback_usado=sessao.cashback_usado,
+        cupom_codigo=sessao.cupom_codigo,
+        cupom_desconto=sessao.cupom_desconto,
         fidelidade=await _fidelidade(db, sessao),
         pedidos=await pedidos_da_sessao(db, sessao) if com_pedidos else [],
         chamados=await tipos_abertos(db, sessao),

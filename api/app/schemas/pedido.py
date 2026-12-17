@@ -57,8 +57,9 @@ class PedidoEntrada(BaseModel):
     observacao: str | None = Field(default=None, max_length=300)
     nome_cliente: str | None = Field(default=None, max_length=60)
     entrega: EntregaEntrada | None = None
+    cupom: str | None = Field(default=None, max_length=30)
 
-    @field_validator("observacao", "nome_cliente")
+    @field_validator("observacao", "nome_cliente", "cupom")
     @classmethod
     def _limpar(cls, v: str | None) -> str | None:
         return (v or "").strip() or None
@@ -85,6 +86,9 @@ class ItemSaida(BaseModel):
     setor_preparo: str
     status: str
     motivo_cancelamento: str | None = None
+    preco_original: Decimal | None = None
+    promocao: str | None = None
+    componentes: list[dict[str, Any]] = []
 
 
 class PedidoSaida(BaseModel):
@@ -111,6 +115,8 @@ class SessaoSaida(BaseModel):
     taxa_entrega: Decimal = Decimal("0.00")
     entrega: dict[str, Any] | None = None
     cashback_usado: Decimal = Decimal("0.00")
+    cupom_codigo: str | None = None
+    cupom_desconto: Decimal = Decimal("0.00")
     # Fidelidade: cliente da conta (celular mascarado), saldo e cashback previsto.
     fidelidade: dict[str, Any] | None = None
     pedidos: list[PedidoSaida] = []
@@ -139,4 +145,7 @@ def item_saida(item: Any) -> ItemSaida:
         setor_preparo=item.setor_preparo,
         status=item.status,
         motivo_cancelamento=item.motivo_cancelamento,
+        preco_original=item.preco_original,
+        promocao=item.promocao,
+        componentes=item.componentes or [],
     )

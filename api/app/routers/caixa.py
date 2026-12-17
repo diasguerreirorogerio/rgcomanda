@@ -26,7 +26,7 @@ from app.models.atendimento import STATUS_SESSAO_ATIVA
 from app.perfis import AREAS, no_minimo
 from app.schemas.comum import Dinheiro
 from app.services import caixa as svc
-from app.services import fidelidade, nfce, pix
+from app.services import fidelidade, nfce, pix, promocoes
 from app.services.atendimento import obter_sessao
 from app.services.pagamento.base import ErroPsp
 from app.services.pagamento.fake import FakePixProvider
@@ -350,6 +350,37 @@ async def aplicar_desconto(
         valor=entrada.valor,
         motivo=(entrada.motivo or "").strip() or None,
         usuario_id=ator.usuario_id,
+    )
+    return await _conta(db, sessao)
+
+
+class CupomEntrada(BaseModel):
+    codigo: str = Field(min_length=2, max_length=30)
+
+
+@router.post("/sessoes/{sessao_id}/cupom")
+async def aplicar_cupom(
+    sessao_id: uuid.UUID,
+    entrada: CupomEntrada,
+    ator: Principal = Depends(operador),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    sessao = await promocoes.aplicar_cupom_na_conta(
+        db,
+        loja=await _loja(db, ator),
+        sessao_id=sessao_id,
+        codigo=entrada.codigo,
+        usuario_id=ator.usuario_id,
+    )
+    return await _conta(db, sessao)
+
+
+@router.delete("/sessoes/{sessao_id}/cupom")
+async def remover_cupom(
+    sessao_id: uuid.UUID, ator: Principal = Depends(operador), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    sessao = await promocoes.aplicar_cupom_na_conta(
+        db, loja=await _loja(db, ator), sessao_id=sessao_id, codigo=None, usuario_id=ator.usuario_id
     )
     return await _conta(db, sessao)
 

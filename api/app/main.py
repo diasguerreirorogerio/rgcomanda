@@ -24,6 +24,7 @@ from app.routers import (
     admin_integracoes,
     admin_pontos,
     admin_relatorios,
+    admin_vendas,
     assinatura,
     atendente,
     auth,
@@ -104,6 +105,7 @@ def create_app() -> FastAPI:
         tef.router_caixa,
         tef.router_agente,
         admin_integracoes.router,
+        admin_vendas.router,
     ):
         app.include_router(r, prefix="/api")
     _montar_arquivos(app, s)

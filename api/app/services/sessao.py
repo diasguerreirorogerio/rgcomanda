@@ -102,8 +102,12 @@ async def recalcular_sessao(db: AsyncSession, sessao: Sessao, loja: Loja, tipo_p
     sessao.subtotal = subtotal
     sessao.taxa_servico = taxa
     entrega = sessao.taxa_entrega if subtotal > 0 else Decimal("0.00")
+    from app.services.promocoes import calcular_desconto
+
+    sessao.cupom_desconto = await calcular_desconto(db, sessao, subtotal)
     sessao.total = max(
-        Decimal("0.00"), subtotal + taxa + entrega - sessao.desconto - sessao.cashback_usado
+        Decimal("0.00"),
+        subtotal + taxa + entrega - sessao.desconto - sessao.cupom_desconto - sessao.cashback_usado,
     )
 
 
