@@ -1,22 +1,22 @@
 """Admin: promoções, cupons, combos e avaliações dos clientes."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erros import ErroApi
-from app.models import Categoria, Cupom, Produto, Promocao
+from app.models import Categoria, Cupom, Loja, Produto, Promocao
 from app.perfis import AREAS
 from app.schemas.cardapio import HorarioDisponivel
 from app.schemas.comum import Dinheiro
-from app.services import cardapio, combos, promocoes
+from app.services import avaliacoes, cardapio, combos, promocoes, relatorios
 from app.services.eventos import registrar
 from app.tenancy import Principal, db_loja, exigir_perfil
 
@@ -396,3 +396,26 @@ async def definir_combo(
     await db.commit()
     await cardapio.invalidar_cache(ator.loja_id)
     return _combo_saida(produto, partes)
+
+
+# --- Avaliações -----------------------------------------------------------------------
+
+
+@router.get("/avaliacoes")
+async def ver_avaliacoes(
+    de: date | None = Query(default=None),
+    ate: date | None = Query(default=None),
+    nota: int | None = Query(default=None, ge=1, le=5),
+    limite: int = Query(default=100, ge=1, le=500),
+    ator: Principal = Depends(admin),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    """Resumo (média e quantas de cada nota) e a lista, mais recentes primeiro."""
+    fuso = await db.scalar(select(Loja.fuso).where(Loja.id == ator.loja_id))
+    p = relatorios.periodo(de, ate, fuso or "America/Sao_Paulo")
+    return {
+        "de": p.de.isoformat(),
+        "ate": p.ate.isoformat(),
+        "resumo": await avaliacoes.resumo(db, ator.loja_id, p.inicio, p.fim),
+        "avaliacoes": await avaliacoes.listar(db, ator.loja_id, p.inicio, p.fim, nota, limite),
+    }
