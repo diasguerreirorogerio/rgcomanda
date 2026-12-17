@@ -45,7 +45,7 @@ from app.schemas.pedido import (
     SessaoSaida,
     item_saida,
 )
-from app.services import estoque
+from app.services import combos, estoque
 from app.services.cardapio import dentro_do_horario
 from app.services.chamados import tipos_abertos
 from app.services.eventos import publicar, registrar
@@ -136,6 +136,7 @@ async def _validar_itens(
 
     agora_loja = agora_utc.astimezone(ZoneInfo(loja.fuso))
     promos = await promocoes_ativas(db, loja.id)
+    partes_combo = await combos.componentes(db, loja.id, produto_ids)
     validados: list[_ItemValidado] = []
     erros: list[dict[str, Any]] = []
 
@@ -168,6 +169,16 @@ async def _validar_itens(
                 produto.id,
                 "fora_do_horario",
                 f"{produto.nome} só é servido das {h.get('inicio')} às {h.get('fim')}.",
+            )
+            continue
+        partes = partes_combo.get(produto.id, [])
+        acabou = [p.nome for p, _ in partes if not p.disponivel]
+        if acabou:
+            erro(
+                indice,
+                produto.id,
+                "produto_indisponivel",
+                f"{produto.nome}: acabou {', '.join(acabou).lower()}.",
             )
             continue
         if produto.unidade == "un" and item.quantidade != item.quantidade.to_integral_value():
@@ -235,6 +246,7 @@ async def _validar_itens(
                 observacao=item.observacao,
                 preco_original=produto.preco if promocao else None,
                 promocao=promocao,
+                componentes=combos.snapshot(partes),
             )
         )
 
@@ -246,6 +258,34 @@ async def _validar_itens(
             {"itens": erros},
         )
     return validados
+
+
+def _linhas_estoque(itens: list[_ItemValidado], novos: list[PedidoItem]) -> list[estoque.Linha]:
+    """Uma linha por item e, no combo, uma por parte (com a quantidade multiplicada)."""
+    linhas = []
+    for n, (i, pi) in enumerate(zip(itens, novos, strict=True)):
+        linhas.append(
+            estoque.Linha(
+                indice=n,
+                item_id=pi.id,
+                produto_id=i.produto.id,
+                opcao_ids=[uuid.UUID(a["opcao_id"]) for a in i.adicionais],
+                quantidade=i.quantidade,
+                nome=i.produto.nome,
+            )
+        )
+        for c in i.componentes:
+            linhas.append(
+                estoque.Linha(
+                    indice=n,
+                    item_id=pi.id,
+                    produto_id=uuid.UUID(c["produto_id"]),
+                    opcao_ids=[],
+                    quantidade=i.quantidade * Decimal(c["quantidade"]),
+                    nome=i.produto.nome,
+                )
+            )
+    return linhas
 
 
 async def _proximo_numero(db: AsyncSession, loja: Loja, agora_utc: datetime):  # type: ignore[no-untyped-def]
@@ -410,17 +450,7 @@ async def criar_pedido(
     baixa = await estoque.baixar(
         db,
         loja.id,
-        [
-            estoque.Linha(
-                indice=n,
-                item_id=pi.id,
-                produto_id=i.produto.id,
-                opcao_ids=[uuid.UUID(a["opcao_id"]) for a in i.adicionais],
-                quantidade=i.quantidade,
-                nome=i.produto.nome,
-            )
-            for n, (i, pi) in enumerate(zip(itens, novos, strict=True))
-        ],
+        _linhas_estoque(itens, novos),
     )
     if entrada.nome_cliente and not sessao.nome_cliente:
         sessao.nome_cliente = entrada.nome_cliente

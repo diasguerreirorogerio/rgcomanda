@@ -16,7 +16,7 @@ from app.models import Categoria, Cupom, Produto, Promocao
 from app.perfis import AREAS
 from app.schemas.cardapio import HorarioDisponivel
 from app.schemas.comum import Dinheiro
-from app.services import cardapio, promocoes
+from app.services import cardapio, combos, promocoes
 from app.services.eventos import registrar
 from app.tenancy import Principal, db_loja, exigir_perfil
 
@@ -315,3 +315,84 @@ async def apagar_cupom(
     )
     await db.commit()
     return Response(status_code=204)
+
+
+# --- Combos ---------------------------------------------------------------------------
+
+
+class ParteCombo(BaseModel):
+    produto_id: uuid.UUID
+    quantidade: Decimal = Field(default=Decimal("1"), gt=0, le=99, max_digits=12, decimal_places=3)
+
+
+class ComboEntrada(BaseModel):
+    itens: list[ParteCombo] = Field(max_length=20)
+
+
+def _combo_saida(produto: Produto, partes: list[tuple[Produto, Decimal]]) -> dict[str, Any]:
+    return {"produto_id": str(produto.id), "itens": combos.snapshot(partes)}
+
+
+async def _produto(db: AsyncSession, loja_id: uuid.UUID, produto_id: uuid.UUID) -> Produto:
+    p = await db.scalar(select(Produto).where(Produto.loja_id == loja_id, Produto.id == produto_id))
+    if p is None:
+        raise ErroApi("nao_encontrado", "Produto não encontrado.", 404)
+    return p
+
+
+@router.get("/combos")
+async def listar_combos(
+    ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> list[dict[str, Any]]:
+    partes = await combos.componentes(db, ator.loja_id)
+    if not partes:
+        return []
+    produtos = {
+        p.id: p
+        for p in await db.scalars(
+            select(Produto).where(Produto.loja_id == ator.loja_id, Produto.id.in_(partes))
+        )
+    }
+    return [
+        {
+            **_combo_saida(produtos[cid], lista),
+            "nome": produtos[cid].nome,
+            "preco": str(produtos[cid].preco),
+        }
+        for cid, lista in partes.items()
+    ]
+
+
+@router.get("/produtos/{produto_id}/combo")
+async def ver_combo(
+    produto_id: uuid.UUID, ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    produto = await _produto(db, ator.loja_id, produto_id)
+    partes = await combos.componentes(db, ator.loja_id, {produto.id})
+    return _combo_saida(produto, partes.get(produto.id, []))
+
+
+@router.put("/produtos/{produto_id}/combo")
+async def definir_combo(
+    produto_id: uuid.UUID,
+    entrada: ComboEntrada,
+    ator: Principal = Depends(admin),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    """Lista do que vem no combo. Lista vazia: o produto volta a ser comum."""
+    produto = await _produto(db, ator.loja_id, produto_id)
+    partes = await combos.definir(
+        db, ator.loja_id, produto, [(i.produto_id, i.quantidade) for i in entrada.itens]
+    )
+    registrar(
+        db,
+        ator.loja_id,
+        "combo.definido",
+        ref_tabela="produto",
+        ref_id=produto.id,
+        usuario_id=ator.usuario_id,
+        dados={"itens": combos.snapshot(partes)},
+    )
+    await db.commit()
+    await cardapio.invalidar_cache(ator.loja_id)
+    return _combo_saida(produto, partes)

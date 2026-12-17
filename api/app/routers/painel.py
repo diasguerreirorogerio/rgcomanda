@@ -38,6 +38,7 @@ def _item(i: PedidoItem) -> dict[str, Any]:
         "quantidade": str(i.quantidade),
         "unidade": i.unidade,
         "adicionais": [a["nome"] for a in i.adicionais_snapshot],
+        "inclui": [f"{c['quantidade']}x {c['nome']}" for c in (i.componentes or [])],
         "observacao": i.observacao,
         "setor_preparo": i.setor_preparo,
     }

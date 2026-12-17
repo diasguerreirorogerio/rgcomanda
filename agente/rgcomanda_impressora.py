@@ -143,6 +143,8 @@ def montar_ticket(pedido: dict[str, Any], *, colunas: int = 48, loja: str = "") 
     linha("-" * colunas)
     for item in pedido["itens"]:
         linha(f"{_qtd(item)} {item['nome']}", alto=True, negrito=True)
+        for c in item.get("inclui") or []:
+            linha(f"- {c}", recuo=2)
         for a in item.get("adicionais") or []:
             linha(f"+ {a}", recuo=2)
         if item.get("observacao"):
