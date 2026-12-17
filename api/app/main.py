@@ -21,6 +21,7 @@ from app.routers import (
     admin_estoque,
     admin_fidelidade,
     admin_fiscal,
+    admin_integracoes,
     admin_pontos,
     admin_relatorios,
     assinatura,
@@ -33,6 +34,7 @@ from app.routers import (
     painel,
     plataforma,
     publico,
+    tef,
     tempo_real,
     webhooks,
 )
@@ -97,6 +99,9 @@ def create_app() -> FastAPI:
         impressao.router_agente,
         impressao.router_painel,
         admin_fiscal.router,
+        tef.router_caixa,
+        tef.router_agente,
+        admin_integracoes.router,
     ):
         app.include_router(r, prefix="/api")
     _montar_arquivos(app, s)
