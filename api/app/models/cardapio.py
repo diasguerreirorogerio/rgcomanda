@@ -89,6 +89,8 @@ class Produto(IdMixin, LojaMixin, TimestampMixin, Base):
     destaque: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     ordem: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
     codigo: Mapped[str | None] = mapped_column(String(30))
+    # NFC-e: {"ncm", "cfop", "csosn", "cest"}; vazio usa o padrão da loja.
+    fiscal: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
 class GrupoAdicional(IdMixin, LojaMixin, TimestampMixin, Base):
