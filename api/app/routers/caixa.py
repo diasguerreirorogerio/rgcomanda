@@ -26,7 +26,7 @@ from app.models.atendimento import STATUS_SESSAO_ATIVA
 from app.perfis import AREAS, no_minimo
 from app.schemas.comum import Dinheiro
 from app.services import caixa as svc
-from app.services import fidelidade, nfce, pix, promocoes
+from app.services import fidelidade, nfce, pix, promocoes, tef
 from app.services.atendimento import obter_sessao
 from app.services.pagamento.base import ErroPsp
 from app.services.pagamento.fake import FakePixProvider
@@ -279,6 +279,8 @@ async def _conta(db: AsyncSession, sessao: Sessao) -> dict[str, Any]:
         fechada_por=nomes.get(sessao.fechada_por),
         pendente=str(svc.pendente(sessao)),
         nfce_ativa=nfce.ativo(loja),
+        tef_modo=tef.config_tef(loja)["modo"],
+        tef_parcelas_max=tef.config_tef(loja)["parcelas_max"],
         nfce=nfce.nota_saida(await nfce.nota_da_sessao(db, sessao.loja_id, sessao.id)),
         ponto={"id": str(ponto.id), "tipo": ponto.tipo, "identificador": ponto.identificador},
         pagamentos=[

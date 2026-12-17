@@ -87,7 +87,47 @@ export interface Conta extends Sessao {
   /** Pix com QR na tela: 'psp' confirma sozinho; 'estatico', o caixa confirma. */
   pix_modo: 'psp' | 'estatico' | null
   fidelidade_ativa?: boolean
+  /** Maquininha integrada: 'desligado', 'fake' (teste) ou 'agente' (programa na loja). */
+  tef_modo?: 'desligado' | 'fake' | 'agente'
+  tef_parcelas_max?: number
+  nfce_ativa?: boolean
+  nfce?: NotaFiscal | null
 }
+
+export interface NotaFiscal {
+  id: string
+  status: 'pendente' | 'autorizada' | 'rejeitada' | 'erro' | 'cancelada' | string
+  ambiente: string
+  valor: string
+  numero: number | null
+  serie: number | null
+  chave: string | null
+  url_danfe: string | null
+  mensagem: string | null
+}
+
+export interface TransacaoTef {
+  id: string
+  metodo: 'credito' | 'debito'
+  valor: string
+  parcelas: number
+  status: 'pendente' | 'processando' | 'aprovada' | 'negada' | 'cancelada' | string
+  nsu: string | null
+  autorizacao: string | null
+  bandeira: string | null
+  mensagem: string | null
+}
+
+export const STATUS_NFCE: Record<string, string> = {
+  pendente: 'Emitindo…',
+  autorizada: 'Autorizada',
+  rejeitada: 'Rejeitada pela SEFAZ',
+  erro: 'Erro ao emitir',
+  cancelada: 'Cancelada',
+}
+
+/** A cobrança na maquininha terminou (não precisa mais consultar). */
+export const tefTerminou = (status: string): boolean => ['aprovada', 'negada', 'cancelada'].includes(status)
 
 export interface Parte {
   valor: string

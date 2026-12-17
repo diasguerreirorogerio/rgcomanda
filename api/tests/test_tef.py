@@ -34,6 +34,9 @@ async def test_maquininha_de_teste_aprova_e_lanca_o_pagamento(
     assert pag["metodo"] == "credito" and pag["valor"] == "10.00"
     assert "2x" in pag["descricao"] and corpo["nsu"] in pag["descricao"]
     assert corpo["conta"]["total_pago"] == "10.00"
+    # A conta avisa a tela do caixa que a maquininha está ligada.
+    assert corpo["conta"]["tef_modo"] == "fake"
+    assert corpo["conta"]["tef_parcelas_max"] == 12
 
 
 async def test_desligado(db: AsyncSession, client: AsyncClient) -> None:

@@ -365,3 +365,121 @@ describe('tela do caixa', () => {
     w.unmount()
   })
 })
+
+describe('caixa: maquininha, cupom e NFC-e', () => {
+  function comExtras(extra: (url: string, init: RequestInit, corpo: any) => Response | null) {
+    const base = globalThis.fetch as unknown as (u: string, i?: RequestInit) => Promise<Response>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        const r = extra(url, init, init.body ? JSON.parse(init.body as string) : null)
+        if (r) {
+          chamadas.push({ url, init })
+          return r
+        }
+        return base(url, init)
+      }),
+    )
+  }
+
+  it('cobra na maquininha e espera a aprovação', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    conta = { ...conta, tef_modo: 'fake', tef_parcelas_max: 3 }
+    let consultas = 0
+    const tx = (status: string) => ({
+      id: 'tx1',
+      metodo: 'credito',
+      valor: '51.15',
+      parcelas: 2,
+      status,
+      nsu: status === 'aprovada' ? '123' : null,
+      autorizacao: status === 'aprovada' ? 'A1' : null,
+      bandeira: status === 'aprovada' ? 'VISA' : null,
+      mensagem: null,
+    })
+    comExtras((url, _init, corpo) => {
+      if (url === '/api/caixa/sessoes/s1/tef') {
+        expect(corpo).toEqual({ metodo: 'credito', valor: '51.15', parcelas: 2 })
+        return json({ ...tx('pendente'), conta }, 201)
+      }
+      if (url === '/api/caixa/tef/tx1') {
+        consultas += 1
+        if (consultas < 2) return json({ ...tx('processando'), conta })
+        conta = { ...conta, total_pago: '51.15', pendente: '0.00' }
+        return json({ ...tx('aprovada'), conta })
+      }
+      return null
+    })
+    const w = await montar()
+    await w.get('.item').trigger('click')
+    await flushPromises()
+    await w.findAll('.metodos button').find((b) => b.text().includes('Crédito'))!.trigger('click')
+    await w.get('select').setValue('2')
+    await botao(w, 'Cobrar na maquininha').trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('Aguardando a maquininha')
+    await vi.advanceTimersByTimeAsync(3200)
+    await flushPromises()
+    expect(normal(w.text())).toContain('Aprovado VISA')
+    expect(normal(w.get('[data-teste=pendente]').text())).toBe('R$ 0,00')
+    vi.useRealTimers()
+    w.unmount()
+  })
+
+  it('sem maquininha ligada, cartão continua só registrado', async () => {
+    const w = await montar()
+    await w.get('.item').trigger('click')
+    await flushPromises()
+    await w.findAll('.metodos button').find((b) => b.text().includes('Débito'))!.trigger('click')
+    expect(w.text()).not.toContain('Cobrar na maquininha')
+    expect(w.text()).toContain('Passe o cartão na maquininha')
+    w.unmount()
+  })
+
+  it('aplica cupom na conta', async () => {
+    comExtras((url, init, corpo) => {
+      if (url === '/api/caixa/sessoes/s1/cupom' && init.method === 'POST') {
+        expect(corpo).toEqual({ codigo: 'DEZ' })
+        conta = { ...conta, cupom_codigo: 'DEZ', cupom_desconto: '4.65', total: '46.50', pendente: '46.50' }
+        return json(conta)
+      }
+      return null
+    })
+    const w = await montar()
+    await w.get('.item').trigger('click')
+    await flushPromises()
+    await w.get('form.cupom input').setValue('DEZ')
+    await w.get('form.cupom').trigger('submit')
+    await flushPromises()
+    expect(normal(w.text())).toContain('Cupom DEZ')
+    expect(normal(w.get('[data-teste=pendente]').text())).toBe('R$ 46,50')
+    w.unmount()
+  })
+
+  it('conta fechada com NFC-e ligada mostra a nota e tenta de novo', async () => {
+    conta = {
+      ...conta,
+      status: 'fechada',
+      total_pago: '51.15',
+      pendente: '0.00',
+      nfce_ativa: true,
+      nfce: { id: 'n1', status: 'erro', ambiente: 'homologacao', valor: '51.15', numero: null, serie: 1, chave: null, url_danfe: null, mensagem: 'ApiNotas fora do ar' },
+    }
+    comExtras((url) => {
+      if (url === '/api/caixa/sessoes/s1/nfce') {
+        conta = { ...conta, nfce: { ...conta.nfce!, status: 'autorizada', numero: 15, mensagem: null } }
+        return json(conta)
+      }
+      return null
+    })
+    const { default: ContaCaixa } = await import('./ContaCaixa.vue')
+    const w = mount(ContaCaixa, { props: { conta, turnoAberto: true, nomeLoja: 'Padaria' } })
+    expect(w.text()).toContain('Erro ao emitir')
+    expect(w.text()).toContain('ApiNotas fora do ar')
+    await botao(w as never, 'Tentar emitir de novo').trigger('click')
+    await flushPromises()
+    await w.setProps({ conta: w.emitted('atualizada')![0][0] as Conta })
+    expect(w.text()).toContain('Autorizada')
+    expect(w.text()).toContain('nº 15')
+  })
+})
