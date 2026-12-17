@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.logs import configurar_logs
 from app.models import Loja
-from app.services import assinatura, fidelidade, nfce, pix, whatsapp
+from app.services import assinatura, fidelidade, ifood, nfce, pix, whatsapp
 from app.services.sessao import expirar_sessoes_inativas
 from app.tenancy import ativar_loja
 
@@ -126,6 +126,11 @@ async def _por_loja(nome: str, quer: Any, faz: Any) -> int:
     return total
 
 
+async def receber_ifood(ctx: dict[str, Any]) -> int:
+    """Pedidos novos e cancelamentos do iFood; avisa o iFood de pedido confirmado e pronto."""
+    return await _por_loja("receber_ifood", ifood.ativo, ifood.processar)
+
+
 async def emitir_nfce(ctx: dict[str, Any]) -> int:
     """NFC-e pendentes (contas fechadas) e as que ficaram em processamento."""
     return await _por_loja("emitir_nfce", nfce.ativo, nfce.processar_pendentes)
@@ -179,6 +184,7 @@ class WorkerSettings:
         cron(expirar_cashback, hour=6, minute=40, second=0),
         cron(emitir_nfce, second={10, 40}),
         cron(enviar_whatsapp, second={5, 25, 45}),
+        cron(receber_ifood, second={0, 30}),
     ]
     on_startup = startup
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
