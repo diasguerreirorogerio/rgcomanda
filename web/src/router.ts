@@ -34,6 +34,12 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('./cliente/OnlineRedirect.vue'),
     props: true,
   },
+  {
+    path: '/senhas/:token',
+    name: 'senhas-tv',
+    component: () => import('./senhas/SenhasView.vue'),
+    props: true,
+  },
   { path: '/termos', name: 'termos', component: () => import('./shared/LegalView.vue'), props: { tipo: 'termos' } },
   {
     path: '/privacidade',

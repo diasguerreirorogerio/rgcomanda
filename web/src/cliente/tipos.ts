@@ -86,6 +86,9 @@ export interface Sessao {
     pode_usar: boolean
   } | null
   desconto: string
+  /** Cupom aplicado na conta (o desconto é calculado no servidor). */
+  cupom_codigo?: string | null
+  cupom_desconto?: string
   total: string
   total_pago: string
   pedidos: Pedido[]

@@ -456,8 +456,9 @@ describe('acompanhamento ao vivo e chamados', () => {
     fechada = true
     FonteFalsa.ultima!.emitir('sessao', { tipo: 'sessao.atualizada' })
     await vi.waitFor(() => expect(texto(w)).toContain('Conta paga e encerrada'))
-    // Só o agradecimento: sem cardápio e sem botões.
+    // Só o agradecimento e a avaliação: sem cardápio e sem outros botões.
     expect(w.find('main.cardapio').exists()).toBe(false)
-    expect(w.findAll('button').length).toBe(0)
+    expect(w.find('.avaliacao').exists()).toBe(true)
+    expect(w.findAll('button:not(.avaliacao button)').length).toBe(0)
   })
 })
