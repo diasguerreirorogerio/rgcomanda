@@ -1,17 +1,44 @@
-"""Interface para emissão fiscal (NFC-e). Fora do escopo da versão 1.
+"""Interface para emissão fiscal (NFC-e).
 
-Mantida aqui para que a emissão entre depois sem mudar o restante do sistema.
+O sistema monta os dados da nota (`montar_dados` em services/nfce.py) e o
+adaptador fala com o emissor. Hoje há dois: `fake` (para testes e
+homologação interna) e `apinotas` (a API de notas fiscais com ACBrLib).
 """
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
 from typing import Any
 
 
+class ErroFiscal(Exception):
+    """Falha de comunicação com o emissor (vale tentar de novo)."""
+
+
+@dataclass
+class ResultadoFiscal:
+    # autorizada | rejeitada | processando
+    status: str
+    externo_id: str | None = None
+    numero: int | None = None
+    serie: int | None = None
+    chave: str | None = None
+    protocolo: str | None = None
+    url_danfe: str | None = None
+    mensagem: str | None = None
+    bruto: dict[str, Any] = field(default_factory=dict)
+
+
 class FiscalAdapter(ABC):
-    @abstractmethod
-    async def emitir(self, sessao_id: str, dados: dict[str, Any]) -> dict[str, Any]:
-        """Emite o documento fiscal de uma sessão fechada."""
+    nome: str = ""
 
     @abstractmethod
-    async def cancelar(self, documento_id: str, motivo: str) -> dict[str, Any]:
-        """Cancela um documento fiscal emitido."""
+    async def emitir(self, sessao_id: str, dados: dict[str, Any]) -> ResultadoFiscal:
+        """Emite a NFC-e de uma conta fechada."""
+
+    @abstractmethod
+    async def consultar(self, externo_id: str) -> ResultadoFiscal:
+        """Consulta uma nota que ficou em processamento."""
+
+    @abstractmethod
+    async def cancelar(self, externo_id: str, motivo: str) -> ResultadoFiscal:
+        """Cancela uma nota autorizada (status "cancelada" quando aceito)."""

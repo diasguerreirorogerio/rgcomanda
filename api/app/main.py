@@ -20,6 +20,7 @@ from app.routers import (
     admin_config,
     admin_estoque,
     admin_fidelidade,
+    admin_fiscal,
     admin_pontos,
     admin_relatorios,
     assinatura,
@@ -95,6 +96,7 @@ def create_app() -> FastAPI:
         impressao.router_admin,
         impressao.router_agente,
         impressao.router_painel,
+        admin_fiscal.router,
     ):
         app.include_router(r, prefix="/api")
     _montar_arquivos(app, s)

@@ -46,6 +46,10 @@ class Settings(BaseSettings):
 
     pix_provider_padrao: str = "fake"
 
+    # NFC-e pela ApiNotas: padrões usados quando a loja não informa os seus.
+    apinotas_url: str = ""
+    apinotas_token: str = ""
+
     superadmin_email: str = ""
     # E-mail (esqueci minha senha). Sem SMTP_HOST, o link vai só para o log.
     smtp_host: str = ""

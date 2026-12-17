@@ -287,7 +287,7 @@ async def atualizar_produto(
         )
     for campo, valor in campos.items():
         # descricao/codigo aceitam null (limpar); os demais ignoram null.
-        if valor is None and campo not in ("descricao", "codigo"):
+        if valor is None and campo not in ("descricao", "codigo", "fiscal"):
             continue
         setattr(produto, campo, valor.strip() if campo == "nome" else valor)
     if "disponivel" in campos:
