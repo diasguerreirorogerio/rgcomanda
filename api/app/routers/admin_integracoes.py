@@ -14,7 +14,7 @@ from app.config import get_settings
 from app.erros import ErroApi
 from app.models import Loja
 from app.perfis import AREAS
-from app.services import tef
+from app.services import senhas, tef
 from app.tenancy import Principal, db_loja, exigir_perfil
 
 router = APIRouter(prefix="/admin", tags=["admin: integrações"])
@@ -83,3 +83,55 @@ async def gerar_token_tef(
     _gravar(loja, "tef", {**tef.config_tef(loja), "token_hash": tef.hash_token(token)})
     await db.commit()
     return _tef_saida(loja, token)
+
+
+# --- Painel de senhas ---------------------------------------------------------------
+
+
+class ConfigSenhas(BaseModel):
+    ativo: bool
+    tipos: list[Literal["balcao", "totem", "online", "ifood", "mesa"]] = Field(
+        default_factory=lambda: ["balcao", "totem", "online"], min_length=1, max_length=5
+    )
+    mostrar_nome: bool = False
+    pronto_min: int = Field(default=20, ge=1, le=240)
+    falar: bool = True
+
+
+def _senhas_saida(loja: Loja) -> dict[str, Any]:
+    cfg = senhas.config_senhas(loja)
+    return {
+        **{k: cfg[k] for k in ConfigSenhas.model_fields},
+        "link": senhas.link(cfg.get("token")) if cfg["ativo"] else None,
+    }
+
+
+@router.get("/senhas")
+async def ver_senhas(
+    ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    return _senhas_saida(await _loja(db, ator))
+
+
+@router.put("/senhas")
+async def salvar_senhas(
+    entrada: ConfigSenhas, ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    loja = await _loja(db, ator)
+    token = senhas.config_senhas(loja).get("token") or senhas.novo_token()
+    dados = entrada.model_dump()
+    dados["tipos"] = sorted(set(dados["tipos"]))
+    _gravar(loja, "senhas", {**dados, "token": token})
+    await db.commit()
+    return _senhas_saida(loja)
+
+
+@router.post("/senhas/link")
+async def novo_link_senhas(
+    ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    """Troca o link da TV (o anterior para de funcionar)."""
+    loja = await _loja(db, ator)
+    _gravar(loja, "senhas", {**senhas.config_senhas(loja), "token": senhas.novo_token()})
+    await db.commit()
+    return _senhas_saida(loja)
