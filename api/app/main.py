@@ -35,6 +35,7 @@ from app.routers import (
     painel,
     plataforma,
     publico,
+    rede,
     senhas,
     tef,
     tempo_real,
@@ -106,6 +107,8 @@ def create_app() -> FastAPI:
         tef.router_agente,
         admin_integracoes.router,
         admin_vendas.router,
+        rede.router_admin,
+        rede.router_plataforma,
     ):
         app.include_router(r, prefix="/api")
     _montar_arquivos(app, s)

@@ -265,6 +265,7 @@ async def resumo(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> dict:
         "pedidos": vendas[0],
         "vendas": _dinheiro(vendas[1]),
         "contas_fechadas": n_contas,
+        "total_contas": _dinheiro(soma_contas),
         "ticket_medio": _dinheiro(Decimal(soma_contas) / n_contas if n_contas else 0),
         "tempo_medio_preparo_min": round(float(preparo) / 60, 1) if preparo is not None else None,
         "itens_cancelados": cancelados[0],
