@@ -1,8 +1,7 @@
 """Tabela `loja`: cada estabelecimento atendido pela plataforma."""
 
-from typing import Any
-
 import uuid
+from typing import Any
 
 from sqlalchemy import Boolean, CheckConstraint, ForeignKey, String, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
