@@ -8,8 +8,10 @@ import AreaInterna from '@/shared/components/AreaInterna.vue'
 import { useTempoReal, type AvisoEquipe } from '@/shared/tempoReal'
 import { bipe } from '@/painel/painel'
 import { avisoChama, useSalao } from './salao'
+import { useFilaOffline } from './filaOffline'
 
 const salao = useSalao()
+const fila = useFilaOffline()
 const somAtivo = ref(false)
 let audio: AudioContext | null = null
 const estoqueBaixo = ref<string | null>(null)
@@ -29,7 +31,13 @@ function aoAviso(a: AvisoEquipe): void {
   salao.recarregarEmBreve()
 }
 
-const { estado } = useTempoReal({ aoAviso, aoConectar: () => salao.recarregarEmBreve() })
+const { estado } = useTempoReal({
+  aoAviso,
+  aoConectar: () => {
+    salao.recarregarEmBreve()
+    void enviarFila()
+  },
+})
 
 async function ativarSom(): Promise<void> {
   const Ctx = window.AudioContext
@@ -40,9 +48,17 @@ async function ativarSom(): Promise<void> {
   if (somAtivo.value) bipe(audio)
 }
 
-onMounted(() => void salao.carregar())
+async function enviarFila(): Promise<void> {
+  if (await fila.enviarPendentes()) salao.recarregarEmBreve()
+}
+
+onMounted(() => {
+  void salao.carregar()
+  fila.iniciar()
+})
 onBeforeUnmount(() => {
   salao.parar()
+  fila.parar()
   if (timerEstoque) clearTimeout(timerEstoque)
   void audio?.close()
 })
@@ -67,6 +83,19 @@ onBeforeUnmount(() => {
       </button>
     </template>
     <p v-if="salao.erro" class="erro" role="alert">⚠ {{ salao.erro }}</p>
+    <section v-if="fila.itens.length" class="fila" aria-label="Pedidos guardados sem internet">
+      <p v-if="fila.pendentes.length">
+        📶 {{ fila.pendentes.length }} {{ fila.pendentes.length === 1 ? 'pedido guardado' : 'pedidos guardados' }}
+        sem internet. Vão sozinhos quando a conexão voltar.
+        <button type="button" :disabled="fila.enviando" @click="enviarFila">
+          {{ fila.enviando ? 'Enviando…' : 'Enviar agora' }}
+        </button>
+      </p>
+      <p v-for="r in fila.recusados" :key="r.id" class="erro">
+        {{ r.rotulo }} não foi aceito: {{ r.erro }}
+        <button type="button" @click="fila.descartar(r.id)">Descartar</button>
+      </p>
+    </section>
     <p v-if="estoqueBaixo" class="estoque-baixo" role="status">
       📦 {{ estoqueBaixo }}
       <button type="button" aria-label="Fechar aviso" @click="estoqueBaixo = null">✕</button>
@@ -76,6 +105,15 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.fila {
+  background: #e0f2fe;
+  color: #0c4a6e;
+  border-radius: var(--raio);
+  padding: 0.25rem 0.75rem;
+}
+.fila button {
+  margin-left: 0.5rem;
+}
 .estoque-baixo {
   display: flex;
   justify-content: space-between;

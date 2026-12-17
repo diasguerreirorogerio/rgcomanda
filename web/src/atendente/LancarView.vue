@@ -13,12 +13,16 @@ import { filtrarCardapio } from '@/cliente/busca'
 import { useCarrinho } from '@/cliente/carrinho'
 import type { Cardapio, Categoria, PedidoCriado, Produto } from '@/cliente/tipos'
 import { mensagemDeErro, numeroPedido, useSalao } from './salao'
+import { cardapioGuardado, guardarCardapio, useFilaOffline } from './filaOffline'
 
 const props = defineProps<{ pontoId: string }>()
 const route = useRoute()
 const router = useRouter()
 const salao = useSalao()
 const carrinho = useCarrinho()
+const fila = useFilaOffline()
+const guardadoOffline = ref(false)
+const cardapioAntigo = ref(false)
 
 const sessaoId = computed(() => (typeof route.query.sessao === 'string' ? route.query.sessao : null))
 const ponto = computed(() => salao.mesas.find((m) => m.id === props.pontoId))
@@ -97,7 +101,17 @@ async function enviar(): Promise<void> {
       errosItens.value = m
       erroEnvio.value = 'Ajuste os itens marcados e envie de novo.'
     } else if (e instanceof ErroApi && e.status === 0) {
-      erroEnvio.value = 'Sem conexão. Envie de novo: o pedido não será duplicado.'
+      // Sem internet: guarda no aparelho e reenvia sozinho quando voltar.
+      const qtd = carrinho.quantidadeItens
+      fila.guardar({
+        id: carrinho.chaveDoEnvio(),
+        url,
+        corpo: carrinho.corpoDoPedido(),
+        rotulo: `${ponto.value?.identificador ?? 'Pedido'} · ${qtd} ${qtd === 1 ? 'item' : 'itens'}`,
+      })
+      carrinho.limpar()
+      carrinhoAberto.value = false
+      guardadoOffline.value = true
     } else {
       erroEnvio.value = mensagemDeErro(e, 'Não foi possível enviar.')
     }
@@ -115,8 +129,15 @@ onMounted(async () => {
   if (!salao.carregado) void salao.carregar()
   try {
     cardapio.value = await api<Cardapio>('/atendente/cardapio')
+    guardarCardapio(cardapio.value)
   } catch (e) {
-    erroCarga.value = mensagemDeErro(e, 'Não foi possível carregar o cardápio.')
+    const copia = e instanceof ErroApi && e.status === 0 ? cardapioGuardado<Cardapio>() : null
+    if (copia) {
+      cardapio.value = copia
+      cardapioAntigo.value = true
+    } else {
+      erroCarga.value = mensagemDeErro(e, 'Não foi possível carregar o cardápio.')
+    }
   }
 })
 </script>
@@ -128,6 +149,9 @@ onMounted(async () => {
   </p>
   <h2>Lançar pedido · {{ ponto?.identificador ?? '…' }}</h2>
   <p v-if="erroCarga" class="erro" role="alert">⚠ {{ erroCarga }}</p>
+  <p v-if="cardapioAntigo" class="aviso-offline" role="status">
+    Sem internet: usando a última cópia do cardápio. O preço que vale é o do servidor.
+  </p>
 
   <template v-if="cardapio">
     <input v-model="busca" type="search" class="busca" placeholder="Buscar produto" aria-label="Buscar produto" />
@@ -184,6 +208,15 @@ onMounted(async () => {
     @enviar="enviar"
   />
 
+  <div v-if="guardadoOffline" class="fundo">
+    <section class="confirmacao" role="alertdialog" aria-labelledby="t-guardado">
+      <h2 id="t-guardado">Pedido guardado no aparelho</h2>
+      <p>Sem internet agora. Ele vai para a cozinha sozinho assim que a conexão voltar, sem duplicar.</p>
+      <button class="primario" type="button" @click="guardadoOffline = false">Lançar mais</button>
+      <RouterLink :to="{ name: 'atendente' }">Voltar às mesas</RouterLink>
+    </section>
+  </div>
+
   <div v-if="enviado" class="fundo">
     <section class="confirmacao" role="alertdialog" aria-labelledby="t-lancado">
       <h2 id="t-lancado">Pedido {{ numeroPedido(enviado.pedido.numero) }} lançado</h2>
@@ -195,6 +228,12 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.aviso-offline {
+  background: #fef3c7;
+  color: #78350f;
+  border-radius: var(--raio);
+  padding: 0.5rem 0.75rem;
+}
 h2 {
   margin: 0 0 0.5rem;
   font-size: 1.125rem;
