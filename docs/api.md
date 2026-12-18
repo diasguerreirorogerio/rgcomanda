@@ -555,6 +555,141 @@ Regras:
 `GET /painel/pedidos` traz `impressoras`: quantas impressoras térmicas ativas a
 loja tem. Pedidos aguardando confirmação ou pagamento não são impressos.
 
+### NFC-e (dono, gerente)
+
+A nota nasce `pendente` quando a conta fecha (com `emitir_auto`) ou pelo botão do
+caixa, e o worker emite a cada minuto. Provedor `fake` autoriza na hora com uma
+chave de 44 dígitos de mentira; provedor `apinotas` chama a API de notas por HTTP.
+
+| Método | Rota | |
+|---|---|---|
+| GET/PUT | `/admin/fiscal` | `ativo`, `provedor` (fake, apinotas), `ambiente` (homologacao, producao), `serie`, `emitir_auto`, `ncm`, `cfop`, `csosn`, `url`, `token` (gravado cifrado; a saída só diz `token_definido`) e `caminhos` |
+| GET | `/admin/fiscal/notas` | últimas notas com status, chave, protocolo e link do DANFE |
+| POST | `/admin/fiscal/notas/{id}/reemitir` | volta uma nota rejeitada ou com erro para a fila |
+| POST | `/admin/fiscal/notas/{id}/cancelar` | `{ "motivo": "..." }` (15 a 255 caracteres) |
+| POST | `/caixa/sessoes/{id}/nfce` | (caixa) pede a nota de uma conta fechada |
+
+**Contrato assumido da ApiNotas.** O formato real não estava documentado, então o
+adaptador (`api/app/services/fiscal/apinotas.py`) assume o seguinte e deixa os
+caminhos configuráveis por loja:
+
+- `POST {url}/nfce` com os dados da nota em JSON; `GET {url}/nfce/{id}`;
+  `POST {url}/nfce/{id}/cancelar` com `{ "motivo": "..." }`.
+- Cabeçalho `Authorization: Bearer {token}`.
+- Resposta com `id`, `status` (autorizada, rejeitada, processando, cancelada ou o
+  cStat da SEFAZ: 100, 135, 103, 105), `numero`, `serie`, `chave`, `protocolo`,
+  `danfe_url` e `motivo`.
+
+Padrões globais em `APINOTAS_URL` e `APINOTAS_TOKEN`. Se o contrato for outro, só
+esse arquivo muda.
+
+### Maquininha (TEF)
+
+Modos por loja: `desligado`, `fake` (aprova na hora, para teste) e `agente` (um
+programa no computador do caixa fala com o pinpad). O programa do pinpad
+(SiTef, PayGo ou o da adquirente) não faz parte deste repositório; ele só precisa
+seguir o contrato abaixo.
+
+| Método | Rota | |
+|---|---|---|
+| GET/PUT | `/admin/tef` | `modo`, `parcelas_max` (1 a 12) |
+| POST | `/admin/tef/token` | gera o token do agente (`rgt_...`), mostrado uma única vez |
+| POST | `/caixa/sessoes/{id}/tef` | `{ "metodo": "credito" \| "debito", "valor": "20.00", "parcelas": 1 }` cria a cobrança e devolve a transação e a conta |
+| GET | `/caixa/tef/{id}` | o caixa consulta até sair de `pendente`/`processando` |
+| POST | `/caixa/tef/{id}/cancelar` | cancela enquanto o agente não respondeu |
+
+Contrato do agente (`Authorization: Bearer rgt_...`):
+
+1. `GET /api/tef/agente/proxima` a cada 1 ou 2 segundos. Devolve
+   `{ "transacao": null }` ou a cobrança mais antiga (`id`, `metodo`, `valor`,
+   `parcelas`), que passa a `processando`. Cobrança que ninguém pegou em 3 minutos
+   é cancelada.
+2. O agente passa o valor no pinpad e responde
+   `POST /api/tef/agente/{id}/resultado` com
+   `{ "aprovada": true, "nsu": "...", "autorizacao": "...", "bandeira": "VISA", "mensagem": "...", "comprovante": "texto" }`.
+   Aprovada vira um pagamento de crédito ou débito na conta, com NSU e parcelas na
+   descrição; negada fica com a mensagem para o caixa.
+
+Pagamento passado em outra maquininha continua sendo só registrado, como antes.
+
+### Painel de senhas na TV
+
+| Método | Rota | |
+|---|---|---|
+| GET/PUT | `/admin/senhas` | `ativo`, `tipos` (balcao, totem, mesa, online, ifood), `mostrar_nome`, `pronto_min`, `falar`; a saída traz `link` |
+| POST | `/admin/senhas/link` | troca o link (a TV antiga para de funcionar) |
+| GET | `/publico/senhas/{token}` | sem login: `preparando` e `prontos` com número e primeiro nome, cores e logo da loja |
+
+A tela fica em `/senhas/{token}` e chama o número em voz alta depois do primeiro toque.
+
+### Aviso por WhatsApp
+
+| Método | Rota | |
+|---|---|---|
+| GET/PUT | `/admin/whatsapp` | `provedor` (desligado, fake, evolution), `url`, `instancia`, `apikey` (cifrada), `avisar_pronto`, `texto_retirada`, `texto_entrega` |
+| POST | `/admin/whatsapp/testar` | `{ "telefone": "..." }` manda uma mensagem de teste |
+| GET | `/admin/whatsapp/mensagens` | as últimas mensagens e o status de cada uma |
+
+Quando um pedido online com telefone fica pronto, a mensagem entra numa fila na
+mesma transação e o worker envia (com novas tentativas). O provedor `evolution`
+usa `POST {url}/message/sendText/{instancia}` com o cabeçalho `apikey`, como a
+Evolution API; não foi testado contra um servidor real.
+
+### Promoções, cupons e combos (dono, gerente)
+
+| Método | Rota | |
+|---|---|---|
+| CRUD | `/admin/promocoes` | `nome`, `tipo` (percentual, preco_fixo), `valor`, `produtos`, `categorias`, `horario` (`inicio`, `fim`, `dias` 0 = segunda), `valida_de`, `valida_ate`, `ativo` |
+| CRUD | `/admin/cupons` | `codigo`, `tipo` (percentual, valor), `valor`, `pedido_minimo`, `valido_ate`, `limite_usos`, `ativo`; a saída traz `usos` |
+| GET | `/admin/combos` | produtos que são combos, com as partes |
+| GET/PUT | `/admin/produtos/{id}/combo` | `{ "itens": [{ "produto_id": "...", "quantidade": "1" }] }`; lista vazia desfaz o combo |
+| POST/DELETE | `/caixa/sessoes/{id}/cupom` | o caixa aplica ou tira o cupom da conta |
+| POST | `/publico/{qr_token}/cupom` | o cliente aplica (`{ "codigo": "..." }`) ou tira (`{ "codigo": null }`), com `X-Sessao` |
+
+No cardápio público, produto em promoção traz `preco_promocional` e `promocao` (o
+nome); `preco` continua sendo o preço cheio.
+O servidor aplica a promoção vigente na hora do pedido. Combo fica indisponível
+quando alguma parte está indisponível, a cozinha vê as partes e o estoque baixa
+cada uma.
+
+### Avaliação depois da conta
+
+| Método | Rota | |
+|---|---|---|
+| POST | `/publico/{qr_token}/avaliacao` | `{ "sessao_id": "...", "nota": 1..5, "comentario": "..." }`, uma por conta, até 12 h depois de fechar |
+| GET | `/admin/avaliacoes` | `?de&ate&nota&limite`: resumo (`total`, `media`, `por_nota`) e a lista |
+
+### Filiais
+
+Uma rede junta lojas do mesmo dono. Cada loja continua isolada (RLS); só o dono
+vê a rede.
+
+| Método | Rota | |
+|---|---|---|
+| GET | `/admin/rede` | (dono) a rede e as lojas; 404 `sem_rede` quando a loja não está em uma |
+| GET | `/admin/rede/relatorio` | `?de&ate`: vendas, pedidos, ticket médio e cancelamentos por loja e somados |
+| POST | `/admin/rede/entrar/{loja_id}` | troca de loja sem novo login (exige um dono com o mesmo e-mail na outra loja) |
+| CRUD | `/plataforma/redes` | (superadmin) cria a rede e define as lojas (`PUT /plataforma/redes/{id}/lojas`) |
+
+### Pedidos do iFood
+
+| Método | Rota | |
+|---|---|---|
+| GET/PUT | `/admin/ifood` | `provedor` (desligado, fake, api), `merchant_id`, `client_id`, `client_secret` (cifrado), `confirmar_auto` |
+| GET | `/admin/ifood/pedidos` | os últimos pedidos recebidos |
+| POST | `/admin/ifood/simular` | (provedor fake) cria um pedido de teste que chega pelo mesmo caminho de um real |
+
+O worker consulta os eventos a cada 30 segundos, cria o pedido no ponto "iFood"
+(vai para a cozinha e para a TV), confirma no iFood quando `confirmar_auto` está
+ligado e avisa "pronto" quando a cozinha marca. O item é achado pelo código PDV
+(`codigo` do produto = `externalCode` no iFood) ou pelo nome. Credenciais globais
+do aplicativo em `IFOOD_CLIENT_ID` e `IFOOD_CLIENT_SECRET`.
+
+O provedor `api` segue a Merchant API v1.0 (`/authentication/v1.0/oauth/token`,
+`/order/v1.0/events:polling`, `/order/v1.0/events/acknowledgment`,
+`/order/v1.0/orders/{id}` e as ações `confirm`, `readyToPickup`, `dispatch`), mas
+não foi testado contra o iFood: precisa de credenciais de homologação.
+
 ## Isolamento entre lojas
 
 1. **Aplicação:** rotas de loja usam a dependência `db_loja`, que pega o

@@ -124,7 +124,7 @@ onMounted(carregar)
           <summary>Caminhos da API (se forem diferentes do padrão)</summary>
           <label>Emitir <input v-model="cfg.caminhos.caminho_emitir" maxlength="200" placeholder="/nfce" /></label>
           <label>Consultar <input v-model="cfg.caminhos.caminho_consultar" maxlength="200" placeholder="/nfce/{id}" /></label>
-          <label>Cancelar <input v-model="cfg.caminhos.caminho_cancelar" maxlength="200" placeholder="/nfce/{id}/cancelamento" /></label>
+          <label>Cancelar <input v-model="cfg.caminhos.caminho_cancelar" maxlength="200" placeholder="/nfce/{id}/cancelar" /></label>
         </details>
       </template>
       <p v-if="cfg.ambiente === 'producao' && !cfg.cnpj" class="erro">Cadastre o CNPJ da loja em Configurações antes de emitir em produção.</p>
