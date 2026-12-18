@@ -7,6 +7,7 @@ encontrado pela combinação slug da loja + e-mail.
 
 import secrets
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select, update
@@ -24,6 +25,7 @@ from app.security import (
     hash_senha,
     verificar_senha,
 )
+from app.services import dois_fatores
 from app.services.email import enviar_email
 
 _CREDENCIAIS_INVALIDAS = ErroApi("credenciais_invalidas", "E-mail, senha ou loja incorretos.", 401)
@@ -60,9 +62,17 @@ async def _emitir(db: AsyncSession, usuario: Usuario, loja: Loja | None, familia
     return saida, refresh
 
 
+@dataclass
+class Desafio2fa:
+    """Senha certa, falta o código do app (login em duas etapas)."""
+
+    token: str
+    expira_em: datetime
+
+
 async def login(
     db: AsyncSession, loja_slug: str | None, email: str, senha: str
-) -> tuple[TokenSaida, str]:
+) -> tuple[TokenSaida, str] | Desafio2fa:
     email = email.strip().lower()
     loja: Loja | None = None
     if loja_slug:
@@ -93,6 +103,40 @@ async def login(
             403,
         )
 
+    if usuario.totp_ativo:
+        token = await dois_fatores.criar_desafio(usuario)
+        return Desafio2fa(token, _agora() + timedelta(seconds=dois_fatores.DESAFIO_S))
+
+    usuario.ultimo_login = _agora()
+    saida, refresh = await _emitir(db, usuario, loja, familia=uuid.uuid4())
+    await db.commit()
+    return saida, refresh
+
+
+async def concluir_2fa(db: AsyncSession, desafio: str, codigo: str) -> tuple[TokenSaida, str]:
+    """Segunda etapa do login: o código do app (ou um de recuperação)."""
+    dados = await dois_fatores.ler_desafio(desafio)
+    linha = (
+        await db.execute(
+            select(Usuario, Loja)
+            .outerjoin(Loja, Loja.id == Usuario.loja_id)
+            .where(Usuario.id == uuid.UUID(dados["usuario_id"]))
+            .with_for_update(of=Usuario)
+        )
+    ).first()
+    if linha is None or not linha[0].ativo:
+        await dois_fatores.encerrar_desafio(desafio)
+        raise _CREDENCIAIS_INVALIDAS
+    usuario, loja = linha
+    if loja is not None and not loja.ativo:
+        raise ErroApi("loja_suspensa", "Esta loja está suspensa.", 403)
+    try:
+        await dois_fatores.conferir(usuario, codigo)
+    except ErroApi as e:
+        if e.codigo == "codigo_invalido":
+            await dois_fatores.errou_desafio(desafio, dados)
+        raise
+    await dois_fatores.encerrar_desafio(desafio)
     usuario.ultimo_login = _agora()
     saida, refresh = await _emitir(db, usuario, loja, familia=uuid.uuid4())
     await db.commit()

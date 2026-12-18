@@ -13,7 +13,9 @@ from app.models import Usuario
 from app.perfis import AREAS, pode_gerenciar
 from app.schemas.usuario import UsuarioAtualizar, UsuarioCriar, UsuarioSaida
 from app.security import hash_senha
+from app.services import dois_fatores
 from app.services.auth import revogar_sessoes_do_usuario
+from app.services.eventos import registrar
 from app.tenancy import Principal, db_loja, exigir_perfil
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -114,6 +116,37 @@ async def atualizar_usuario(
     if derrubar_sessoes:
         # refresh_token não é tabela de loja: revoga em transação de sistema.
         await _revogar_fora_da_loja(usuario.id)
+    await db.refresh(usuario)
+    return usuario
+
+
+@router.delete("/usuarios/{usuario_id}/2fa", response_model=UsuarioSaida)
+async def desligar_2fa(
+    usuario_id: uuid.UUID,
+    ator: Principal = Depends(admin),
+    db: AsyncSession = Depends(db_loja),
+) -> Usuario:
+    """Para quem perdeu o celular: tira a verificação em duas etapas de outro
+    usuário que o seu perfil gerencia. A própria é desligada em /auth/2fa."""
+    usuario = await db.scalar(
+        select(Usuario).where(Usuario.id == usuario_id, Usuario.loja_id == ator.loja_id)
+    )
+    if usuario is None:
+        raise _NAO_ENCONTRADO
+    if usuario.id == ator.usuario_id:
+        raise ErroApi("proprio_usuario", "Desligue a sua em Minha conta, com o código.", 400)
+    _checar_permissao(ator, usuario.perfil)  # na prática, o dono desliga a do gerente
+    dois_fatores.desligar(usuario)
+    registrar(
+        db,
+        ator.loja_id,
+        "usuario.2fa_desligado",
+        ref_tabela="usuario",
+        ref_id=usuario.id,
+        usuario_id=ator.usuario_id,
+    )
+    await db.commit()
+    await _revogar_fora_da_loja(usuario.id)
     await db.refresh(usuario)
     return usuario
 

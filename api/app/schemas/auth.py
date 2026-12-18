@@ -50,3 +50,25 @@ class TokenSaida(BaseModel):
     token_type: str = "bearer"
     expira_em: datetime
     usuario: UsuarioSessao
+
+
+class Desafio2faSaida(BaseModel):
+    """Resposta do login quando falta o código do app autenticador."""
+
+    precisa_2fa: bool = True
+    desafio: str
+    expira_em: datetime
+
+
+class Login2faEntrada(BaseModel):
+    desafio: str = Field(min_length=20, max_length=200)
+    codigo: str = Field(min_length=6, max_length=20)
+
+
+class Codigo2faEntrada(BaseModel):
+    codigo: str = Field(min_length=6, max_length=20)
+
+
+class Desligar2faEntrada(BaseModel):
+    senha: str = Field(max_length=200)
+    codigo: str = Field(min_length=6, max_length=20)

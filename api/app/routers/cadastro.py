@@ -88,6 +88,8 @@ async def cadastrar(
         dono_email=dados.email,
         dono_senha=dados.senha,
     )
-    saida, refresh = await servico_auth.login(db, dados.slug, dados.email, dados.senha)
+    resultado = await servico_auth.login(db, dados.slug, dados.email, dados.senha)
+    assert not isinstance(resultado, servico_auth.Desafio2fa)  # usuário novo: sem 2FA
+    saida, refresh = resultado
     _gravar_cookie(response, refresh)
     return saida
