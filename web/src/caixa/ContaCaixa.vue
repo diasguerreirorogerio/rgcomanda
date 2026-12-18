@@ -4,7 +4,7 @@
  * pagamentos mistos e parciais, divisão por pessoas ou por itens, troco,
  * estorno (gerente), fechamento e impressão da conferência.
  */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { api, ErroApi } from '@/shared/api'
 import { useAuth } from '@/shared/auth'
 import { RODAPE } from '@/shared/brand'
@@ -15,13 +15,16 @@ import QrPix from '@/shared/pix/QrPix.vue'
 import EntregaInfo from '@/shared/EntregaInfo.vue'
 import {
   METODOS,
+  STATUS_NFCE,
   itensAtivos,
+  tefTerminou,
   sugestoesRecebido,
   troco,
   type Conta,
   type Metodo,
   type PagamentoConta,
   type Parte,
+  type TransacaoTef,
 } from './caixa'
 
 const props = defineProps<{ conta: Conta; turnoAberto: boolean; nomeLoja: string }>()
@@ -61,6 +64,96 @@ const pixAguardando = computed(() =>
 /** Pix com QR na tela (a loja configurou Pix); senão, Pix é só registrado. */
 const gerarQr = computed(() => metodo.value === 'pix_balcao' && !!props.conta.pix_modo && !pixManual.value)
 const pixManual = ref(false)
+
+// --- Cupom ----------------------------------------------------------------------------
+const cupomTexto = ref('')
+async function aplicarCupom(): Promise<void> {
+  const codigo = cupomTexto.value.trim()
+  if (codigo.length < 2) return
+  const c = await fazer(() => api<Conta>(`${base.value}/cupom`, { method: 'POST', json: { codigo } }))
+  if (c) {
+    cupomTexto.value = ''
+    emit('atualizada', c)
+  }
+}
+async function tirarCupom(): Promise<void> {
+  const c = await fazer(() => api<Conta>(`${base.value}/cupom`, { method: 'DELETE' }))
+  if (c) emit('atualizada', c)
+}
+
+// --- Maquininha (TEF) -----------------------------------------------------------------
+const tefLigado = computed(() => !!props.conta.tef_modo && props.conta.tef_modo !== 'desligado')
+const cartao = computed(() => metodo.value === 'credito' || metodo.value === 'debito')
+/** Cartão passado numa maquininha que não está ligada ao sistema: só registra. */
+const cartaoManual = ref(false)
+const parcelas = ref(1)
+const tef = ref<TransacaoTef | null>(null)
+let sondagemTef: ReturnType<typeof setInterval> | null = null
+
+function pararTef(): void {
+  if (sondagemTef) clearInterval(sondagemTef)
+  sondagemTef = null
+}
+
+function acompanharTef(r: TransacaoTef & { conta: Conta }): void {
+  tef.value = r
+  if (!tefTerminou(r.status)) {
+    sondagemTef ??= setInterval(() => void consultarTef(), 1500)
+    return
+  }
+  pararTef()
+  emit('atualizada', r.conta)
+}
+
+async function cobrarTef(): Promise<void> {
+  if (!valor.value || Number(valor.value) <= 0) {
+    erro.value = 'Informe o valor.'
+    return
+  }
+  const r = await fazer(() =>
+    api<TransacaoTef & { conta: Conta }>(`${base.value}/tef`, {
+      method: 'POST',
+      json: {
+        metodo: metodo.value,
+        valor: valor.value,
+        parcelas: metodo.value === 'credito' ? parcelas.value : 1,
+      },
+    }),
+  )
+  if (r) acompanharTef(r)
+}
+
+async function consultarTef(): Promise<void> {
+  if (!tef.value) return
+  try {
+    acompanharTef(await api<TransacaoTef & { conta: Conta }>(`/caixa/tef/${tef.value.id}`))
+  } catch {
+    // Rede instável: tenta de novo na próxima volta.
+  }
+}
+
+async function cancelarTef(): Promise<void> {
+  if (!tef.value) return
+  const r = await fazer(() =>
+    api<TransacaoTef & { conta: Conta }>(`/caixa/tef/${tef.value!.id}/cancelar`, { method: 'POST' }),
+  )
+  if (r) acompanharTef(r)
+}
+
+onBeforeUnmount(pararTef)
+watch(
+  () => props.conta.id,
+  () => {
+    pararTef()
+    tef.value = null
+  },
+)
+
+// --- NFC-e ----------------------------------------------------------------------------
+async function emitirNfce(): Promise<void> {
+  const c = await fazer(() => api<Conta>(`${base.value}/nfce`, { method: 'POST' }))
+  if (c) emit('atualizada', c)
+}
 
 function preencher(v: string, desc: string | null = null): void {
   valorTexto.value = paraTexto(v)
@@ -320,6 +413,13 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
             </form>
             <template v-else>− {{ formatarReais(conta.desconto) }}</template>
           </dd>
+          <template v-if="conta.cupom_codigo">
+            <dt>
+              Cupom {{ conta.cupom_codigo }}
+              <button v-if="ativa" type="button" class="link" :disabled="ocupado" @click="tirarCupom">tirar</button>
+            </dt>
+            <dd>− {{ formatarReais(conta.cupom_desconto ?? '0') }}</dd>
+          </template>
           <template v-if="Number(conta.cashback_usado)">
             <dt>
               Cashback
@@ -363,6 +463,35 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
             <button type="submit" :disabled="ocupado">Identificar</button>
           </form>
         </div>
+
+        <form v-if="ativa && !conta.cupom_codigo" class="cupom" @submit.prevent="aplicarCupom">
+          <label>
+            🏷 Cupom
+            <input v-model="cupomTexto" maxlength="30" autocomplete="off" placeholder="Código" />
+          </label>
+          <button type="submit" :disabled="ocupado || cupomTexto.trim().length < 2">Aplicar</button>
+        </form>
+
+        <section v-if="conta.nfce_ativa && conta.status === 'fechada'" class="nfce" aria-label="NFC-e">
+          <h3>NFC-e</h3>
+          <template v-if="conta.nfce">
+            <p>
+              <strong>{{ STATUS_NFCE[conta.nfce.status] ?? conta.nfce.status }}</strong>
+              <template v-if="conta.nfce.numero"> · nº {{ conta.nfce.numero }} série {{ conta.nfce.serie }}</template>
+              <template v-if="conta.nfce.ambiente === 'homologacao'"> · homologação (sem valor fiscal)</template>
+            </p>
+            <p v-if="conta.nfce.mensagem" class="dica">{{ conta.nfce.mensagem }}</p>
+            <a v-if="conta.nfce.url_danfe" :href="conta.nfce.url_danfe" target="_blank" rel="noopener">Abrir DANFE</a>
+          </template>
+          <button
+            v-if="!conta.nfce || ['pendente', 'rejeitada', 'erro'].includes(conta.nfce.status)"
+            type="button"
+            :disabled="ocupado"
+            @click="emitirNfce"
+          >
+            {{ conta.nfce ? 'Tentar emitir de novo' : 'Emitir NFC-e' }}
+          </button>
+        </section>
 
         <h3 v-if="conta.pagamentos.length">Pagamentos</h3>
         <ul class="pagamentos">
@@ -490,18 +619,50 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
               </div>
               <p v-if="trocoPrevia" class="troco">Troco: <strong>{{ formatarReais(trocoPrevia) }}</strong></p>
             </template>
-            <p v-if="metodo === 'credito' || metodo === 'debito'" class="dica">Passe o cartão na maquininha e confirme aqui.</p>
+            <template v-if="cartao && tefLigado">
+              <label v-if="metodo === 'credito' && (conta.tef_parcelas_max ?? 1) > 1 && !cartaoManual">
+                Parcelas
+                <select v-model.number="parcelas">
+                  <option v-for="n in conta.tef_parcelas_max" :key="n" :value="n">{{ n === 1 ? 'À vista' : `${n}x` }}</option>
+                </select>
+              </label>
+              <label class="manual">
+                <input v-model="cartaoManual" type="checkbox" />
+                Passei em outra maquininha (só registrar)
+              </label>
+            </template>
+            <p v-else-if="cartao" class="dica">Passe o cartão na maquininha e confirme aqui.</p>
             <template v-if="metodo === 'pix_balcao' && conta.pix_modo">
               <label class="manual">
                 <input v-model="pixManual" type="checkbox" />
                 Cliente já pagou o Pix sem o QR desta tela (só registrar)
               </label>
             </template>
-            <button type="submit" class="primario grande" :disabled="ocupado">
+            <button
+              v-if="cartao && tefLigado && !cartaoManual"
+              type="button"
+              class="primario grande"
+              :disabled="ocupado || (!!tef && !tefTerminou(tef.status))"
+              @click="cobrarTef"
+            >
+              💳 Cobrar na maquininha {{ valor ? formatarReais(valor) : '' }}
+            </button>
+            <button v-else type="submit" class="primario grande" :disabled="ocupado">
               {{ gerarQr ? 'Gerar QR Pix de' : 'Registrar' }} {{ valor ? formatarReais(valor) : '' }}
             </button>
           </form>
         </template>
+        <section v-if="tef" class="tef" role="status" aria-label="Maquininha">
+          <template v-if="!tefTerminou(tef.status)">
+            <p>💳 Aguardando a maquininha: {{ formatarReais(tef.valor) }}. Peça ao cliente para passar o cartão.</p>
+            <button type="button" class="perigo" :disabled="ocupado" @click="cancelarTef">Cancelar cobrança</button>
+          </template>
+          <p v-else-if="tef.status === 'aprovada'">
+            ✓ Aprovado {{ tef.bandeira ?? '' }} · NSU {{ tef.nsu }} · autorização {{ tef.autorizacao }}
+          </p>
+          <p v-else-if="tef.status === 'negada'" class="erro">✕ Negado: {{ tef.mensagem ?? 'cartão recusado' }}</p>
+          <p v-else>Cobrança cancelada.</p>
+        </section>
         <p v-if="ultimoTroco" class="troco destaque" role="status">Troco a devolver: {{ formatarReais(ultimoTroco) }}</p>
         <button v-if="quitada" type="button" class="primario grande" :disabled="ocupado" @click="fechar">
           ✓ Fechar conta
@@ -553,6 +714,24 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
 </template>
 
 <style scoped>
+.cupom,
+.nfce,
+.tef {
+  margin: 0.75rem 0;
+}
+.cupom {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-end;
+}
+.cupom input {
+  text-transform: uppercase;
+}
+.tef {
+  background: var(--cor-fundo-suave);
+  border-radius: var(--raio);
+  padding: 0.5rem 0.75rem;
+}
 .fidelidade {
   border: 1px dashed var(--cor-borda);
   border-radius: var(--raio);

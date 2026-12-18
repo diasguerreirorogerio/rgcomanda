@@ -22,7 +22,16 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, IdMixin, LojaMixin, TimestampMixin
 
-METODOS = ("pix_online", "pix_balcao", "dinheiro", "credito", "debito", "voucher", "outro")
+METODOS = (
+    "pix_online",
+    "pix_balcao",
+    "dinheiro",
+    "credito",
+    "debito",
+    "voucher",
+    "outro",
+    "ifood",
+)
 STATUS_PAGAMENTO = ("pendente", "pago", "expirado", "estornado", "falhou")
 # estorno: dinheiro devolvido da gaveta por um pagamento de turno já fechado.
 TIPOS_MOVIMENTO = ("sangria", "suprimento", "estorno")

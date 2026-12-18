@@ -26,7 +26,7 @@ from app.models.atendimento import STATUS_SESSAO_ATIVA
 from app.perfis import AREAS, no_minimo
 from app.schemas.comum import Dinheiro
 from app.services import caixa as svc
-from app.services import fidelidade, pix
+from app.services import fidelidade, nfce, pix, promocoes, tef
 from app.services.atendimento import obter_sessao
 from app.services.pagamento.base import ErroPsp
 from app.services.pagamento.fake import FakePixProvider
@@ -278,6 +278,10 @@ async def _conta(db: AsyncSession, sessao: Sessao) -> dict[str, Any]:
         fechada_em=sessao.fechada_em.isoformat() if sessao.fechada_em else None,
         fechada_por=nomes.get(sessao.fechada_por),
         pendente=str(svc.pendente(sessao)),
+        nfce_ativa=nfce.ativo(loja),
+        tef_modo=tef.config_tef(loja)["modo"],
+        tef_parcelas_max=tef.config_tef(loja)["parcelas_max"],
+        nfce=nfce.nota_saida(await nfce.nota_da_sessao(db, sessao.loja_id, sessao.id)),
         ponto={"id": str(ponto.id), "tipo": ponto.tipo, "identificador": ponto.identificador},
         pagamentos=[
             {
@@ -348,6 +352,37 @@ async def aplicar_desconto(
         valor=entrada.valor,
         motivo=(entrada.motivo or "").strip() or None,
         usuario_id=ator.usuario_id,
+    )
+    return await _conta(db, sessao)
+
+
+class CupomEntrada(BaseModel):
+    codigo: str = Field(min_length=2, max_length=30)
+
+
+@router.post("/sessoes/{sessao_id}/cupom")
+async def aplicar_cupom(
+    sessao_id: uuid.UUID,
+    entrada: CupomEntrada,
+    ator: Principal = Depends(operador),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    sessao = await promocoes.aplicar_cupom_na_conta(
+        db,
+        loja=await _loja(db, ator),
+        sessao_id=sessao_id,
+        codigo=entrada.codigo,
+        usuario_id=ator.usuario_id,
+    )
+    return await _conta(db, sessao)
+
+
+@router.delete("/sessoes/{sessao_id}/cupom")
+async def remover_cupom(
+    sessao_id: uuid.UUID, ator: Principal = Depends(operador), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    sessao = await promocoes.aplicar_cupom_na_conta(
+        db, loja=await _loja(db, ator), sessao_id=sessao_id, codigo=None, usuario_id=ator.usuario_id
     )
     return await _conta(db, sessao)
 
@@ -617,6 +652,26 @@ async def fechar_sessao(
     sessao = await svc.fechar_sessao(
         db, loja=await _loja(db, ator), sessao_id=sessao_id, usuario_id=ator.usuario_id
     )
+    return await _conta(db, sessao)
+
+
+@router.post("/sessoes/{sessao_id}/nfce")
+async def emitir_nfce(
+    sessao_id: uuid.UUID, ator: Principal = Depends(operador), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    """Emite a NFC-e agora (conta fechada). Se já há nota pendente, tenta de novo."""
+    loja = await _loja(db, ator)
+    if not nfce.ativo(loja):
+        raise ErroApi("nfce_desligada", "A emissão de NFC-e não está ligada.", 409)
+    sessao = await obter_sessao(db, ator.loja_id, sessao_id)
+    if sessao.status != "fechada":
+        raise ErroApi("conta_aberta", "Feche a conta antes de emitir a nota.", 409)
+    doc = await nfce.enfileirar(db, loja, sessao, forcar=True)
+    if doc is None:
+        raise ErroApi("sem_valor", "Conta sem valor não gera nota.", 422)
+    if doc.status == "pendente":
+        await nfce.emitir(db, loja, doc)
+    await db.commit()
     return await _conta(db, sessao)
 
 

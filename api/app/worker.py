@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.logs import configurar_logs
 from app.models import Loja
-from app.services import assinatura, fidelidade, pix
+from app.services import assinatura, fidelidade, ifood, nfce, pix, whatsapp
 from app.services.sessao import expirar_sessoes_inativas
 from app.tenancy import ativar_loja
 
@@ -100,6 +100,47 @@ async def expirar_cashback(ctx: dict[str, Any]) -> int:
     return total
 
 
+async def _por_loja(nome: str, quer: Any, faz: Any) -> int:
+    """Roda `faz(db, loja)` em cada loja ativa que `quer(loja)`, uma sessão por loja
+    (o RLS fica preso à loja ativada). Falha em uma loja não para as outras."""
+    async with SessionLocal() as db:
+        ids = [
+            loja.id
+            for loja in await db.scalars(select(Loja).where(Loja.ativo.is_(True)))
+            if quer(loja)
+        ]
+        await db.commit()
+    total = 0
+    for loja_id in ids:
+        async with SessionLocal() as db:
+            try:
+                await ativar_loja(db, loja_id)
+                loja = await db.scalar(select(Loja).where(Loja.id == loja_id))
+                total += int(await faz(db, loja) or 0)
+                await db.commit()
+            except Exception:
+                await db.rollback()
+                log.exception(f"{nome}_falhou", extra={"loja_id": str(loja_id)})
+    if total:
+        log.info(nome, extra={"total": total})
+    return total
+
+
+async def receber_ifood(ctx: dict[str, Any]) -> int:
+    """Pedidos novos e cancelamentos do iFood; avisa o iFood de pedido confirmado e pronto."""
+    return await _por_loja("receber_ifood", ifood.ativo, ifood.processar)
+
+
+async def emitir_nfce(ctx: dict[str, Any]) -> int:
+    """NFC-e pendentes (contas fechadas) e as que ficaram em processamento."""
+    return await _por_loja("emitir_nfce", nfce.ativo, nfce.processar_pendentes)
+
+
+async def enviar_whatsapp(ctx: dict[str, Any]) -> int:
+    """Avisos de pedido pronto na fila do WhatsApp."""
+    return await _por_loja("enviar_whatsapp", whatsapp.ativo, whatsapp.enviar_pendentes)
+
+
 async def startup(ctx: dict[str, Any]) -> None:
     configurar_logs(get_settings().log_level)
     log.info("worker_iniciado")
@@ -130,6 +171,8 @@ class WorkerSettings:
         cobrar_assinaturas,
         conciliar_faturas,
         expirar_cashback,
+        emitir_nfce,
+        enviar_whatsapp,
     ]
     cron_jobs = [
         cron(heartbeat, second=0),
@@ -139,6 +182,9 @@ class WorkerSettings:
         # 06:20 em Brasília (09:20 UTC); roda de novo às 18:20 por segurança.
         cron(cobrar_assinaturas, hour={9, 21}, minute=20, second=0),
         cron(expirar_cashback, hour=6, minute=40, second=0),
+        cron(emitir_nfce, second={10, 40}),
+        cron(enviar_whatsapp, second={5, 25, 45}),
+        cron(receber_ifood, second={0, 30}),
     ]
     on_startup = startup
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)

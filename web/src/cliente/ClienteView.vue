@@ -14,6 +14,8 @@ import CarrinhoFolha from './CarrinhoFolha.vue'
 import { useCarrinho } from './carrinho'
 import { deCentavos, paraCentavos } from './centavos'
 import ContaSessao from './ContaSessao.vue'
+import CupomCampo from './CupomCampo.vue'
+import AvaliacaoCartao from './AvaliacaoCartao.vue'
 import FidelidadeCartao from './FidelidadeCartao.vue'
 import { corDoTexto } from './escolhas'
 import ProdutoFolha from './ProdutoFolha.vue'
@@ -273,6 +275,7 @@ watch(contaPaga, (paga) => {
 })
 /** A loja fecha sozinha a conta paga e entregue: avisa em vez de sumir com ela. */
 const contaEncerrada = ref(false)
+const sessaoEncerradaId = ref<string | null>(null)
 watch(sessao, (nova, antiga) => {
   // Depois de encerrada, a tela só agradece, mesmo que outra pessoa abra uma
   // conta nova na mesa: quem quiser pedir de novo escaneia o QR outra vez.
@@ -281,7 +284,10 @@ watch(sessao, (nova, antiga) => {
   // então havendo consumo é seguro agradecer.
   aba.value = 'cardapio'
   confirmarConta.value = false
-  if (antiga && paraCentavos(antiga.total) > 0) contaEncerrada.value = true
+  if (antiga && paraCentavos(antiga.total) > 0) {
+    contaEncerrada.value = true
+    sessaoEncerradaId.value = antiga.id
+  }
 })
 const aguardandoPagamento = computed(
   () => sessao.value?.pedidos.filter((p) => p.status === 'aguardando_pagamento') ?? [],
@@ -502,6 +508,12 @@ onBeforeUnmount(() => {
         <p class="icone" aria-hidden="true">✓</p>
         <h2>Conta paga e encerrada</h2>
         <p>Obrigado pela visita!</p>
+        <AvaliacaoCartao
+          v-if="sessaoEncerradaId"
+          :token="token"
+          :sessao-id="sessaoEncerradaId"
+          :cabecalhos="cabecalhoSessao()"
+        />
       </main>
 
       <template v-else>
@@ -634,6 +646,19 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <ContaSessao :sessao="sessao" :atualizando="atualizando" @atualizar="atualizarSessao" />
+        <CupomCampo
+          v-if="['aberta', 'conta_solicitada'].includes(sessao.status) && !contaPaga"
+          :token="token"
+          :sessao="sessao"
+          :cabecalhos="cabecalhoSessao()"
+          @atualizada="sessao = $event"
+        />
+        <AvaliacaoCartao
+          v-if="sessao.status === 'fechada'"
+          :token="token"
+          :sessao-id="sessao.id"
+          :cabecalhos="cabecalhoSessao()"
+        />
         <FidelidadeCartao
           v-if="info.loja.fidelidade && ['aberta', 'conta_solicitada'].includes(sessao.status)"
           :token="token"

@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import AreaInterna from '@/shared/components/AreaInterna.vue'
+import { useAuth } from '@/shared/auth'
+import './cartoes.css'
+
+const auth = useAuth()
 </script>
 
 <template>
@@ -27,11 +31,28 @@ import AreaInterna from '@/shared/components/AreaInterna.vue'
       <RouterLink :to="{ name: 'admin-fidelidade' }" class="aba" active-class="ativa">
         Fidelidade
       </RouterLink>
+      <RouterLink :to="{ name: 'admin-vendas' }" class="aba" active-class="ativa">
+        Promoções
+      </RouterLink>
+      <RouterLink :to="{ name: 'admin-avaliacoes' }" class="aba" active-class="ativa">
+        Avaliações
+      </RouterLink>
       <RouterLink :to="{ name: 'admin-online' }" class="aba" active-class="ativa">
         Pedido online
       </RouterLink>
       <RouterLink :to="{ name: 'admin-impressoras' }" class="aba" active-class="ativa">
         Impressoras
+      </RouterLink>
+      <RouterLink :to="{ name: 'admin-integracoes' }" class="aba" active-class="ativa">
+        Integrações
+      </RouterLink>
+      <RouterLink
+        v-if="auth.usuario?.perfil === 'dono'"
+        :to="{ name: 'admin-rede' }"
+        class="aba"
+        active-class="ativa"
+      >
+        Filiais
       </RouterLink>
       <RouterLink :to="{ name: 'admin-config' }" class="aba" active-class="ativa">
         Configurações e Pix

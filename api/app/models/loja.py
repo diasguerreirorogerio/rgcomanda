@@ -1,9 +1,10 @@
 """Tabela `loja`: cada estabelecimento atendido pela plataforma."""
 
+import uuid
 from typing import Any
 
-from sqlalchemy import Boolean, CheckConstraint, String, text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import Boolean, CheckConstraint, ForeignKey, String, text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, IdMixin, TimestampMixin
@@ -41,6 +42,10 @@ class Loja(IdMixin, TimestampMixin, Base):
     # Pedidos pelo QR bloqueados por mensalidade em atraso ("inadimplencia").
     bloqueio: Mapped[str | None] = mapped_column(String(30))
     plano: Mapped[str] = mapped_column(String(10), server_default="free")
+    # Filiais: lojas da mesma rede somam os relatórios para o dono.
+    rede_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("rede.id", ondelete="SET NULL"), index=True
+    )
     config: Mapped[dict[str, Any]] = mapped_column(
         JSONB, server_default=text("'{}'::jsonb"), default=dict
     )

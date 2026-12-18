@@ -27,6 +27,8 @@ from app.models import (
     Sugestao,
 )
 from app.redis import get_redis
+from app.services import combos
+from app.services.promocoes import aplicar_no_cardapio, promocoes_ativas
 
 log = logging.getLogger(__name__)
 
@@ -116,9 +118,18 @@ async def _montar(db: AsyncSession, loja: Loja) -> dict[str, Any]:
             "opcoes": opcoes_por_grupo.get(gid, []),
         }
 
+    partes_combo = await combos.componentes(db, loja.id)
+
+    def _inclui(p: Produto) -> list[dict[str, Any]] | None:
+        partes = partes_combo.get(p.id)
+        if not partes:
+            return None
+        return [{"nome": c.nome, "quantidade": str(q.normalize())} for c, q in partes]
+
     produtos_por_categoria: dict[uuid.UUID, list[dict]] = defaultdict(list)
     ids_visiveis: set[str] = set()
     for p in produtos:
+        disponivel = p.disponivel and all(c.disponivel for c, _ in partes_combo.get(p.id, []))
         produtos_por_categoria[p.categoria_id].append(
             {
                 "id": str(p.id),
@@ -128,8 +139,9 @@ async def _montar(db: AsyncSession, loja: Loja) -> dict[str, Any]:
                 "unidade": p.unidade,
                 "foto_url": p.foto_url,
                 "foto_thumb_url": p.foto_thumb_url,
-                "disponivel": p.disponivel,
+                "disponivel": disponivel,
                 "destaque": p.destaque,
+                "inclui": _inclui(p),
                 "grupos": [_grupo(gid) for gid in grupos_por_produto.get(p.id, [])],
                 "sugestoes": sugestoes.get(p.id, []),
             }
@@ -164,6 +176,7 @@ async def _montar(db: AsyncSession, loja: Loja) -> dict[str, Any]:
             "mensagem_boas_vindas": (loja.config or {}).get("mensagem_boas_vindas") or None,
         },
         "categorias": saida_categorias,
+        "promocoes": await promocoes_ativas(db, loja.id),
     }
 
 
@@ -197,4 +210,6 @@ def aplicar_horario(estrutura: dict[str, Any], agora_utc: datetime) -> dict[str,
         categorias.append({**c, "disponivel_agora": aberta})
         if aberta:
             destaques.extend(p["id"] for p in c["produtos"] if p["destaque"] and p["disponivel"])
-    return {**estrutura, "categorias": categorias, "destaques": destaques}
+    return aplicar_no_cardapio(
+        {**estrutura, "categorias": categorias, "destaques": destaques}, agora_utc
+    )

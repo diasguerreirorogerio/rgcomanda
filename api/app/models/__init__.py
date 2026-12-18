@@ -24,9 +24,29 @@ from app.models.fidelidade import ClienteFidelidade, MovimentoFidelidade
 from app.models.financeiro import CaixaTurno, MovimentoCaixa, Pagamento
 from app.models.impressao import ImpressaoFeita, Impressora
 from app.models.loja import Loja
+from app.models.melhorias import (
+    Avaliacao,
+    ComboItem,
+    Cupom,
+    DocumentoFiscal,
+    MensagemWhatsapp,
+    PedidoIfood,
+    Promocao,
+    TransacaoTef,
+)
+from app.models.rede import Rede
 from app.models.usuario import RefreshToken, SenhaReset, Usuario
 
 __all__ = [
+    "Avaliacao",
+    "ComboItem",
+    "Cupom",
+    "DocumentoFiscal",
+    "MensagemWhatsapp",
+    "PedidoIfood",
+    "Promocao",
+    "Rede",
+    "TransacaoTef",
     "Base",
     "CaixaTurno",
     "Categoria",

@@ -26,7 +26,8 @@ def test_worker_registra_jobs() -> None:
     assert ping in WorkerSettings.functions
     assert expirar_sessoes in WorkerSettings.functions
     assert conciliar_pix in WorkerSettings.functions
-    assert len(WorkerSettings.cron_jobs) == 6
+    nomes = {c.coroutine.__name__ for c in WorkerSettings.cron_jobs}
+    assert {"emitir_nfce", "enviar_whatsapp"} <= nomes
     assert any(c.coroutine is expirar_cashback for c in WorkerSettings.cron_jobs)
     cobrar = next(c for c in WorkerSettings.cron_jobs if c.coroutine is cobrar_assinaturas)
     assert cobrar.hour == {9, 21} and cobrar.minute == 20  # 06h20 e 18h20 em Brasília

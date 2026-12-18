@@ -288,6 +288,9 @@ async def pendentes(
                         "quantidade": str(i.quantidade),
                         "unidade": i.unidade,
                         "adicionais": [a["nome"] for a in i.adicionais_snapshot],
+                        "inclui": [
+                            f"{c['quantidade']}x {c['nome']}" for c in (i.componentes or [])
+                        ],
                         "observacao": i.observacao,
                         "setor": i.setor_preparo,
                     }

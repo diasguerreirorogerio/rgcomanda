@@ -12,7 +12,7 @@
 import hashlib
 import uuid
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -45,11 +45,12 @@ from app.schemas.pedido import (
     SessaoSaida,
     item_saida,
 )
-from app.services import estoque
+from app.services import combos, estoque
 from app.services.cardapio import dentro_do_horario
 from app.services.chamados import tipos_abertos
 from app.services.eventos import publicar, registrar
 from app.services.online import config_online, validar_entrega
+from app.services.promocoes import preco_com_promocao, promocoes_ativas
 from app.services.sessao import config_da_loja, recalcular_sessao, sessao_para_pedido
 
 UM = Decimal("1")
@@ -63,6 +64,9 @@ class _ItemValidado:
     preco_unitario: Decimal
     total: Decimal
     observacao: str | None
+    preco_original: Decimal | None = None
+    promocao: str | None = None
+    componentes: list[dict[str, Any]] = field(default_factory=list)
 
 
 def hash_dispositivo(ip: str | None, user_agent: str | None) -> str:
@@ -131,6 +135,8 @@ async def _validar_itens(
     }
 
     agora_loja = agora_utc.astimezone(ZoneInfo(loja.fuso))
+    promos = await promocoes_ativas(db, loja.id)
+    partes_combo = await combos.componentes(db, loja.id, produto_ids)
     validados: list[_ItemValidado] = []
     erros: list[dict[str, Any]] = []
 
@@ -163,6 +169,16 @@ async def _validar_itens(
                 produto.id,
                 "fora_do_horario",
                 f"{produto.nome} só é servido das {h.get('inicio')} às {h.get('fim')}.",
+            )
+            continue
+        partes = partes_combo.get(produto.id, [])
+        acabou = [p.nome for p, _ in partes if not p.disponivel]
+        if acabou:
+            erro(
+                indice,
+                produto.id,
+                "produto_indisponivel",
+                f"{produto.nome}: acabou {', '.join(acabou).lower()}.",
             )
             continue
         if produto.unidade == "un" and item.quantidade != item.quantidade.to_integral_value():
@@ -216,15 +232,21 @@ async def _validar_itens(
             for o in escolhidas.get(gid, [])
         ]
         extras = sum((o.preco_extra for lista in escolhidas.values() for o in lista), Decimal("0"))
-        unitario = produto.preco + extras
+        preco, promocao = preco_com_promocao(
+            promos, str(produto.id), str(categoria.id), produto.preco, agora_utc, loja.fuso
+        )
+        unitario = preco + extras
         validados.append(
             _ItemValidado(
                 produto=produto,
                 quantidade=item.quantidade,
                 adicionais=adicionais,
-                preco_unitario=produto.preco,
+                preco_unitario=preco,
                 total=arredondar(unitario * item.quantidade),
                 observacao=item.observacao,
+                preco_original=produto.preco if promocao else None,
+                promocao=promocao,
+                componentes=combos.snapshot(partes),
             )
         )
 
@@ -236,6 +258,34 @@ async def _validar_itens(
             {"itens": erros},
         )
     return validados
+
+
+def _linhas_estoque(itens: list[_ItemValidado], novos: list[PedidoItem]) -> list[estoque.Linha]:
+    """Uma linha por item e, no combo, uma por parte (com a quantidade multiplicada)."""
+    linhas = []
+    for n, (i, pi) in enumerate(zip(itens, novos, strict=True)):
+        linhas.append(
+            estoque.Linha(
+                indice=n,
+                item_id=pi.id,
+                produto_id=i.produto.id,
+                opcao_ids=[uuid.UUID(a["opcao_id"]) for a in i.adicionais],
+                quantidade=i.quantidade,
+                nome=i.produto.nome,
+            )
+        )
+        for c in i.componentes:
+            linhas.append(
+                estoque.Linha(
+                    indice=n,
+                    item_id=pi.id,
+                    produto_id=uuid.UUID(c["produto_id"]),
+                    opcao_ids=[],
+                    quantidade=i.quantidade * Decimal(c["quantidade"]),
+                    nome=i.produto.nome,
+                )
+            )
+    return linhas
 
 
 async def _proximo_numero(db: AsyncSession, loja: Loja, agora_utc: datetime):  # type: ignore[no-untyped-def]
@@ -389,6 +439,9 @@ async def criar_pedido(
             total=i.total,
             observacao=i.observacao,
             setor_preparo=i.produto.setor_preparo,
+            preco_original=i.preco_original,
+            promocao=i.promocao,
+            componentes=i.componentes,
         )
         for i in itens
     ]
@@ -397,20 +450,15 @@ async def criar_pedido(
     baixa = await estoque.baixar(
         db,
         loja.id,
-        [
-            estoque.Linha(
-                indice=n,
-                item_id=pi.id,
-                produto_id=i.produto.id,
-                opcao_ids=[uuid.UUID(a["opcao_id"]) for a in i.adicionais],
-                quantidade=i.quantidade,
-                nome=i.produto.nome,
-            )
-            for n, (i, pi) in enumerate(zip(itens, novos, strict=True))
-        ],
+        _linhas_estoque(itens, novos),
     )
     if entrada.nome_cliente and not sessao.nome_cliente:
         sessao.nome_cliente = entrada.nome_cliente
+    if entrada.cupom:
+        from app.services.promocoes import cupom_valido, vincular
+
+        soma = (sessao.subtotal or Decimal("0.00")) + sum((i.total for i in itens), Decimal("0.00"))
+        vincular(sessao, await cupom_valido(db, loja, entrada.cupom, soma))
     if pedido.status == "recebido":
         liberar(pedido, loja, [i.produto.setor_preparo for i in itens], agora_utc)
     sessao.ultimo_movimento_em = agora_utc
@@ -506,6 +554,13 @@ async def mudar_status(
             Sessao.loja_id == pedido.loja_id, Sessao.id == pedido.sessao_id
         )
     )
+    if novo == "pronto":
+        from app.services.whatsapp import avisar_pronto
+
+        await avisar_pronto(db, pedido)
+        from app.services.ifood import marcar_pronto
+
+        await marcar_pronto(db, pedido)
     await db.commit()
     await avisar_pedido(pedido, ponto_id, "pedido.atualizado")
     if novo in ("entregue", "cancelado"):
@@ -594,6 +649,8 @@ async def sessao_saida(db: AsyncSession, sessao: Sessao, com_pedidos: bool = Tru
         taxa_entrega=sessao.taxa_entrega,
         entrega=sessao.entrega,
         cashback_usado=sessao.cashback_usado,
+        cupom_codigo=sessao.cupom_codigo,
+        cupom_desconto=sessao.cupom_desconto,
         fidelidade=await _fidelidade(db, sessao),
         pedidos=await pedidos_da_sessao(db, sessao) if com_pedidos else [],
         chamados=await tipos_abertos(db, sessao),

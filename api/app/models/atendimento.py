@@ -26,7 +26,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, IdMixin, LojaMixin, TimestampMixin
 
-TIPOS_PONTO = ("mesa", "balcao", "totem", "online")
+TIPOS_PONTO = ("mesa", "balcao", "totem", "online", "ifood")
 STATUS_SESSAO = ("aberta", "conta_solicitada", "fechada", "cancelada")
 STATUS_SESSAO_ATIVA = ("aberta", "conta_solicitada")
 STATUS_PEDIDO = (
@@ -38,7 +38,7 @@ STATUS_PEDIDO = (
     "entregue",
     "cancelado",
 )
-ORIGENS = ("qr", "atendente", "balcao", "online")
+ORIGENS = ("qr", "atendente", "balcao", "online", "ifood")
 
 
 def _em(valores: tuple[str, ...]) -> str:
@@ -75,6 +75,11 @@ class Sessao(IdMixin, LojaMixin, TimestampMixin, Base):
             ["loja_id", "ponto_id"],
             ["ponto_atendimento.loja_id", "ponto_atendimento.id"],
             ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["loja_id", "cupom_id"],
+            ["cupom.loja_id", "cupom.id"],
+            ondelete="SET NULL (cupom_id)",
         ),
         ForeignKeyConstraint(
             ["loja_id", "cliente_fidelidade_id"],
@@ -116,6 +121,10 @@ class Sessao(IdMixin, LojaMixin, TimestampMixin, Base):
     # Fidelidade: cliente identificado pelo celular e cashback usado nesta conta.
     cliente_fidelidade_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     cashback_usado: Mapped[Decimal] = _dinheiro()
+    # Cupom de desconto (valor recalculado com a conta).
+    cupom_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    cupom_codigo: Mapped[str | None] = mapped_column(String(30))
+    cupom_desconto: Mapped[Decimal] = _dinheiro()
     # O cliente pode recusar a taxa de serviço no caixa.
     cobrar_taxa: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
     fechada_por: Mapped[uuid.UUID | None] = mapped_column(
@@ -201,6 +210,13 @@ class PedidoItem(IdMixin, LojaMixin, TimestampMixin, Base):
         JSONB, server_default=text("'[]'::jsonb"), default=list
     )
     total: Mapped[Decimal] = _dinheiro()
+    # Promoção: preço de tabela e nome da promoção aplicada.
+    preco_original: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    promocao: Mapped[str | None] = mapped_column(String(80))
+    # Combo: [{"nome": "Batata", "quantidade": "1"}].
+    componentes: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb"), default=list
+    )
     observacao: Mapped[str | None] = mapped_column(String(200))
     setor_preparo: Mapped[str] = mapped_column(String(10))
     status: Mapped[str] = mapped_column(String(10), server_default="normal", default="normal")

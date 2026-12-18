@@ -28,7 +28,7 @@ from app.models import Loja, Pagamento, Pedido, PontoAtendimento, Sessao
 from app.ratelimit import limitar
 from app.schemas.comum import Dinheiro
 from app.schemas.pedido import PedidoCriado, PedidoEntrada
-from app.services import fidelidade, online, pix
+from app.services import avaliacoes, fidelidade, online, pix, promocoes
 from app.services.cardapio import aplicar_horario, obter_estrutura
 from app.services.chamados import criar_chamado
 from app.services.eventos import assinatura, para_cliente, proxima, publicar, registrar
@@ -347,6 +347,63 @@ async def entrar_na_fidelidade(
     return (await sessao_saida(db, sessao)).model_dump(mode="json")
 
 
+# --- Cupom --------------------------------------------------------------------------
+
+
+class CupomEntrada(BaseModel):
+    codigo: str | None = Field(default=None, max_length=30)
+
+
+@router.post("/{qr_token}/cupom")
+async def usar_cupom(
+    qr_token: str,
+    entrada: CupomEntrada,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    x_sessao: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """O cliente aplica (ou, com código vazio, tira) um cupom na conta aberta."""
+    loja, ponto = await _resolver_qr(db, qr_token)
+    await limitar(f"cupom:ip:{_ip(request)}", 10)
+    await limitar(f"cupom:ponto:{ponto.id}", 20)
+    sessao = await _sessao_do_cliente(db, ponto, x_sessao)
+    sessao = await promocoes.aplicar_cupom_na_conta(
+        db, loja=loja, sessao_id=sessao.id, codigo=entrada.codigo or None, usuario_id=None
+    )
+    return (await sessao_saida(db, sessao)).model_dump(mode="json")
+
+
+# --- Avaliação ----------------------------------------------------------------------
+
+
+class AvaliacaoEntrada(BaseModel):
+    sessao_id: uuid.UUID
+    nota: int = Field(ge=1, le=5)
+    comentario: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/{qr_token}/avaliacao", status_code=201)
+async def avaliar(
+    qr_token: str,
+    entrada: AvaliacaoEntrada,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    x_sessao: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Nota de 1 a 5 (e comentário) para a conta que acabou de fechar."""
+    _, ponto = await _resolver_qr(db, qr_token)
+    await limitar(f"avaliacao:ip:{_ip(request)}", 10)
+    a = await avaliacoes.avaliar(
+        db,
+        ponto=ponto,
+        sessao_id=entrada.sessao_id,
+        nota=entrada.nota,
+        comentario=entrada.comentario,
+        x_sessao=x_sessao,
+    )
+    return {"id": str(a.id), "nota": a.nota}
+
+
 # --- Pix ----------------------------------------------------------------------------
 
 
@@ -394,7 +451,7 @@ async def pagar_pix(
         pedido_id, valor = pedido.id, pedido.total
         if ponto.tipo == "online":
             # Pedido online: um pedido por conta, e a entrega vai junto no Pix.
-            valor += sessao.taxa_entrega
+            valor += sessao.taxa_entrega - sessao.cupom_desconto
         descricao = f"Pedido {pedido.numero:03d}"
     else:
         from app.services.caixa import pendente, recalcular_pago

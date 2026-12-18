@@ -46,6 +46,13 @@ class Settings(BaseSettings):
 
     pix_provider_padrao: str = "fake"
 
+    # NFC-e pela ApiNotas: padrões usados quando a loja não informa os seus.
+    apinotas_url: str = ""
+    apinotas_token: str = ""
+    # iFood (Merchant API): credenciais do aplicativo; cada loja informa o merchant_id.
+    ifood_client_id: str = ""
+    ifood_client_secret: str = ""
+
     superadmin_email: str = ""
     # E-mail (esqueci minha senha). Sem SMTP_HOST, o link vai só para o log.
     smtp_host: str = ""

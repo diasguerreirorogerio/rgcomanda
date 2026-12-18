@@ -34,6 +34,12 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('./cliente/OnlineRedirect.vue'),
     props: true,
   },
+  {
+    path: '/senhas/:token',
+    name: 'senhas-tv',
+    component: () => import('./senhas/SenhasView.vue'),
+    props: true,
+  },
   { path: '/termos', name: 'termos', component: () => import('./shared/LegalView.vue'), props: { tipo: 'termos' } },
   {
     path: '/privacidade',
@@ -164,6 +170,27 @@ export const routes: RouteRecordRaw[] = [
         path: 'assinatura',
         name: 'admin-assinatura',
         component: () => import('./admin/AssinaturaView.vue'),
+      },
+      {
+        path: 'vendas',
+        name: 'admin-vendas',
+        component: () => import('./admin/VendasView.vue'),
+      },
+      {
+        path: 'avaliacoes',
+        name: 'admin-avaliacoes',
+        component: () => import('./admin/AvaliacoesView.vue'),
+      },
+      {
+        path: 'integracoes',
+        name: 'admin-integracoes',
+        component: () => import('./admin/IntegracoesView.vue'),
+      },
+      {
+        path: 'filiais',
+        name: 'admin-rede',
+        component: () => import('./admin/RedeView.vue'),
+        meta: { perfis: ['dono'] },
       },
     ],
   },

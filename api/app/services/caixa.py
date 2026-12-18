@@ -42,6 +42,7 @@ NOME_METODO = {
     "debito": "Débito",
     "voucher": "Voucher",
     "outro": "Outro",
+    "ifood": "iFood (pago no app)",
 }
 
 
@@ -779,10 +780,15 @@ async def _fechar(
         .execution_options(synchronize_session=False)
     )
     from app.services.fidelidade import creditar
+    from app.services.nfce import enfileirar
     from app.services.pix import cancelar_pendentes_da_sessao
 
     await cancelar_pendentes_da_sessao(db, loja, sessao)
     cashback = await creditar(db, loja, sessao)
+    await enfileirar(db, loja, sessao)
+    from app.services.promocoes import contar_uso
+
+    await contar_uso(db, sessao)
     registrar(
         db,
         loja.id,

@@ -210,6 +210,7 @@ beforeEach(() => {
   chamadas = []
   WsFalso.ultimos = []
   sessionStorage.clear()
+  localStorage.clear()
   vi.stubGlobal('WebSocket', WsFalso)
   vi.stubGlobal(
     'fetch',
@@ -398,6 +399,38 @@ describe('lançar pedido', () => {
     ])
     expect((post.init.headers as Record<string, string>)['Idempotency-Key']).toBeTruthy()
     expect(w.text()).toContain('Pedido 009 lançado')
+    w.unmount()
+  })
+
+  it('sem internet guarda o pedido no aparelho e reenvia com a mesma chave', async () => {
+    const fetchNormal = globalThis.fetch as unknown as (u: string, i?: RequestInit) => Promise<Response>
+    const { w } = await montar('/atendente/lancar/m-Mesa%2001?sessao=s1')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        if (init.method === 'POST') {
+          chamadas.push({ url, init })
+          throw new TypeError('offline')
+        }
+        return fetchNormal(url, init)
+      }),
+    )
+    await w.findAll('.produto')[0].trigger('click')
+    await w.findAll('button').find((b) => b.text().startsWith('Adicionar'))!.trigger('click')
+    await w.get('.barra button').trigger('click')
+    await w.findAll('button').find((b) => b.text().includes('Enviar pedido'))!.trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('Pedido guardado no aparelho')
+    expect(w.text()).toContain('1 pedido guardado')
+    const chave = (chamadas.at(-1)!.init.headers as Record<string, string>)['Idempotency-Key']
+
+    vi.stubGlobal('fetch', fetchNormal)
+    await w.findAll('button').find((b) => b.text() === 'Enviar agora')!.trigger('click')
+    await flushPromises()
+    const reenvio = chamadas.at(-1)!
+    expect(reenvio.url).toBe('/api/atendente/sessoes/s1/pedidos')
+    expect((reenvio.init.headers as Record<string, string>)['Idempotency-Key']).toBe(chave)
+    expect(w.text()).not.toContain('pedido guardado')
     w.unmount()
   })
 })

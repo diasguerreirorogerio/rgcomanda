@@ -1,7 +1,7 @@
 import re
 import uuid
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -81,6 +81,20 @@ class CategoriaSaida(_Base):
 # --- Produto -------------------------------------------------------------------
 
 
+class ProdutoFiscal(BaseModel):
+    """Dados tributários da NFC-e (vazio: usa o padrão da loja)."""
+
+    ncm: str | None = Field(default=None, pattern=r"^\d{8}$")
+    cfop: str | None = Field(default=None, pattern=r"^\d{4}$")
+    csosn: str | None = Field(default=None, pattern=r"^\d{3}$")
+    cest: str | None = Field(default=None, pattern=r"^\d{7}$")
+
+    @field_validator("ncm", "cfop", "csosn", "cest", mode="before")
+    @classmethod
+    def _vazio(cls, v: object) -> object:
+        return v.strip() or None if isinstance(v, str) else v
+
+
 class ProdutoCriar(BaseModel):
     categoria_id: uuid.UUID
     nome: str = Field(min_length=1, max_length=120)
@@ -91,6 +105,7 @@ class ProdutoCriar(BaseModel):
     disponivel: bool = True
     destaque: bool = False
     codigo: str | None = Field(default=None, max_length=30)
+    fiscal: ProdutoFiscal | None = None
 
     _limpar = field_validator("descricao", "codigo")(_limpar)
 
@@ -105,6 +120,7 @@ class ProdutoAtualizar(BaseModel):
     disponivel: bool | None = None
     destaque: bool | None = None
     codigo: str | None = Field(default=None, max_length=30)
+    fiscal: ProdutoFiscal | None = None
 
     _limpar = field_validator("descricao", "codigo")(_limpar)
 
@@ -123,6 +139,7 @@ class ProdutoSaida(_Base):
     destaque: bool
     ordem: int
     codigo: str | None
+    fiscal: dict[str, Any] | None = None
 
 
 class ProdutoDetalhe(ProdutoSaida):
