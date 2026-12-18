@@ -3,7 +3,7 @@ fechar a conta, resgatar como desconto no caixa e expirar saldo parado."""
 
 import re
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -86,7 +86,12 @@ async def _cliente(
 
 
 async def identificar(
-    db: AsyncSession, loja: Loja, sessao: Sessao, telefone: str, nome: str | None
+    db: AsyncSession,
+    loja: Loja,
+    sessao: Sessao,
+    telefone: str,
+    nome: str | None,
+    nascimento: date | None = None,
 ) -> ClienteFidelidade:
     """Liga a conta ao cliente do celular (cria o cadastro na primeira vez)."""
     if not ativa(loja):
@@ -98,11 +103,17 @@ async def identificar(
         )
     )
     if c is None:
-        c = ClienteFidelidade(loja_id=loja.id, telefone=tel, nome=(nome or "").strip() or None)
+        c = ClienteFidelidade(
+            loja_id=loja.id, telefone=tel, nome=(nome or "").strip() or None, nascimento=nascimento
+        )
         db.add(c)
         await db.flush()
-    elif nome and not c.nome:
-        c.nome = nome.strip()[:60]
+    else:
+        if nome and not c.nome:
+            c.nome = nome.strip()[:60]
+        # A data só entra uma vez pelo cliente; corrigir é com a loja.
+        if nascimento and c.nascimento is None:
+            c.nascimento = nascimento
     if sessao.cliente_fidelidade_id not in (None, c.id) and sessao.cashback_usado > 0:
         raise ErroApi(
             "cashback_em_uso",

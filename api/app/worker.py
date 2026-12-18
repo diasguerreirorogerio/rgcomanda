@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.logs import configurar_logs
 from app.models import Loja
-from app.services import assinatura, fidelidade, ifood, nfce, pix, whatsapp
+from app.services import aniversario, assinatura, fidelidade, ifood, nfce, pix, whatsapp
 from app.services.sessao import expirar_sessoes_inativas
 from app.tenancy import ativar_loja
 
@@ -141,6 +141,11 @@ async def enviar_whatsapp(ctx: dict[str, Any]) -> int:
     return await _por_loja("enviar_whatsapp", whatsapp.ativo, whatsapp.enviar_pendentes)
 
 
+async def cupons_aniversario(ctx: dict[str, Any]) -> int:
+    """Cupom de aniversário do mês para os clientes da fidelidade (com aviso)."""
+    return await _por_loja("cupons_aniversario", aniversario.ativo, aniversario.gerar)
+
+
 async def startup(ctx: dict[str, Any]) -> None:
     configurar_logs(get_settings().log_level)
     log.info("worker_iniciado")
@@ -173,6 +178,7 @@ class WorkerSettings:
         expirar_cashback,
         emitir_nfce,
         enviar_whatsapp,
+        cupons_aniversario,
     ]
     cron_jobs = [
         cron(heartbeat, second=0),
@@ -185,6 +191,8 @@ class WorkerSettings:
         cron(emitir_nfce, second={10, 40}),
         cron(enviar_whatsapp, second={5, 25, 45}),
         cron(receber_ifood, second={0, 30}),
+        # 09:05 em Brasília (12:05 UTC) e de novo às 15:05 para quem entrou de manhã.
+        cron(cupons_aniversario, hour={12, 18}, minute=5, second=0),
     ]
     on_startup = startup
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)

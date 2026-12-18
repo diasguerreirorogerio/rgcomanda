@@ -461,7 +461,7 @@ async def criar_pedido(
         from app.services.promocoes import cupom_valido, vincular
 
         soma = (sessao.subtotal or Decimal("0.00")) + sum((i.total for i in itens), Decimal("0.00"))
-        vincular(sessao, await cupom_valido(db, loja, entrada.cupom, soma))
+        vincular(sessao, await cupom_valido(db, loja, entrada.cupom, soma, sessao))
     if pedido.status == "recebido":
         liberar(pedido, loja, [i.produto.setor_preparo for i in itens], agora_utc)
     sessao.ultimo_movimento_em = agora_utc

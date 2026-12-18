@@ -12,12 +12,12 @@ import json
 import time
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -315,8 +315,17 @@ async def chamar(
 class FidelidadeEntrada(BaseModel):
     telefone: str = Field(min_length=10, max_length=20)
     nome: str | None = Field(default=None, max_length=60)
+    # Opcional: com a data, o cliente ganha o cupom de aniversário no mês.
+    nascimento: date | None = None
     # LGPD: o celular só é guardado com o aceite explícito.
     aceite: bool
+
+    @field_validator("nascimento")
+    @classmethod
+    def _nascimento(cls, v: date | None) -> date | None:
+        if v is not None and not (date(1900, 1, 1) <= v <= date.today()):
+            raise ValueError("Data de nascimento inválida.")
+        return v
 
 
 @router.post("/{qr_token}/fidelidade")
@@ -334,7 +343,9 @@ async def entrar_na_fidelidade(
     if not entrada.aceite:
         raise ErroApi("aceite_obrigatorio", "Marque que concorda em participar.", 422)
     sessao = await _sessao_do_cliente(db, ponto, x_sessao)
-    await fidelidade.identificar(db, loja, sessao, entrada.telefone, entrada.nome)
+    await fidelidade.identificar(
+        db, loja, sessao, entrada.telefone, entrada.nome, entrada.nascimento
+    )
     registrar(
         db,
         loja.id,
