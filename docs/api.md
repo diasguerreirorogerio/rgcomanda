@@ -52,6 +52,12 @@ esse cookie.
 | POST | `/api/auth/senha` | `{senha_atual, nova_senha}` (mín. 8). Troca a própria senha, derruba as outras sessões e devolve token e cookie novos. Erros: `senha_atual_incorreta`, `senha_igual`, `senha_fraca`. |
 | POST | `/api/auth/esqueci` | `{loja?, email}`. Sempre 204 (não revela se a conta existe). Envia por e-mail um link `/redefinir-senha?token=` válido por 30 min. Limite: 5/min por IP e 3/min por e-mail. |
 | POST | `/api/auth/redefinir` | `{token, nova_senha}`. Uso único; pedir outro link invalida o anterior. Erro: `link_invalido`. 204. |
+| POST | `/api/auth/login/2fa` | `{desafio, codigo}`. Segunda etapa: quando o usuário tem duas etapas ligadas, o login devolve `{precisa_2fa: true, desafio, expira_em}` (5 min) sem token nem cookie. O código é o de 6 dígitos do aplicativo autenticador ou um código de recuperação. Erros: `codigo_invalido`, `desafio_expirado`. Limite: 5/min por IP. |
+| GET | `/api/auth/2fa` | `{ativo, permitido, codigos_recuperacao_restantes}`. Só dono, gerente e superadmin podem ligar. |
+| POST | `/api/auth/2fa/iniciar` | Gera o segredo: `{segredo, uri, qr}` (`uri` otpauth:// e `qr` em data URI PNG). Erro: `2fa_ja_ativo`. |
+| POST | `/api/auth/2fa/ativar` | `{codigo}`. Liga e devolve 8 `codigos_recuperacao` (aparecem uma vez só). |
+| POST | `/api/auth/2fa/recuperacao` | `{codigo}`. Gera 8 códigos de recuperação novos. |
+| POST | `/api/auth/2fa/desativar` | `{senha, codigo}`. Desliga. O dono também pode desligar de outro usuário com `DELETE /api/admin/usuarios/{id}/2fa`; o superadmin, pela CLI. |
 | GET | `/api/cadastro` | `{aberto, precos}`: se o cadastro público está ligado (`CADASTRO_ABERTO`). |
 | POST | `/api/cadastro` | `{loja_nome, slug, telefone?, dono_nome, email, senha, aceite_termos: true}`. Cria loja free com 10 mesas, balcão e cardápio de exemplo e devolve o login do dono (201). Erros: `cadastro_fechado` (403), `slug_em_uso` (409). Limite: 3/hora por IP. |
 
@@ -689,6 +695,107 @@ O provedor `api` segue a Merchant API v1.0 (`/authentication/v1.0/oauth/token`,
 `/order/v1.0/events:polling`, `/order/v1.0/events/acknowledgment`,
 `/order/v1.0/orders/{id}` e as ações `confirm`, `readyToPickup`, `dispatch`), mas
 não foi testado contra o iFood: precisa de credenciais de homologação.
+
+### Reserva de mesa
+
+O cliente reserva pelo link `/r/<slug>` (sem login) e acompanha em
+`/reserva/<token>`. A equipe vê e confirma em `/atendente/reservas`; perto do
+horário a mesa reservada aparece como `situacao: "reservada"` em
+`/atendente/mesas`, com `reserva {id, nome, pessoas, inicio, status}`.
+
+| Método | Rota | |
+|---|---|---|
+| GET/PUT | `/admin/reservas/config` | `ativo`, `confirmacao` (manual, automatica), `antecedencia_min`, `dias_max`, `max_pessoas`, `duracao_min`, `aviso_min` (quanto antes a mesa aparece reservada), `tolerancia_min`; devolve também o `link` |
+| GET | `/publico/lojas/{slug}/reservas` | dados para a tela do link (inclui `fuso`). Erro `reservas_desligadas` (404) |
+| POST | `/publico/lojas/{slug}/reservas` | `{nome, telefone, pessoas, inicio, observacao?}`; `inicio` sem fuso é lido no fuso da loja. Devolve o `token` e o telefone mascarado. Limite por IP |
+| GET | `/publico/reservas/{token}` | a própria reserva |
+| POST | `/publico/reservas/{token}/cancelar` | cancela (409 se já não puder) |
+| GET | `/atendente/reservas?dia=` | `{dia, ativo, reservas}` do dia (no fuso da loja) |
+| POST | `/atendente/reservas` | `{nome, telefone, pessoas, inicio, duracao_min?, ponto_id?, observacao?}`; já nasce confirmada |
+| PATCH | `/atendente/reservas/{id}` | `status` (pendente → confirmada/cancelada/chegou; confirmada → chegou/cancelada/nao_veio/pendente; nao_veio → confirmada), `ponto_id`, `inicio`, `pessoas`, `observacao`. Mesa já reservada no horário: `mesa_reservada` (409) |
+
+### Garçom da mesa e gorjeta
+
+`GET /atendente/garcons` lista quem pode atender. `PUT
+/atendente/sessoes/{id}/garcom` com `{usuario_id}` (ou `null`) define quem
+atende a mesa: o atendente só pode assumir para si ou soltar a que é dele;
+caixa, gerente e dono passam para qualquer um. A sessão mostra `garcom` no
+resumo e `garcom {id, nome}` no detalhe. O relatório (`/admin/relatorios`)
+ganha `garcons`: por garçom, contas fechadas, vendas e taxa de serviço
+recebida, para o acerto da gorjeta (também no CSV).
+
+### Entregadores (motoboy)
+
+| Método | Rota | |
+|---|---|---|
+| GET/POST | `/admin/entregadores` | `{nome, telefone?, taxa_padrao?, ativo}`; o caixa também lê a lista |
+| PUT | `/admin/entregadores/{id}` | edita |
+| GET | `/caixa/entregas?dia=` | `{dia, sem_entregador, entregas}`: pedidos de entrega do dia ainda sem motoboy e os já passados |
+| POST | `/caixa/entregas` | `{sessao_id, entregador_id, taxa?}` (sem `taxa`, usa a taxa padrão do entregador) |
+| POST | `/caixa/entregas/{id}/status` | `{status: saiu, entregue, cancelada}` |
+| GET | `/caixa/entregas/acerto?dia=` | por entregador: `entregas`, `total`, `a_acertar`, `acertado` |
+| POST | `/caixa/entregas/acerto` | `{entregador_id, dia}`: marca as entregas entregues do dia como acertadas |
+
+O relatório ganha `entregadores` (entregas e taxas no período).
+
+### Cupom de aniversário
+
+`GET/PUT /admin/fidelidade/aniversario`: `{ativo, tipo (percentual, valor),
+valor, pedido_minimo, texto}`. O texto aceita `{nome}`, `{loja}`, `{cupom}`,
+`{desconto}` e `{validade}`. O cliente informa a data de nascimento ao entrar na
+fidelidade (`nascimento` no cadastro público; `aniversario: true` em
+`/publico/.../fidelidade` mostra o campo). O worker roda duas vezes por dia e
+gera, para quem faz aniversário no mês, um cupom pessoal de uso único que vale
+até o fim do mês, e põe o aviso na fila do WhatsApp quando a loja tem WhatsApp
+ligado. Ao ligar, o PUT já gera os do mês corrente e devolve `cupons_gerados`.
+
+### Cardápio em inglês e espanhol
+
+| Método | Rota | |
+|---|---|---|
+| GET/PUT | `/admin/idiomas` | `{ativos: ["en", "es"], boas_vindas: {en, es}}` |
+| GET | `/admin/traducoes` | categorias, produtos, grupos e opções com `nome`, `descricao`, `en {nome, descricao}` e `es {...}` |
+| PUT | `/admin/traducoes` | `{itens: [{tipo, id, en?, es?}]}`; grava só os itens enviados |
+
+O cardápio público aceita `?idioma=en` ou `?idioma=es` e troca nome e descrição
+onde houver tradução (o que faltar fica em português). A loja pública informa
+`idiomas` e `boas_vindas_idiomas`. Só o conteúdo do cardápio é traduzido; os
+botões da tela seguem em português.
+
+### Fornecedores, contas a pagar e sugestão de compra (dono, gerente)
+
+| Método | Rota | |
+|---|---|---|
+| GET/POST | `/admin/fornecedores` | `{nome, documento? (CPF/CNPJ), telefone?, email?, observacao?, ativo}`. Erro `nome_em_uso` (409) |
+| PUT | `/admin/fornecedores/{id}` | edita |
+| POST | `/admin/compras` | `{fornecedor_id?, documento?, itens: [{insumo_id, quantidade, custo}], vencimento?, pago, forma_pagamento?, observacao?}`. Dá entrada no estoque (custo médio atualizado) e, se não estiver paga, cria a conta a pagar. Devolve `{conta, insumos}` |
+| GET | `/admin/contas-pagar?status=` | `aberta`, `paga`, `cancelada` ou `vencidas`; devolve `{contas, totais {em_aberto, vencido, proximos_7_dias}}` |
+| POST | `/admin/contas-pagar` | conta avulsa (aluguel, luz) |
+| POST | `/admin/contas-pagar/{id}/pagar` | `{forma_pagamento?}` |
+| POST | `/admin/contas-pagar/{id}/cancelar` | cancela |
+| GET | `/admin/estoque/sugestao-compra?semanas=4&dias=7` | por insumo: consumo médio por dia nas últimas `semanas`, saldo, quanto comprar para durar `dias` (respeitando o mínimo), último custo e fornecedor |
+| GET | `/admin/estoque/sugestao-compra.csv` | o mesmo em CSV |
+
+### Cartão online
+
+O cliente paga com cartão no pedido online e na conta da mesa, num checkout do
+provedor. A loja configura em `/admin/cartao` (`ativo`, `psp`: `fake` ou
+`mercadopago`, `credenciais {access_token, segredo_webhook}` cifradas; o GET só
+diz se estão preenchidas) e testa com `POST /admin/cartao/testar`. No pedido
+online, `cartao: true` em `/admin/online` liga o cartão como forma antecipada
+(`aceita_pix` e `aceita_cartao` na loja pública).
+
+| Método | Rota | |
+|---|---|---|
+| POST | `/publico/{qr}/pagamentos/cartao` | `{pedido_id?}` (sem pedido, paga o que falta da conta). Devolve `{id, valor, status, checkout_url, expira_em, ...}`; o cliente vai para `checkout_url` e volta em `/m/{qr}?pagamento=` ou `/p/{slug}?pagamento=`. Erro `cartao_desligado` (409) |
+| GET | `/publico/{qr}/pagamentos/{id}` | situação (`pendente`, `pago`, `expirado`, `estornado`, `falhou`); com provedor real consulta o provedor no máximo a cada 15 s |
+| POST | `/publico/{qr}/pagamentos/{id}/simular` | `{aprovar}`; só em dev com o provedor `fake` |
+| POST | `/webhooks/cartao/{psp}/{slug}` | aviso do provedor; o servidor sempre confirma consultando o provedor. No Mercado Pago a assinatura `x-signature` é conferida com o `segredo_webhook` |
+
+O worker concilia os pagamentos pendentes a cada dois minutos. Pago, o pedido online
+vai para a cozinha e o valor entra na conta como os outros pagamentos. O
+adaptador do Mercado Pago (Checkout Pro) foi escrito pela documentação pública
+e testado só com HTTP simulado: precisa de credenciais de teste para validar.
 
 ## Isolamento entre lojas
 
