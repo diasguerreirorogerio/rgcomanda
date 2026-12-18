@@ -1,4 +1,4 @@
-"""Webhooks dos PSPs Pix.
+"""Webhooks dos PSPs Pix e do cartão online.
 
 A notificação só diz "olhe este txid": o pagamento é confirmado pela
 consulta ao PSP (`pix.processar_txid`), nunca pelo conteúdo recebido.
@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_db
 from app.erros import ErroApi
 from app.models import Loja
-from app.services import assinatura, pix
+from app.services import assinatura, cartao, pix
 from app.services.pagamento.base import ErroPsp
 from app.tenancy import ativar_loja
 
@@ -58,6 +58,32 @@ async def webhook_pix_sufixo(
 ) -> dict[str, Any]:
     """A Efí acrescenta `/pix` à URL cadastrada."""
     return await _receber(psp, loja_slug, request, db)
+
+
+# --- Cartão online ----------------------------------------------------------------------
+
+
+@router.post("/cartao/{psp}/{loja_slug}")
+async def webhook_cartao(
+    psp: str, loja_slug: str, request: Request, db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    """Notificação do provedor de cartão: só um gatilho para consultar."""
+    loja = await db.scalar(select(Loja).where(Loja.slug == loja_slug.lower(), Loja.ativo.is_(True)))
+    cfg = cartao.config_cartao(loja) if loja else None
+    if loja is None or not cfg["ativo"] or cfg["psp"] != psp:
+        raise ErroApi("nao_encontrado", "Webhook não encontrado.", 404)
+    await ativar_loja(db, loja.id)
+    corpo = await request.body()
+    try:
+        refs = await cartao.provider_da_loja(loja).validar_webhook(request, corpo)
+    except ErroPsp as e:
+        log.warning("webhook_cartao_recusado", extra={"loja_id": str(loja.id), "erro": str(e)})
+        raise ErroApi("webhook_invalido", str(e), 401) from None
+    resultado = {}
+    for ref in dict.fromkeys(refs[:MAX_TXIDS]):
+        resultado[ref] = await cartao.processar_referencia(db, loja, ref)
+    log.info("webhook_cartao", extra={"loja_id": str(loja.id), "referencias": resultado})
+    return {"ok": True, "recebidos": len(resultado)}
 
 
 # --- Mensalidades das lojas (Pix da plataforma) ---------------------------------------

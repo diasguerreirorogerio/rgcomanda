@@ -40,6 +40,26 @@ describe('auth', () => {
     expect(fetch.mock.calls[1][1].headers.Authorization).toBe('Bearer tk1')
   })
 
+  it('com duas etapas ligada, só entra depois do código', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        resposta(200, { precisa_2fa: true, desafio: 'd'.repeat(30), expira_em: '' }),
+      )
+      .mockResolvedValueOnce(resposta(200, { access_token: 'tk2', expira_em: '', usuario }))
+    vi.stubGlobal('fetch', fetch)
+
+    const auth = useAuth()
+    const desafio = await auth.entrar(null, 'a@t.com.br', 'segredo123')
+    expect(desafio?.desafio).toBe('d'.repeat(30))
+    expect(auth.autenticado).toBe(false)
+
+    await auth.confirmar2fa(desafio!.desafio, '123456')
+    expect(fetch.mock.calls[1][0]).toBe('/api/auth/login/2fa')
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ desafio: 'd'.repeat(30), codigo: '123456' })
+    expect(auth.autenticado).toBe(true)
+  })
+
   it('renova o token num 401 e repete a requisição uma vez', async () => {
     const fetch = vi
       .fn()

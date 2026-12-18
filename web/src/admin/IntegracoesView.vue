@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CartaoCard from './integracoes/CartaoCard.vue'
 import FiscalCard from './integracoes/FiscalCard.vue'
 import IfoodCard from './integracoes/IfoodCard.vue'
 import SenhasCard from './integracoes/SenhasCard.vue'
@@ -11,6 +12,7 @@ import WhatsappCard from './integracoes/WhatsappCard.vue'
     <h2>Integrações</h2>
     <FiscalCard />
     <TefCard />
+    <CartaoCard />
     <SenhasCard />
     <WhatsappCard />
     <IfoodCard />

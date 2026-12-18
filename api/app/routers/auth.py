@@ -1,21 +1,32 @@
 """Autenticação: login, refresh rotativo em cookie httpOnly e logout."""
 
+from typing import Any
+
 from fastapi import APIRouter, Cookie, Depends, Request, Response
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import get_db
 from app.erros import ErroApi, corpo_erro
+from app.models import Usuario
 from app.ratelimit import limitar
 from app.schemas.auth import (
+    Codigo2faEntrada,
+    Desafio2faSaida,
+    Desligar2faEntrada,
     EsqueciEntrada,
+    Login2faEntrada,
     LoginEntrada,
     RedefinirEntrada,
     TokenSaida,
     TrocarSenhaEntrada,
 )
+from app.security import verificar_senha
 from app.services import auth as servico
+from app.services import dois_fatores, qrcodes
+from app.services.eventos import registrar
 from app.tenancy import Principal, principal_atual
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -45,17 +56,157 @@ def _ip(request: Request) -> str:
     return request.client.host if request.client else "desconhecido"
 
 
-@router.post("/login", response_model=TokenSaida)
+@router.post("/login", response_model=TokenSaida | Desafio2faSaida)
 async def login(
     dados: LoginEntrada,
     request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
-) -> TokenSaida:
+) -> TokenSaida | Desafio2faSaida:
+    """Com a verificação em duas etapas ligada, a senha certa devolve
+    `precisa_2fa` e um `desafio`; o login termina em `/auth/login/2fa`."""
     await limitar(f"login:ip:{_ip(request)}", limite=5)
-    saida, refresh = await servico.login(db, dados.loja, dados.email, dados.senha)
+    resultado = await servico.login(db, dados.loja, dados.email, dados.senha)
+    if isinstance(resultado, servico.Desafio2fa):
+        return Desafio2faSaida(desafio=resultado.token, expira_em=resultado.expira_em)
+    saida, refresh = resultado
     _gravar_cookie(response, refresh)
     return saida
+
+
+@router.post("/login/2fa", response_model=TokenSaida)
+async def login_2fa(
+    dados: Login2faEntrada,
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> TokenSaida:
+    await limitar(f"login2fa:ip:{_ip(request)}", limite=10)
+    saida, refresh = await servico.concluir_2fa(db, dados.desafio, dados.codigo)
+    _gravar_cookie(response, refresh)
+    return saida
+
+
+# --- Verificação em duas etapas (configuração pelo próprio usuário) -----------------
+
+
+async def _usuario(db: AsyncSession, principal: Principal) -> Usuario:
+    usuario = await db.scalar(
+        select(Usuario).where(Usuario.id == principal.usuario_id).with_for_update()
+    )
+    if usuario is None:
+        raise ErroApi("sessao_expirada", "Sua sessão expirou. Faça login novamente.", 401)
+    return usuario
+
+
+def _situacao(usuario: Usuario) -> dict[str, Any]:
+    return {
+        "ativo": usuario.totp_ativo,
+        "permitido": dois_fatores.permitido(usuario),
+        "codigos_recuperacao_restantes": len(usuario.totp_recuperacao or []),
+    }
+
+
+@router.get("/2fa")
+async def ver_2fa(
+    principal: Principal = Depends(principal_atual), db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    return _situacao(await _usuario(db, principal))
+
+
+@router.post("/2fa/iniciar")
+async def iniciar_2fa(
+    principal: Principal = Depends(principal_atual), db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    """Gera o segredo para o app autenticador (QR Code com a `uri`). Só passa a
+    valer depois de confirmar um código em `/auth/2fa/ativar`."""
+    usuario = await _usuario(db, principal)
+    if not dois_fatores.permitido(usuario):
+        raise ErroApi(
+            "2fa_nao_permitido",
+            "A verificação em duas etapas é para dono, gerente e plataforma.",
+            403,
+        )
+    if usuario.totp_ativo:
+        raise ErroApi("2fa_ja_ativo", "A verificação em duas etapas já está ligada.", 409)
+    await limitar(f"2fa:iniciar:{usuario.id}", limite=10)
+    segredo = dois_fatores.novo_segredo()
+    await dois_fatores.guardar_pendente(usuario.id, segredo)
+    await db.commit()
+    uri = dois_fatores.uri(segredo, usuario.email)
+    return {"segredo": segredo, "uri": uri, "qr": qrcodes.data_uri_png(uri)}
+
+
+@router.post("/2fa/ativar")
+async def ativar_2fa(
+    dados: Codigo2faEntrada,
+    principal: Principal = Depends(principal_atual),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    usuario = await _usuario(db, principal)
+    await limitar(f"2fa:ativar:{usuario.id}", limite=10)
+    if usuario.totp_ativo:
+        raise ErroApi("2fa_ja_ativo", "A verificação em duas etapas já está ligada.", 409)
+    segredo = await dois_fatores.ler_pendente(usuario.id)
+    if segredo is None:
+        raise ErroApi("2fa_nao_iniciado", "Comece de novo: gere um novo QR Code.", 409)
+    if dois_fatores.passo_do_codigo(segredo, dados.codigo) is None:
+        raise ErroApi("codigo_invalido", "Código incorreto ou vencido.", 400)
+    codigos = dois_fatores.ligar(usuario, segredo)
+    await dois_fatores.apagar_pendente(usuario.id)
+    if usuario.loja_id:
+        registrar(
+            db,
+            usuario.loja_id,
+            "usuario.2fa_ligado",
+            ref_tabela="usuario",
+            ref_id=usuario.id,
+            usuario_id=usuario.id,
+        )
+    await db.commit()
+    return {**_situacao(usuario), "codigos_recuperacao": codigos}
+
+
+@router.post("/2fa/desativar")
+async def desativar_2fa(
+    dados: Desligar2faEntrada,
+    principal: Principal = Depends(principal_atual),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Pede a senha e um código (do app ou de recuperação)."""
+    usuario = await _usuario(db, principal)
+    await limitar(f"2fa:desativar:{usuario.id}", limite=5)
+    if not verificar_senha(dados.senha, usuario.senha_hash):
+        raise ErroApi("senha_atual_incorreta", "A senha atual não confere.", 400)
+    await dois_fatores.conferir(usuario, dados.codigo)
+    dois_fatores.desligar(usuario)
+    if usuario.loja_id:
+        registrar(
+            db,
+            usuario.loja_id,
+            "usuario.2fa_desligado",
+            ref_tabela="usuario",
+            ref_id=usuario.id,
+            usuario_id=usuario.id,
+        )
+    await db.commit()
+    return _situacao(usuario)
+
+
+@router.post("/2fa/recuperacao")
+async def novos_codigos(
+    dados: Codigo2faEntrada,
+    principal: Principal = Depends(principal_atual),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Troca os códigos de recuperação (os antigos deixam de valer)."""
+    usuario = await _usuario(db, principal)
+    await limitar(f"2fa:recuperacao:{usuario.id}", limite=5)
+    await dois_fatores.conferir(usuario, dados.codigo)
+    codigos, hashes = dois_fatores.novos_codigos_recuperacao()
+    usuario.totp_recuperacao = hashes
+    await db.commit()
+    return {**_situacao(usuario), "codigos_recuperacao": codigos}
 
 
 @router.post("/refresh", response_model=TokenSaida)

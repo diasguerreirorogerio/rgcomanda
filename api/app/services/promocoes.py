@@ -123,7 +123,46 @@ def desconto_do_cupom(cupom: Cupom, subtotal: Decimal) -> Decimal:
     return min(arredondar(cupom.valor), subtotal)
 
 
-async def cupom_valido(db: AsyncSession, loja: Loja, codigo: str, subtotal: Decimal) -> Cupom:
+async def _dono_do_cupom_confere(db: AsyncSession, cupom: Cupom, sessao: Sessao | None) -> bool:
+    """Cupom pessoal: vale para o cliente da fidelidade ligado à conta ou, num
+    pedido online, para o mesmo celular informado na entrega (liga a conta a ele)."""
+    if cupom.cliente_fidelidade_id is None:
+        return True
+    if sessao is None:
+        return False
+    if sessao.cliente_fidelidade_id == cupom.cliente_fidelidade_id:
+        return True
+    if sessao.cliente_fidelidade_id is not None:
+        return False
+    from app.models import ClienteFidelidade
+    from app.services.fidelidade import normalizar_telefone
+
+    telefone = ((sessao.entrega or {}).get("telefone")) or ""
+    if not telefone:
+        return False
+    try:
+        tel = normalizar_telefone(telefone)
+    except ErroApi:
+        return False
+    dono = await db.scalar(
+        select(ClienteFidelidade.telefone).where(
+            ClienteFidelidade.loja_id == cupom.loja_id,
+            ClienteFidelidade.id == cupom.cliente_fidelidade_id,
+        )
+    )
+    if dono != tel:
+        return False
+    sessao.cliente_fidelidade_id = cupom.cliente_fidelidade_id
+    return True
+
+
+async def cupom_valido(
+    db: AsyncSession,
+    loja: Loja,
+    codigo: str,
+    subtotal: Decimal,
+    sessao: Sessao | None = None,
+) -> Cupom:
     cupom = await db.scalar(
         select(Cupom).where(
             Cupom.loja_id == loja.id,
@@ -137,6 +176,12 @@ async def cupom_valido(db: AsyncSession, loja: Loja, codigo: str, subtotal: Deci
         raise ErroApi("cupom_vencido", "Este cupom venceu.", 422)
     if cupom.limite_usos is not None and cupom.usos >= cupom.limite_usos:
         raise ErroApi("cupom_esgotado", "Este cupom já foi todo usado.", 422)
+    if not await _dono_do_cupom_confere(db, cupom, sessao):
+        raise ErroApi(
+            "cupom_pessoal",
+            "Este cupom é pessoal. Informe o celular da fidelidade de quem ganhou o cupom.",
+            422,
+        )
     if subtotal < cupom.pedido_minimo:
         minimo = f"R$ {cupom.pedido_minimo:.2f}".replace(".", ",")
         raise ErroApi(
@@ -165,7 +210,11 @@ async def calcular_desconto(db: AsyncSession, sessao: Sessao, subtotal: Decimal)
     cupom = await db.scalar(
         select(Cupom).where(Cupom.loja_id == sessao.loja_id, Cupom.id == sessao.cupom_id)
     )
-    return ZERO if cupom is None else desconto_do_cupom(cupom, subtotal)
+    if cupom is None:
+        return ZERO
+    if cupom.cliente_fidelidade_id and cupom.cliente_fidelidade_id != sessao.cliente_fidelidade_id:
+        return ZERO  # cupom pessoal de outro cliente (ex.: trocaram o celular da conta)
+    return desconto_do_cupom(cupom, subtotal)
 
 
 async def contar_uso(db: AsyncSession, sessao: Sessao) -> None:
@@ -197,7 +246,7 @@ async def aplicar_cupom_na_conta(
     exigir_ativa(sessao)
     await _recalcular(db, loja, sessao)
     if codigo:
-        cupom = await cupom_valido(db, loja, codigo, sessao.subtotal)
+        cupom = await cupom_valido(db, loja, codigo, sessao.subtotal, sessao)
         vincular(sessao, cupom)
     else:
         desvincular(sessao)

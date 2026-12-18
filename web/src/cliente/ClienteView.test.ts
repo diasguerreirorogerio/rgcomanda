@@ -462,3 +462,62 @@ describe('acompanhamento ao vivo e chamados', () => {
     expect(w.findAll('button:not(.avaliacao button)').length).toBe(0)
   })
 })
+
+describe('idioma e cartão', () => {
+  it('troca o idioma do cardápio no celular', async () => {
+    const urls: string[] = []
+    const f = vi.fn(async (url: string) => {
+      urls.push(url)
+      if (url.includes('/cardapio?idioma=en'))
+        return json({
+          ...cardapio,
+          categorias: [{ ...cardapio.categorias[0], produtos: [{ ...cardapio.categorias[0].produtos[0], nome: 'Ham and cheese toast' }] }],
+        })
+      if (url.endsWith('/cardapio')) return json(cardapio)
+      return json({ ...info(), loja: { ...info().loja, idiomas: ['pt', 'en'], boas_vindas_idiomas: { en: 'Welcome!' }, mensagem_boas_vindas: 'Bem-vindo!' } })
+    })
+    vi.stubGlobal('navigator', { ...navigator, languages: ['pt-BR'] })
+    const w = await montar(f)
+    expect(w.text()).toContain('Bem-vindo!')
+    const seletor = w.get('select[aria-label^="Idioma"]')
+    await seletor.setValue('en')
+    await flushPromises()
+    expect(urls.some((u) => u.endsWith('/cardapio?idioma=en'))).toBe(true)
+    expect(w.text()).toContain('Ham and cheese toast')
+    expect(w.text()).toContain('Welcome!')
+    expect(localStorage.getItem('rgc:idioma')).toBe('en')
+  })
+
+  it('sem idiomas extras não mostra o seletor', async () => {
+    const w = await montar(rotas(() => json({})))
+    expect(w.find('select[aria-label^="Idioma"]').exists()).toBe(false)
+  })
+
+  it('na volta do checkout acompanha o cartão e permite simular em teste', async () => {
+    window.history.replaceState(null, '', '/m/tok?pagamento=pag-1')
+    let pago = false
+    const f = vi.fn(async (url: string, init: RequestInit = {}) => {
+      if (url.endsWith('/pagamentos/pag-1/simular') && init.method === 'POST') {
+        pago = true
+        return json({ id: 'pag-1', metodo: 'cartao_online', valor: '20.00', status: 'pago', checkout_url: null, simulavel: true })
+      }
+      if (url.endsWith('/pagamentos/pag-1'))
+        return json({
+          id: 'pag-1',
+          metodo: 'cartao_online',
+          valor: '20.00',
+          status: pago ? 'pago' : 'pendente',
+          checkout_url: pago ? null : 'http://localhost/m/tok?pagamento=pag-1',
+          simulavel: true,
+        })
+      if (url.endsWith('/cardapio')) return json(cardapio)
+      return json({ ...info(), loja: { ...info().loja, cartao_online: true } })
+    })
+    const w = await montar(f)
+    expect(texto(w)).toContain('Aguardando a confirmação do cartão')
+    expect(window.location.search).toBe('')
+    await w.findAll('button').find((b) => b.text().startsWith('Simular aprovação'))!.trigger('click')
+    await flushPromises()
+    expect(texto(w)).toContain('no cartão confirmado')
+  })
+})

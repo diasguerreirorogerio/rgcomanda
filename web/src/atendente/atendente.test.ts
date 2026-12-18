@@ -7,6 +7,7 @@ import AtendenteView from './AtendenteView.vue'
 import AvisosView from './AvisosView.vue'
 import LancarView from './LancarView.vue'
 import MesasView from './MesasView.vue'
+import ReservasView from './ReservasView.vue'
 import SessaoView from './SessaoView.vue'
 import { avisoChama, ordenarMesas, type Mesa, type SessaoResumo } from './salao'
 
@@ -223,6 +224,24 @@ beforeEach(() => {
         ])
       if (url === '/api/atendente/pedidos') return json(avisos())
       if (url === '/api/atendente/cardapio') return json(cardapio)
+      if (url.startsWith('/api/atendente/reservas?'))
+        return json({
+          dia: '2026-12-18',
+          ativo: true,
+          reservas: [
+            {
+              id: 'r1',
+              nome: 'Carla',
+              telefone: '62999990000',
+              pessoas: 4,
+              inicio: '2026-12-18T23:00:00Z',
+              status: 'pendente',
+              observacao: 'Aniversário',
+              ponto_id: null,
+              mesa: null,
+            },
+          ],
+        })
       if (url.endsWith('/pedidos') && init.method === 'POST')
         return json(
           { pedido: { ...pedidoAguardando, numero: 9, status: 'pronto' }, sessao: sessaoDetalhe() },
@@ -246,6 +265,7 @@ async function montar(caminho: string) {
         children: [
           { path: '', name: 'atendente', component: MesasView },
           { path: 'avisos', name: 'atendente-avisos', component: AvisosView },
+          { path: 'reservas', name: 'atendente-reservas', component: ReservasView },
           { path: 'conta/:id', name: 'atendente-sessao', component: SessaoView, props: true },
           { path: 'lancar/:pontoId', name: 'atendente-lancar', component: LancarView, props: true },
         ],
@@ -432,5 +452,32 @@ describe('lançar pedido', () => {
     expect((reenvio.init.headers as Record<string, string>)['Idempotency-Key']).toBe(chave)
     expect(w.text()).not.toContain('pedido guardado')
     w.unmount()
+  })
+})
+
+describe('reservas', () => {
+  it('lista as do dia e confirma', async () => {
+    const { w } = await montar('/atendente/reservas')
+    expect(w.text()).toContain('Carla')
+    expect(w.text()).toContain('4 pessoas')
+    expect(w.text()).toContain('A confirmar')
+    const confirmar = w.findAll('button').find((b) => b.text() === 'Confirmar')!
+    await confirmar.trigger('click')
+    await flushPromises()
+    const patch = chamadas.find((c) => c.url === '/api/atendente/reservas/r1' && c.init.method === 'PATCH')!
+    expect(corpo(patch)).toEqual({ status: 'confirmada' })
+  })
+})
+
+describe('garçom da mesa', () => {
+  it('assume a mesa para si', async () => {
+    const { w } = await montar('/atendente/conta/s1')
+    const assumir = w.findAll('button').find((b) => b.text() === 'Assumir mesa')
+    expect(assumir).toBeTruthy()
+    await assumir!.trigger('click')
+    await flushPromises()
+    const put = chamadas.find((c) => c.url === '/api/atendente/sessoes/s1/garcom')!
+    expect(put.init.method).toBe('PUT')
+    expect(corpo(put)).toEqual({ usuario_id: 'u' })
   })
 })

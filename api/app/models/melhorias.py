@@ -153,6 +153,15 @@ class Cupom(IdMixin, LojaMixin, TimestampMixin, Base):
         CheckConstraint("valor > 0", name="valor"),
         CheckConstraint("tipo <> 'percentual' OR valor <= 100", name="percentual"),
         CheckConstraint("usos >= 0", name="usos"),
+        _fk(["cliente_fidelidade_id"], "cliente_fidelidade"),
+        Index(
+            "uq_cupom_aniversario",
+            "loja_id",
+            "cliente_fidelidade_id",
+            "aniversario_ano",
+            unique=True,
+            postgresql_where=text("aniversario_ano IS NOT NULL"),
+        ),
     )
 
     codigo: Mapped[str] = mapped_column(String(30))
@@ -166,6 +175,10 @@ class Cupom(IdMixin, LojaMixin, TimestampMixin, Base):
     limite_usos: Mapped[int | None] = mapped_column(Integer)
     usos: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
     ativo: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
+    # Cupom pessoal (ex.: aniversário): só vale na conta deste cliente da fidelidade.
+    cliente_fidelidade_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    # Cupom de aniversário: ano de referência (um por cliente por ano).
+    aniversario_ano: Mapped[int | None] = mapped_column(Integer)
 
 
 # --- 6. Combos ----------------------------------------------------------------------
@@ -210,17 +223,23 @@ class Avaliacao(IdMixin, LojaMixin, TimestampMixin, Base):
 
 
 class MensagemWhatsapp(IdMixin, LojaMixin, TimestampMixin, Base):
-    """Aviso ao cliente (fila: o worker envia). Um por pedido e motivo."""
+    """Aviso ao cliente (fila: o worker envia). Um por pedido e motivo, ou
+    um por cliente da fidelidade e motivo (ex.: cupom de aniversário)."""
 
     __tablename__ = "mensagem_whatsapp"
     __table_args__ = (
         _fk(["pedido_id"], "pedido"),
+        _fk(["cliente_fidelidade_id"], "cliente_fidelidade"),
         UniqueConstraint("loja_id", "pedido_id", "motivo"),
         Index("ix_mensagem_whatsapp_loja_id_status", "loja_id", "status"),
         CheckConstraint("status IN ('pendente', 'enviada', 'falhou')", name="status"),
+        CheckConstraint(
+            "pedido_id IS NOT NULL OR cliente_fidelidade_id IS NOT NULL", name="destino"
+        ),
     )
 
-    pedido_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    pedido_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    cliente_fidelidade_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     motivo: Mapped[str] = mapped_column(String(20))
     telefone: Mapped[str] = mapped_column(String(20))
     texto: Mapped[str] = mapped_column(String(1000))

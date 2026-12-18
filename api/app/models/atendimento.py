@@ -130,6 +130,10 @@ class Sessao(IdMixin, LojaMixin, TimestampMixin, Base):
     fechada_por: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("usuario.id", ondelete="SET NULL")
     )
+    # Garçom que atendeu a mesa: a taxa de serviço da conta vai para ele no acerto.
+    garcom_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("usuario.id", ondelete="SET NULL")
+    )
 
 
 class ContadorPedido(Base):

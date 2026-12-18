@@ -47,5 +47,6 @@ class UsuarioSaida(BaseModel):
     email: str
     perfil: str
     ativo: bool
+    totp_ativo: bool = False
     ultimo_login: datetime | None
     criado_em: datetime

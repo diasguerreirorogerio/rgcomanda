@@ -26,6 +26,15 @@ interface Relatorios {
   origem: { origem: string; nome: string; pedidos: number; total: string }[]
   pagamentos: { metodo: string; nome: string; quantidade: number; total: string }[]
   cancelamentos: Linha[]
+  garcons?: { garcom_id: string | null; garcom: string; contas: number; consumo: string; taxa_servico: string }[]
+  entregadores?: {
+    entregador_id: string
+    entregador: string
+    entregas: number
+    taxas: string
+    acertado: string
+    a_acertar: string
+  }[]
 }
 
 function isoLocal(d: Date): string {
@@ -171,6 +180,34 @@ onMounted(carregar)
           </tbody>
         </table>
         <p v-else class="vazio">Nenhum pagamento no período.</p>
+      </section>
+    </div>
+
+    <div class="grade">
+      <section class="bloco">
+        <header><h3>Gorjeta por garçom</h3><button type="button" @click="csv('garcons')">CSV</button></header>
+        <table v-if="dados.garcons?.length">
+          <thead><tr><th>Garçom</th><th class="num">Contas</th><th class="num">Consumo</th><th class="num">Taxa de serviço</th></tr></thead>
+          <tbody>
+            <tr v-for="g in dados.garcons" :key="g.garcom_id ?? 'sem'">
+              <td>{{ g.garcom }}</td><td class="num">{{ g.contas }}</td><td class="num">{{ formatarReais(g.consumo) }}</td><td class="num">{{ formatarReais(g.taxa_servico) }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-else class="vazio">Nenhuma conta fechada no período.</p>
+      </section>
+
+      <section class="bloco">
+        <header><h3>Entregadores</h3><button type="button" @click="csv('entregadores')">CSV</button></header>
+        <table v-if="dados.entregadores?.length">
+          <thead><tr><th>Entregador</th><th class="num">Entregas</th><th class="num">Taxas</th><th class="num">A acertar</th></tr></thead>
+          <tbody>
+            <tr v-for="e in dados.entregadores" :key="e.entregador_id">
+              <td>{{ e.entregador }}</td><td class="num">{{ e.entregas }}</td><td class="num">{{ formatarReais(e.taxas) }}</td><td class="num">{{ formatarReais(e.a_acertar) }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-else class="vazio">Nenhuma entrega no período.</p>
       </section>
     </div>
 

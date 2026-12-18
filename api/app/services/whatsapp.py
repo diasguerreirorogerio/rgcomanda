@@ -161,7 +161,8 @@ async def enviar_pendentes(db: AsyncSession, loja: Loja, limite: int = 30) -> in
 def mensagem_saida(m: MensagemWhatsapp) -> dict[str, Any]:
     return {
         "id": str(m.id),
-        "pedido_id": str(m.pedido_id),
+        "pedido_id": str(m.pedido_id) if m.pedido_id else None,
+        "cliente_fidelidade_id": str(m.cliente_fidelidade_id) if m.cliente_fidelidade_id else None,
         "motivo": m.motivo,
         "telefone": m.telefone,
         "texto": m.texto,

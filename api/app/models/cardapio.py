@@ -49,6 +49,8 @@ class Categoria(IdMixin, LojaMixin, TimestampMixin, Base):
     ativo: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
     # Ex.: {"inicio": "06:00", "fim": "11:00", "dias": [0, 1, 2, 3, 4, 5, 6]} (0 = segunda).
     horario_disponivel: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # {"en": {"nome": ...}, "es": {...}}: o cliente troca o idioma no celular.
+    traducoes: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
 class Produto(IdMixin, LojaMixin, TimestampMixin, Base):
@@ -91,6 +93,8 @@ class Produto(IdMixin, LojaMixin, TimestampMixin, Base):
     codigo: Mapped[str | None] = mapped_column(String(30))
     # NFC-e: {"ncm", "cfop", "csosn", "cest"}; vazio usa o padrão da loja.
     fiscal: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # {"en": {"nome": ..., "descricao": ...}, "es": {...}}.
+    traducoes: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
 class GrupoAdicional(IdMixin, LojaMixin, TimestampMixin, Base):
@@ -107,6 +111,7 @@ class GrupoAdicional(IdMixin, LojaMixin, TimestampMixin, Base):
     min_escolhas: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
     max_escolhas: Mapped[int] = mapped_column(Integer, server_default="1", default=1)
     obrigatorio: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
+    traducoes: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
 class OpcaoAdicional(IdMixin, LojaMixin, TimestampMixin, Base):
@@ -128,6 +133,7 @@ class OpcaoAdicional(IdMixin, LojaMixin, TimestampMixin, Base):
         Boolean, server_default=text("false"), default=False
     )
     ordem: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
+    traducoes: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
 class ProdutoGrupoAdicional(IdMixin, LojaMixin, TimestampMixin, Base):

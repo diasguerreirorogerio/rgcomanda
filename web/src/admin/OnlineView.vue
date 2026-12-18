@@ -17,8 +17,10 @@ interface ConfigOnline {
   tempo_retirada_min: number
   tempo_entrega_min: number
   pagamento: 'pix' | 'na_entrega'
+  cartao: boolean
   link?: string
   pix_ativo?: boolean
+  cartao_ativo?: boolean
 }
 
 const cfg = ref<ConfigOnline | null>(null)
@@ -29,7 +31,12 @@ const copiado = ref(false)
 const novoNome = ref('')
 const novaTaxa = ref('')
 
-const semPix = computed(() => cfg.value?.pagamento === 'pix' && !cfg.value.pix_ativo)
+const semPix = computed(
+  () =>
+    cfg.value?.pagamento === 'pix' &&
+    !cfg.value.pix_ativo &&
+    !(cfg.value.cartao && cfg.value.cartao_ativo),
+)
 
 function mensagem(e: unknown): string {
   return e instanceof ErroApi ? e.message : 'Não foi possível salvar. Tente de novo.'
@@ -87,7 +94,7 @@ async function salvar(): Promise<void> {
   erro.value = ''
   ok.value = ''
   try {
-    const { link: _l, pix_ativo: _p, ...corpo } = cfg.value
+    const { link: _l, pix_ativo: _p, cartao_ativo: _c, ...corpo } = cfg.value
     cfg.value = await api<ConfigOnline>('/admin/online', {
       method: 'PUT',
       json: { ...corpo, pedido_minimo: minimo, bairros },
@@ -160,14 +167,19 @@ onMounted(carregar)
         <label>
           Pagamento
           <select v-model="cfg.pagamento">
-            <option value="pix">Pix ao pedir (o pedido vai para a cozinha depois de pago)</option>
+            <option value="pix">Pagar ao pedir (o pedido vai para a cozinha depois de pago)</option>
             <option value="na_entrega">Na retirada ou na entrega (a loja confirma o pedido)</option>
           </select>
         </label>
       </div>
+      <label v-if="cfg.pagamento === 'pix'" class="linha">
+        <input v-model="cfg.cartao" type="checkbox" />
+        Aceitar também cartão online
+        <small v-if="cfg.cartao && !cfg.cartao_ativo">(ligue o cartão em Integrações)</small>
+      </label>
       <p v-if="semPix" class="aviso">
-        O Pix não está configurado (Configurações e Pix). Sem ele, os pedidos online esperam a
-        confirmação da loja.
+        Nem o Pix (Configurações e Pix) nem o cartão online (Integrações) estão prontos. Sem eles,
+        os pedidos online esperam a confirmação da loja.
       </p>
 
       <fieldset v-if="cfg.entrega">

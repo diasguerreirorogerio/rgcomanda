@@ -218,7 +218,11 @@ function enviar(): void {
             <p class="nota">
               {{
                 online.pagamento === 'pix'
-                  ? 'O pagamento é por Pix, logo depois de enviar.'
+                  ? online.aceita_cartao && online.aceita_pix
+                    ? 'O pagamento é por Pix ou cartão, logo depois de enviar.'
+                    : online.aceita_cartao
+                      ? 'O pagamento é por cartão, logo depois de enviar.'
+                      : 'O pagamento é por Pix, logo depois de enviar.'
                   : form.modalidade === 'entrega'
                     ? 'Você paga ao receber.'
                     : 'Você paga ao retirar.'

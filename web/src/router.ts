@@ -35,6 +35,18 @@ export const routes: RouteRecordRaw[] = [
     props: true,
   },
   {
+    path: '/r/:slug',
+    name: 'reserva',
+    component: () => import('./cliente/ReservaView.vue'),
+    props: true,
+  },
+  {
+    path: '/reserva/:token',
+    name: 'minha-reserva',
+    component: () => import('./cliente/MinhaReservaView.vue'),
+    props: true,
+  },
+  {
     path: '/senhas/:token',
     name: 'senhas-tv',
     component: () => import('./senhas/SenhasView.vue'),
@@ -72,6 +84,12 @@ export const routes: RouteRecordRaw[] = [
     props: { modo: 'trocar' },
     meta: { perfis: Object.keys(NOME_PERFIL) as Perfil[] },
   },
+  {
+    path: '/duas-etapas',
+    name: 'duas-etapas',
+    component: () => import('./shared/DuasEtapasView.vue'),
+    meta: { perfis: ['gerente', 'dono', 'superadmin'] },
+  },
   { path: '/sem-acesso', name: 'sem-acesso', component: () => import('./shared/SemAcesso.vue') },
   {
     path: '/painel',
@@ -95,6 +113,11 @@ export const routes: RouteRecordRaw[] = [
         name: 'atendente-sessao',
         component: () => import('./atendente/SessaoView.vue'),
         props: true,
+      },
+      {
+        path: 'reservas',
+        name: 'atendente-reservas',
+        component: () => import('./atendente/ReservasView.vue'),
       },
       {
         path: 'lancar/:pontoId',
@@ -185,6 +208,21 @@ export const routes: RouteRecordRaw[] = [
         path: 'integracoes',
         name: 'admin-integracoes',
         component: () => import('./admin/IntegracoesView.vue'),
+      },
+      {
+        path: 'operacao',
+        name: 'admin-operacao',
+        component: () => import('./admin/OperacaoView.vue'),
+      },
+      {
+        path: 'compras',
+        name: 'admin-compras',
+        component: () => import('./admin/ComprasView.vue'),
+      },
+      {
+        path: 'idiomas',
+        name: 'admin-idiomas',
+        component: () => import('./admin/IdiomasView.vue'),
       },
       {
         path: 'filiais',

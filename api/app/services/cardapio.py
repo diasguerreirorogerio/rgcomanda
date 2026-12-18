@@ -36,7 +36,7 @@ CACHE_TTL_S = 600
 
 
 def _chave(loja_id: uuid.UUID | str) -> str:
-    return f"rgcomanda:cardapio:v1:{loja_id}"
+    return f"rgcomanda:cardapio:v2:{loja_id}"
 
 
 async def invalidar_cache(loja_id: uuid.UUID | str) -> None:
@@ -67,6 +67,49 @@ def dentro_do_horario(horario: dict[str, Any] | None, agora: datetime) -> bool:
     return False
 
 
+IDIOMAS = ("en", "es")
+CAMPOS_TRADUZIVEIS = ("nome", "descricao")
+
+
+def config_idiomas(loja: Loja) -> dict[str, Any]:
+    """`ativos`: idiomas além do português que o cliente pode escolher;
+    `boas_vindas`: a mensagem de boas-vindas em cada idioma."""
+    cfg = (loja.config or {}).get("idiomas") or {}
+    ativos = [i for i in cfg.get("ativos") or [] if i in IDIOMAS]
+    boas_vindas = {k: v for k, v in (cfg.get("boas_vindas") or {}).items() if k in IDIOMAS and v}
+    return {"ativos": ativos, "boas_vindas": boas_vindas}
+
+
+def _tr(traducoes: dict[str, Any] | None, campo: str | None = None) -> dict[str, Any]:
+    """Guarda as traduções no item do cache, só quando existem."""
+    if not traducoes:
+        return {}
+    if campo:  # texto solto (ex.: boas-vindas): {"en": "..."}
+        return {"_tr": {i: {campo: t} for i, t in traducoes.items() if t}}
+    limpo = {
+        i: {c: v for c, v in (t or {}).items() if c in CAMPOS_TRADUZIVEIS and v}
+        for i, t in traducoes.items()
+        if i in IDIOMAS
+    }
+    limpo = {i: t for i, t in limpo.items() if t}
+    return {"_tr": limpo} if limpo else {}
+
+
+def traduzir(estrutura: Any, idioma: str | None) -> Any:
+    """Troca nome e descrição pelo idioma pedido, quando há tradução (o que
+    falta fica em português), e tira as traduções da resposta."""
+    if isinstance(estrutura, list):
+        return [traduzir(i, idioma) for i in estrutura]
+    if not isinstance(estrutura, dict):
+        return estrutura
+    saida = {k: traduzir(v, idioma) for k, v in estrutura.items() if k != "_tr"}
+    if idioma and idioma in IDIOMAS:
+        for campo, texto in ((estrutura.get("_tr") or {}).get(idioma) or {}).items():
+            if texto:
+                saida[campo] = texto
+    return saida
+
+
 async def _montar(db: AsyncSession, loja: Loja) -> dict[str, Any]:
     """Lê o cardápio da loja. `db` precisa estar restrita à loja (RLS)."""
     categorias = list(
@@ -92,7 +135,12 @@ async def _montar(db: AsyncSession, loja: Loja) -> dict[str, Any]:
         .order_by(OpcaoAdicional.ordem, OpcaoAdicional.nome)
     ):
         opcoes_por_grupo[o.grupo_id].append(
-            {"id": str(o.id), "nome": o.nome, "preco_extra": str(o.preco_extra)}
+            {
+                "id": str(o.id),
+                "nome": o.nome,
+                "preco_extra": str(o.preco_extra),
+                **_tr(o.traducoes),
+            }
         )
     grupos_por_produto: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
     for v in await db.scalars(
@@ -116,6 +164,7 @@ async def _montar(db: AsyncSession, loja: Loja) -> dict[str, Any]:
             "max_escolhas": g.max_escolhas,
             "obrigatorio": g.obrigatorio,
             "opcoes": opcoes_por_grupo.get(gid, []),
+            **_tr(g.traducoes),
         }
 
     partes_combo = await combos.componentes(db, loja.id)
@@ -144,6 +193,7 @@ async def _montar(db: AsyncSession, loja: Loja) -> dict[str, Any]:
                 "inclui": _inclui(p),
                 "grupos": [_grupo(gid) for gid in grupos_por_produto.get(p.id, [])],
                 "sugestoes": sugestoes.get(p.id, []),
+                **_tr(p.traducoes),
             }
         )
 
@@ -159,6 +209,7 @@ async def _montar(db: AsyncSession, loja: Loja) -> dict[str, Any]:
                 "nome": c.nome,
                 "horario_disponivel": c.horario_disponivel,
                 "produtos": itens,
+                **_tr(c.traducoes),
             }
         )
     # Sugestões só para produtos que o cliente consegue ver.
@@ -174,6 +225,8 @@ async def _montar(db: AsyncSession, loja: Loja) -> dict[str, Any]:
             "cor_primaria": loja.cor_primaria,
             "fuso": loja.fuso,
             "mensagem_boas_vindas": (loja.config or {}).get("mensagem_boas_vindas") or None,
+            **_tr(config_idiomas(loja)["boas_vindas"], campo="mensagem_boas_vindas"),
+            "idiomas": ["pt", *config_idiomas(loja)["ativos"]],
         },
         "categorias": saida_categorias,
         "promocoes": await promocoes_ativas(db, loja.id),

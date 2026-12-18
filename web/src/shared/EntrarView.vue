@@ -19,6 +19,9 @@ const senha = ref('')
 const erro = ref('')
 const enviando = ref(false)
 const cadastroAberto = ref(false)
+const desafio = ref<string | null>(null)
+const codigo = ref('')
+const slugEnviado = ref<string | null>(null)
 
 onMounted(async () => {
   if (plataforma.value) return
@@ -41,19 +44,49 @@ function destinoPermitido(): string {
   return ROTA_INICIAL[perfil]
 }
 
+async function concluir(slug: string | null) {
+  if (slug) gravar('rgc_loja', slug)
+  await router.replace(destinoPermitido())
+}
+
 async function enviar() {
   erro.value = ''
   enviando.value = true
   try {
     const slug = plataforma.value ? null : loja.value.trim().toLowerCase()
-    await auth.entrar(slug, email.value.trim(), senha.value)
-    if (slug) gravar('rgc_loja', slug)
-    await router.replace(destinoPermitido())
+    const d = await auth.entrar(slug, email.value.trim(), senha.value)
+    if (d) {
+      desafio.value = d.desafio
+      slugEnviado.value = slug
+      codigo.value = ''
+      return
+    }
+    await concluir(slug)
   } catch (e) {
     erro.value = e instanceof ErroApi ? e.message : 'Não foi possível entrar.'
   } finally {
     enviando.value = false
   }
+}
+
+async function enviarCodigo() {
+  if (!desafio.value) return
+  erro.value = ''
+  enviando.value = true
+  try {
+    await auth.confirmar2fa(desafio.value, codigo.value.replace(/\s/g, ''))
+    await concluir(slugEnviado.value)
+  } catch (e) {
+    erro.value = e instanceof ErroApi ? e.message : 'Não foi possível entrar.'
+    if (e instanceof ErroApi && e.status === 401) desafio.value = null
+  } finally {
+    enviando.value = false
+  }
+}
+
+function voltar() {
+  desafio.value = null
+  erro.value = ''
 }
 </script>
 
@@ -61,7 +94,26 @@ async function enviar() {
   <main class="entrar">
     <img :src="BRAND.logo" alt="" width="64" height="64" />
     <h1>{{ BRAND.produto }}</h1>
-    <form @submit.prevent="enviar" novalidate>
+    <form v-if="desafio" @submit.prevent="enviarCodigo" novalidate>
+      <p>Digite o código de 6 dígitos do seu app autenticador. Sem o celular, use um código de recuperação.</p>
+      <label>
+        Código
+        <input
+          v-model="codigo"
+          name="codigo"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          autocapitalize="none"
+          required
+        />
+      </label>
+      <p v-if="erro" class="erro" role="alert">{{ erro }}</p>
+      <button type="submit" class="primario" :disabled="enviando || codigo.trim().length < 6">
+        {{ enviando ? 'Conferindo…' : 'Confirmar' }}
+      </button>
+      <button type="button" class="esqueci" @click="voltar">Voltar</button>
+    </form>
+    <form v-else @submit.prevent="enviar" novalidate>
       <label v-if="!plataforma">
         Loja
         <input

@@ -83,6 +83,8 @@ async def confirmar_pedido(
         dados={"status": pedido.status},
     )
     sessao = await obter_sessao(db, loja.id, pedido.sessao_id)
+    if sessao.garcom_id is None:
+        sessao.garcom_id = usuario_id
     await db.commit()
     await avisar_pedido(pedido, sessao.ponto_id, "pedido.atualizado")
     return pedido

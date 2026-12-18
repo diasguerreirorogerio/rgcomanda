@@ -10,6 +10,7 @@ import AreaInterna from '@/shared/components/AreaInterna.vue'
 import { formatarHora, formatarReais } from '@/shared/formato'
 import { useTempoReal } from '@/shared/tempoReal'
 import ContaCaixa from './ContaCaixa.vue'
+import EntregasCaixa from './EntregasCaixa.vue'
 import OutrosCaixas from './OutrosCaixas.vue'
 import TurnoCaixa from './TurnoCaixa.vue'
 import type { Conta, ContaResumo, Turno } from './caixa'
@@ -99,6 +100,7 @@ onBeforeUnmount(() => recarga && clearTimeout(recarga))
     <TurnoCaixa :turno="turno" :nome-loja="nomeLoja" @mudou="turno = $event; carregar()" />
     <OutrosCaixas :turnos="outros" :pode-fechar="podeFecharOutros" @mudou="carregar" />
     <p v-if="erro" class="erro" role="alert">⚠ {{ erro }}</p>
+    <EntregasCaixa />
 
     <div class="caixa">
       <aside aria-labelledby="t-contas">

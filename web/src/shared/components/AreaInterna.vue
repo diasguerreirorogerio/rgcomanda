@@ -31,6 +31,12 @@ async function sair() {
       </small>
     </span>
     <RouterLink v-if="auth.usuario" to="/minha-senha" class="senha">Minha senha</RouterLink>
+    <RouterLink
+      v-if="auth.usuario && ['gerente', 'dono', 'superadmin'].includes(auth.usuario.perfil)"
+      to="/duas-etapas"
+      class="senha"
+      >Duas etapas</RouterLink
+    >
     <button v-if="auth.usuario" type="button" class="sair" @click="sair">Sair</button>
   </header>
   <nav v-if="$slots.menu" class="menu"><slot name="menu" /></nav>

@@ -1,11 +1,12 @@
 """Admin: programa de fidelidade com cashback (dono, gerente)."""
 
 import uuid
+from datetime import date
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,7 +14,7 @@ from app.erros import ErroApi
 from app.models import ClienteFidelidade, Loja, MovimentoFidelidade
 from app.perfis import AREAS
 from app.schemas.comum import Dinheiro
-from app.services import fidelidade
+from app.services import aniversario, fidelidade
 from app.services.eventos import registrar
 from app.tenancy import Principal, db_loja, exigir_perfil
 
@@ -67,6 +68,7 @@ def _cliente_saida(c: ClienteFidelidade) -> dict[str, Any]:
         "saldo": str(c.saldo),
         "consentido_em": c.consentido_em.isoformat(),
         "ultimo_credito_em": c.ultimo_credito_em.isoformat() if c.ultimo_credito_em else None,
+        "nascimento": c.nascimento.isoformat() if c.nascimento else None,
     }
 
 
@@ -87,6 +89,83 @@ async def listar_clientes(
         q = q.where(or_(*filtros))
     q = q.order_by(ClienteFidelidade.saldo.desc(), ClienteFidelidade.criado_em.desc()).limit(limite)
     return [_cliente_saida(c) for c in await db.scalars(q)]
+
+
+class ClienteEdicao(BaseModel):
+    nome: str | None = Field(default=None, max_length=60)
+    nascimento: date | None = None
+
+    @field_validator("nascimento")
+    @classmethod
+    def _nascimento(cls, v: date | None) -> date | None:
+        if v is not None and not (date(1900, 1, 1) <= v <= date.today()):
+            raise ValueError("Data de nascimento inválida.")
+        return v
+
+
+@router.put("/clientes/{cliente_id}")
+async def editar_cliente(
+    cliente_id: uuid.UUID,
+    entrada: ClienteEdicao,
+    ator: Principal = Depends(admin),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    """Corrige nome e data de nascimento (o celular é a identidade do cliente)."""
+    c = await db.scalar(
+        select(ClienteFidelidade).where(
+            ClienteFidelidade.loja_id == ator.loja_id, ClienteFidelidade.id == cliente_id
+        )
+    )
+    if c is None:
+        raise ErroApi("nao_encontrado", "Cliente não encontrado.", 404)
+    c.nome = " ".join((entrada.nome or "").split()) or None
+    c.nascimento = entrada.nascimento
+    await db.commit()
+    return _cliente_saida(c)
+
+
+# --- Cupom de aniversário -------------------------------------------------------------
+
+
+class ConfigAniversario(BaseModel):
+    ativo: bool
+    tipo: Literal["percentual", "valor"]
+    valor: Dinheiro = Field(gt=Decimal("0"), le=Decimal("1000"))
+    pedido_minimo: Dinheiro = Field(ge=Decimal("0"), le=Decimal("10000"))
+    texto: str = Field(min_length=10, max_length=500)
+
+    @model_validator(mode="after")
+    def _pct(self) -> "ConfigAniversario":
+        if self.tipo == "percentual" and self.valor > 100:
+            raise ValueError("O desconto em % vai até 100.")
+        return self
+
+
+def _saida_aniversario(loja: Loja) -> dict[str, Any]:
+    return ConfigAniversario.model_validate(aniversario.config_aniversario(loja)).model_dump(
+        mode="json"
+    )
+
+
+@router.get("/aniversario")
+async def ver_aniversario(
+    ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    return _saida_aniversario(await _loja(db, ator))
+
+
+@router.put("/aniversario")
+async def salvar_aniversario(
+    entrada: ConfigAniversario,
+    ator: Principal = Depends(admin),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    loja = await _loja(db, ator)
+    loja.config = {**(loja.config or {}), "aniversario": entrada.model_dump(mode="json")}
+    criados = await aniversario.gerar(db, loja)  # quem faz aniversário este mês já ganha
+    await db.commit()
+    await db.refresh(loja)
+    return {**_saida_aniversario(loja), "cupons_gerados": criados}
 
 
 @router.get("/clientes/{cliente_id}/movimentos")

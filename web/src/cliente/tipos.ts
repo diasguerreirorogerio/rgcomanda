@@ -108,8 +108,13 @@ export interface InfoQr {
     indisponivel?: boolean
     /** Pix pelo sistema: 'psp' (confirma sozinho), 'estatico' ou null. */
     pix: 'psp' | 'estatico' | null
+    /** Cartão online (checkout do provedor) para este ponto. */
+    cartao_online?: boolean
     pagamento_antecipado: boolean
     aceita_pagar_no_caixa: boolean
+    /** 'pt' e os idiomas que a loja ligou para o cardápio. */
+    idiomas?: string[]
+    boas_vindas_idiomas?: Record<string, string>
     /** Só no link de pedido online (`/p/<slug>`). */
     online?: ConfigOnline
     fidelidade?: ConfigFidelidade | null
@@ -122,6 +127,7 @@ export interface ConfigFidelidade {
   pct: string
   validade_dias: number
   resgate_minimo: string
+  aniversario?: boolean
 }
 
 export interface ConfigOnline {
@@ -133,6 +139,8 @@ export interface ConfigOnline {
   tempo_entrega_min: number
   /** 'pix': paga ao pedir; 'na_entrega': paga ao retirar ou receber. */
   pagamento: 'pix' | 'na_entrega'
+  aceita_pix?: boolean
+  aceita_cartao?: boolean
 }
 
 export interface DadosEntrega {

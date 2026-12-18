@@ -289,7 +289,7 @@ async def confirmar(
     registrar(
         db,
         loja.id,
-        "pix.pago",
+        "cartao.pago" if pag.metodo == "cartao_online" else "pix.pago",
         ref_tabela="pagamento",
         ref_id=pag.id,
         usuario_id=usuario_id,
@@ -318,7 +318,7 @@ async def processar_txid(db: AsyncSession, loja: Loja, txid: str) -> str:
     pag = await db.scalar(
         select(Pagamento).where(Pagamento.loja_id == loja.id, Pagamento.txid == txid)
     )
-    if pag is None or pag.psp in (None, "estatico"):
+    if pag is None or pag.psp in (None, "estatico") or pag.metodo == "cartao_online":
         return "desconhecido"
     if pag.status == "pago":
         return "pago"
@@ -359,6 +359,7 @@ async def conciliar(db: AsyncSession, loja: Loja) -> dict[str, int]:
                 Pagamento.loja_id == loja.id,
                 Pagamento.status == "pendente",
                 Pagamento.txid.is_not(None),
+                Pagamento.metodo != "cartao_online",  # tem conciliação própria
             )
         )
     )
@@ -387,7 +388,7 @@ async def _cancelar(db: AsyncSession, loja: Loja, pag: Pagamento) -> None:
     """Pendente → expirado. No PSP, remove a cobrança (melhor esforço: se o
     cliente pagar mesmo assim, a conciliação registra o pagamento)."""
     pag.status = "expirado"
-    if pag.psp not in (None, "estatico"):
+    if pag.psp not in (None, "estatico") and pag.metodo != "cartao_online":
         try:
             await provider_da_loja(loja).cancelar(pag.txid)
         except (ErroPsp, ErroApi) as e:

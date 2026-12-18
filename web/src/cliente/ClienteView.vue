@@ -20,6 +20,7 @@ import FidelidadeCartao from './FidelidadeCartao.vue'
 import { corDoTexto } from './escolhas'
 import ProdutoFolha from './ProdutoFolha.vue'
 import { filtrarCardapio } from './busca'
+import { checkoutSeguro, idiomaInicial, NOME_IDIOMA, type CartaoInfo } from './cartao'
 import type {
   Cardapio,
   Categoria,
@@ -119,13 +120,37 @@ const sugestoesDoAberto = computed(() =>
     .filter((p): p is Produto => !!p && podePedirProduto(p)),
 )
 
+const chaveIdioma = 'rgc:idioma'
+const idioma = ref<string>('pt')
+const idiomas = computed(() => info.value?.loja.idiomas ?? ['pt'])
+const boasVindas = computed(() =>
+  idioma.value !== 'pt'
+    ? info.value?.loja.boas_vindas_idiomas?.[idioma.value] || info.value?.loja.mensagem_boas_vindas
+    : info.value?.loja.mensagem_boas_vindas,
+)
+
+const urlCardapio = (lingua: string): string =>
+  `/publico/${encodeURIComponent(props.token)}/cardapio${lingua !== 'pt' ? `?idioma=${lingua}` : ''}`
+
+async function trocarIdioma(lingua: string): Promise<void> {
+  idioma.value = lingua
+  gravar(chaveIdioma, lingua)
+  document.documentElement.lang = lingua === 'pt' ? 'pt-BR' : lingua
+  try {
+    cardapio.value = await api<Cardapio>(urlCardapio(lingua))
+  } catch {
+    // mantém o cardápio que já está na tela
+  }
+}
+
 async function carregar(): Promise<void> {
   estado.value = 'carregando'
   try {
-    const [i, c] = await Promise.all([
-      api<InfoQr>(`/publico/${encodeURIComponent(props.token)}`, { headers: cabecalhoSessao() }),
-      api<Cardapio>(`/publico/${encodeURIComponent(props.token)}/cardapio`),
-    ])
+    const i = await api<InfoQr>(`/publico/${encodeURIComponent(props.token)}`, {
+      headers: cabecalhoSessao(),
+    })
+    idioma.value = idiomaInicial(i.loja.idiomas ?? ['pt'], ler(chaveIdioma), navigator.languages ?? [])
+    const c = await api<Cardapio>(urlCardapio(idioma.value))
     info.value = i
     cardapio.value = c
     sessao.value = i.sessao
@@ -134,6 +159,8 @@ async function carregar(): Promise<void> {
     estado.value = 'pronto'
     conectarEventos()
     void retomarPix()
+    const volta = new URLSearchParams(window.location.search).get('pagamento')
+    if (volta) void acompanharCartao(volta)
   } catch (e) {
     estado.value = 'erro'
     if (e instanceof ErroApi && e.codigo === 'qr_invalido') {
@@ -397,6 +424,108 @@ function pagarParte(): void {
   void pagarPix({ valor: v })
 }
 
+// --- Cartão online ------------------------------------------------------------------
+const cartao = ref<CartaoInfo | null>(null)
+const cartaoOcupado = ref(false)
+const cartaoErro = ref<string | null>(null)
+let sondagemCartao: ReturnType<typeof setInterval> | null = null
+let tentativasCartao = 0
+
+async function pagarCartao(corpo: { valor?: string; pedido_id?: string }): Promise<void> {
+  if (cartaoOcupado.value) return
+  cartaoOcupado.value = true
+  erroChamado.value = null
+  cartaoErro.value = null
+  try {
+    const c = await api<CartaoInfo>(urlPix('/cartao'), {
+      method: 'POST',
+      json: corpo,
+      headers: cabecalhoSessao(),
+    })
+    const destino = checkoutSeguro(c.checkout_url)
+    if (!destino) throw new Error('checkout')
+    confirmarConta.value = false
+    enviado.value = null
+    window.location.assign(destino)
+  } catch (e) {
+    erroChamado.value =
+      e instanceof ErroApi ? e.message : 'Não foi possível abrir o pagamento com cartão. Tente de novo.'
+  } finally {
+    cartaoOcupado.value = false
+  }
+}
+
+function pararCartao(): void {
+  if (sondagemCartao) clearInterval(sondagemCartao)
+  sondagemCartao = null
+}
+
+async function lerCartao(id: string): Promise<void> {
+  try {
+    const c = await api<CartaoInfo>(urlPix(`/${id}`), { headers: cabecalhoSessao() })
+    const antes = cartao.value?.status
+    cartao.value = c
+    if (c.status === 'pago') {
+      pararCartao()
+      if (antes !== 'pago') {
+        mostrarAviso('Pagamento confirmado!')
+        recarregarEmBreve()
+      }
+    } else if (c.status !== 'pendente' || ++tentativasCartao > 45) {
+      pararCartao()
+    }
+  } catch (e) {
+    if (e instanceof ErroApi && e.status === 404) {
+      cartao.value = null
+      pararCartao()
+    }
+  }
+}
+
+/** Volta do checkout (`?pagamento=`): acompanha até o provedor confirmar. */
+async function acompanharCartao(id: string): Promise<void> {
+  const url = new URL(window.location.href)
+  url.searchParams.delete('pagamento')
+  window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
+  tentativasCartao = 0
+  await lerCartao(id)
+  if (cartao.value?.status === 'pendente') sondagemCartao ??= setInterval(() => void lerCartao(id), 4000)
+}
+
+async function simularCartao(aprovar: boolean): Promise<void> {
+  if (!cartao.value || cartaoOcupado.value) return
+  cartaoOcupado.value = true
+  try {
+    cartao.value = await api<CartaoInfo>(urlPix(`/${cartao.value.id}/simular`), {
+      method: 'POST',
+      json: { aprovar },
+      headers: cabecalhoSessao(),
+    })
+    if (cartao.value.status === 'pago') {
+      pararCartao()
+      mostrarAviso('Pagamento confirmado!')
+      recarregarEmBreve()
+    } else {
+      cartaoErro.value = 'Cartão recusado (simulação). Tente de novo ou pague de outro jeito.'
+    }
+  } catch (e) {
+    cartaoErro.value = e instanceof ErroApi ? e.message : 'Falha ao simular.'
+  } finally {
+    cartaoOcupado.value = false
+  }
+}
+
+function voltarAoCheckout(): void {
+  const destino = checkoutSeguro(cartao.value?.checkout_url ?? null)
+  if (destino) window.location.assign(destino)
+}
+
+function fecharCartao(): void {
+  pararCartao()
+  cartao.value = null
+  cartaoErro.value = null
+}
+
 function irPara(id: string): void {
   categoriaAtiva.value = id
   document.getElementById(`cat-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -466,6 +595,7 @@ function verConta(): void {
 
 onMounted(carregar)
 onBeforeUnmount(() => {
+  pararCartao()
   fonte?.close()
   if (sondagem) clearInterval(sondagem)
   if (recarga) clearTimeout(recarga)
@@ -502,6 +632,11 @@ onBeforeUnmount(() => {
         >
           {{ garcomChamado ? '✓ Garçom chamado' : '🙋 Chamar garçom' }}
         </button>
+        <label v-if="idiomas.length > 1" class="idioma">
+          <select :value="idioma" aria-label="Idioma do cardápio / Menu language" @change="trocarIdioma(($event.target as HTMLSelectElement).value)">
+            <option v-for="l in idiomas" :key="l" :value="l">{{ NOME_IDIOMA[l] ?? l }}</option>
+          </select>
+        </label>
       </header>
 
       <main v-if="contaEncerrada" class="encerrada" role="status">
@@ -527,9 +662,36 @@ onBeforeUnmount(() => {
         A loja está fechada agora. Você pode ver o cardápio, mas os pedidos voltam no horário de
         atendimento.
       </p>
-      <p v-else-if="info.loja.mensagem_boas_vindas" class="boas-vindas">
-        {{ info.loja.mensagem_boas_vindas }}
+      <p v-else-if="boasVindas" class="boas-vindas">
+        {{ boasVindas }}
       </p>
+
+      <section v-if="cartao" class="cartao-status" role="status" aria-live="polite">
+        <template v-if="cartao.status === 'pago'">
+          <p>✓ Pagamento de {{ formatarReais(cartao.valor) }} no cartão confirmado.</p>
+          <button type="button" @click="fecharCartao">Ok</button>
+        </template>
+        <template v-else-if="cartao.status === 'pendente'">
+          <p>💳 Aguardando a confirmação do cartão ({{ formatarReais(cartao.valor) }})…</p>
+          <p v-if="cartaoErro" class="erro-parte" role="alert">{{ cartaoErro }}</p>
+          <div class="botoes-cartao">
+            <template v-if="cartao.simulavel">
+              <button type="button" class="primario" :disabled="cartaoOcupado" @click="simularCartao(true)">
+                Simular aprovação (teste)
+              </button>
+              <button type="button" :disabled="cartaoOcupado" @click="simularCartao(false)">Simular recusa</button>
+            </template>
+            <button v-else-if="cartao.checkout_url" type="button" @click="voltarAoCheckout">
+              Voltar ao pagamento
+            </button>
+            <button type="button" @click="fecharCartao">Pagar de outro jeito</button>
+          </div>
+        </template>
+        <template v-else>
+          <p>O pagamento com cartão não foi concluído. Nada foi cobrado por este link.</p>
+          <button type="button" @click="fecharCartao">Ok</button>
+        </template>
+      </section>
 
       <nav v-if="sessao?.pedidos.length" class="abas" aria-label="Seções">
         <button
@@ -637,12 +799,22 @@ onBeforeUnmount(() => {
             depois do pagamento.
           </span>
           <button
+            v-if="info.loja.pix"
             type="button"
             class="primario"
             :disabled="pixOcupado"
             @click="pagarPix({ pedido_id: p.id })"
           >
             Pagar {{ formatarReais(p.total) }} com Pix
+          </button>
+          <button
+            v-if="info.loja.cartao_online"
+            type="button"
+            :class="{ primario: !info.loja.pix }"
+            :disabled="cartaoOcupado"
+            @click="pagarCartao({ pedido_id: p.id })"
+          >
+            Pagar com cartão
           </button>
         </div>
         <ContaSessao :sessao="sessao" :atualizando="atualizando" @atualizar="atualizarSessao" />
@@ -696,16 +868,26 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <div
-          v-else-if="info.loja.pix && pendenteCentavos > 0 && !aguardandoPagamento.length"
+          v-else-if="(info.loja.pix || info.loja.cartao_online) && pendenteCentavos > 0 && !aguardandoPagamento.length"
           class="acoes-conta"
         >
           <button
+            v-if="info.loja.pix"
             type="button"
             class="primario"
             :disabled="pixOcupado"
             @click="pagarPix({})"
           >
             Pagar {{ formatarReais(deCentavos(pendenteCentavos)) }} com Pix
+          </button>
+          <button
+            v-if="info.loja.cartao_online"
+            type="button"
+            :class="{ primario: !info.loja.pix }"
+            :disabled="cartaoOcupado"
+            @click="pagarCartao({})"
+          >
+            Pagar {{ formatarReais(deCentavos(pendenteCentavos)) }} com cartão
           </button>
         </div>
       </main>
@@ -747,6 +929,15 @@ onBeforeUnmount(() => {
               <small v-if="erroParte" class="erro-parte" role="alert">{{ erroParte }}</small>
             </form>
           </template>
+          <button
+            v-if="info.loja.cartao_online && pendenteCentavos > 0"
+            :class="{ primario: !info.loja.pix }"
+            type="button"
+            :disabled="cartaoOcupado"
+            @click="pagarCartao({})"
+          >
+            Pagar tudo com cartão
+          </button>
           <p v-if="info.loja.aceita_pagar_no_caixa || !info.loja.pix">
             Ou um atendente traz a conta e você paga com ele ou no caixa.
           </p>
@@ -794,14 +985,24 @@ onBeforeUnmount(() => {
           <p class="icone" aria-hidden="true">✓</p>
           <h2 id="t-enviado">Pedido {{ String(enviado.numero).padStart(3, '0') }} enviado!</h2>
           <template v-if="enviado.status === 'aguardando_pagamento'">
-            <p>Pague com Pix para o pedido ir para a cozinha.</p>
+            <p>Pague para o pedido ir para a cozinha.</p>
             <button
+              v-if="info.loja.pix"
               class="primario"
               type="button"
               :disabled="pixOcupado"
               @click="pagarPix({ pedido_id: enviado.id })"
             >
               Pagar {{ formatarReais(online && sessao ? sessao.total : enviado.total) }} com Pix
+            </button>
+            <button
+              v-if="info.loja.cartao_online"
+              :class="{ primario: !info.loja.pix }"
+              type="button"
+              :disabled="cartaoOcupado"
+              @click="pagarCartao({ pedido_id: enviado.id })"
+            >
+              Pagar com cartão
             </button>
           </template>
           <p v-else-if="enviado.status === 'aguardando_confirmacao'">
@@ -1148,6 +1349,27 @@ h2 {
   font-size: 2.5rem;
   margin: 0;
   color: #15803d;
+}
+.idioma select {
+  min-height: var(--toque-min);
+}
+.cartao-status {
+  margin: 0.75rem 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--cor-borda, #ddd);
+  border-radius: var(--raio, 8px);
+  background: var(--cor-fundo-suave, #f8fafc);
+}
+.cartao-status p {
+  margin: 0 0 0.5rem;
+}
+.botoes-cartao {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.cartao-status button {
+  min-height: var(--toque-min);
 }
 .aguarda-pix {
   margin-top: 1rem;

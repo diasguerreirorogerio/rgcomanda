@@ -3,7 +3,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erros import ErroApi
@@ -103,6 +103,16 @@ async def atender_chamado(db: AsyncSession, *, chamado: Chamado, usuario_id: uui
         select(Sessao.ponto_id).where(
             Sessao.loja_id == chamado.loja_id, Sessao.id == chamado.sessao_id
         )
+    )
+    # Quem atende a mesa primeiro fica como garçom dela, se ninguém lançou ainda.
+    await db.execute(
+        update(Sessao)
+        .where(
+            Sessao.loja_id == chamado.loja_id,
+            Sessao.id == chamado.sessao_id,
+            Sessao.garcom_id.is_(None),
+        )
+        .values(garcom_id=usuario_id)
     )
     await db.commit()
     await publicar(

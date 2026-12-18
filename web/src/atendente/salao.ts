@@ -10,7 +10,7 @@ import { api, ErroApi } from '@/shared/api'
 import type { Pedido, Sessao } from '@/cliente/tipos'
 import type { AvisoEquipe } from '@/shared/tempoReal'
 
-export type Situacao = 'livre' | 'ocupada' | 'conta' | 'chamado'
+export type Situacao = 'livre' | 'reservada' | 'ocupada' | 'conta' | 'chamado'
 
 export interface SessaoResumo {
   id: string
@@ -25,6 +25,7 @@ export interface SessaoResumo {
   aguardando: number
   prontos: number
   entrega?: DadosEntrega | null
+  garcom?: string | null
 }
 
 export interface Mesa {
@@ -33,6 +34,7 @@ export interface Mesa {
   identificador: string
   situacao: Situacao
   sessoes: SessaoResumo[]
+  reserva?: { id: string; nome: string; pessoas: number; inicio: string; status: string } | null
 }
 
 export interface PontoRef {
@@ -59,11 +61,13 @@ export interface SessaoDetalhe extends Sessao {
   pessoas: number | null
   aberta_em: string
   ponto: PontoRef
+  garcom?: { id: string; nome: string } | null
 }
 
 /** Texto da situação: o status nunca depende só da cor. */
 export const ROTULO_SITUACAO: Record<Situacao, string> = {
   livre: 'Livre',
+  reservada: 'Reservada',
   ocupada: 'Ocupada',
   conta: 'Conta pedida',
   chamado: 'Chamando',
@@ -71,6 +75,7 @@ export const ROTULO_SITUACAO: Record<Situacao, string> = {
 
 export const ICONE_SITUACAO: Record<Situacao, string> = {
   livre: '○',
+  reservada: '📅',
   ocupada: '●',
   conta: '🧾',
   chamado: '🙋',
@@ -94,7 +99,7 @@ export function valorEmAberto(m: Mesa): number {
 
 /** Mesas que pedem atenção primeiro; depois a ordem natural do identificador. */
 export function ordenarMesas(mesas: Mesa[]): Mesa[] {
-  const peso: Record<Situacao, number> = { chamado: 0, conta: 1, ocupada: 2, livre: 3 }
+  const peso: Record<Situacao, number> = { chamado: 0, conta: 1, ocupada: 2, reservada: 3, livre: 4 }
   const precisa = (m: Mesa) => m.sessoes.some((s) => s.aguardando > 0 || s.prontos > 0)
   return [...mesas].sort(
     (a, b) =>

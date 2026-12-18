@@ -74,6 +74,8 @@ def _insumo_saida(i: Insumo) -> dict[str, Any]:
         "estoque_minimo": _q(i.estoque_minimo),
         "baixo": i.ativo and i.estoque_minimo > 0 and i.saldo <= i.estoque_minimo,
         "ativo": i.ativo,
+        "fornecedor_id": str(i.fornecedor_id) if i.fornecedor_id else None,
+        "ultimo_custo": str(i.ultimo_custo) if i.ultimo_custo is not None else None,
     }
 
 

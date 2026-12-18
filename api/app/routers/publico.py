@@ -12,12 +12,13 @@ import json
 import time
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,13 +27,15 @@ from app.db import get_db
 from app.erros import ErroApi
 from app.models import Loja, Pagamento, Pedido, PontoAtendimento, Sessao
 from app.ratelimit import limitar
+from app.redis import get_redis
 from app.schemas.comum import Dinheiro
 from app.schemas.pedido import PedidoCriado, PedidoEntrada
-from app.services import avaliacoes, fidelidade, online, pix, promocoes
-from app.services.cardapio import aplicar_horario, obter_estrutura
+from app.services import avaliacoes, cartao, fidelidade, online, pix, promocoes
+from app.services.cardapio import aplicar_horario, config_idiomas, obter_estrutura, traduzir
 from app.services.chamados import criar_chamado
 from app.services.eventos import assinatura, para_cliente, proxima, publicar, registrar
 from app.services.pagamento.base import ErroPsp
+from app.services.pagamento.cartao import FakeCartaoProvider
 from app.services.pagamento.fake import FakePixProvider
 from app.services.pedido import (
     criar_pedido,
@@ -73,14 +76,19 @@ def _ip(request: Request) -> str:
 
 @router.get("/lojas/{slug}/cardapio")
 async def cardapio_da_loja(
-    slug: str, request: Request, db: AsyncSession = Depends(get_db)
+    slug: str,
+    request: Request,
+    idioma: Literal["pt", "en", "es"] | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
 ) -> Response:
     loja = await db.scalar(select(Loja).where(Loja.slug == slug.lower(), Loja.ativo.is_(True)))
     if loja is None:
         raise ErroApi("loja_nao_encontrada", "Loja não encontrada.", 404)
     await ativar_loja(db, loja.id)
     estrutura = await obter_estrutura(db, loja)
-    return resposta_com_etag(request, aplicar_horario(estrutura, datetime.now(UTC)))
+    return resposta_com_etag(
+        request, traduzir(aplicar_horario(estrutura, datetime.now(UTC)), idioma)
+    )
 
 
 @router.get("/lojas/{slug}/online")
@@ -166,10 +174,19 @@ def _loja_publica(loja: Loja, ponto: PontoAtendimento | None = None) -> dict[str
         "indisponivel": bool(loja.bloqueio),
         "horario_funcionamento": cfg.get("horario_funcionamento") or None,
         "pix": pix.config_pix(loja)["modo"] if pix.pix_ativo(loja) else None,
+        # No link de pedido online vale a escolha da tela "Pedido online".
+        "cartao_online": (
+            online.formas_antecipadas(loja)["aceita_cartao"]
+            if ponto is not None and ponto.tipo == "online"
+            else cartao.cartao_ativo(loja)
+        ),
         "pagamento_antecipado": bool(cfg.get("exigir_pagamento_antecipado"))
         and pix.pix_ativo(loja),
         "aceita_pagar_no_caixa": cfg.get("aceitar_pagar_no_caixa", True) is not False,
         "fidelidade": fidelidade.publico(loja),
+        # Cardápio em outros idiomas: o cliente escolhe no celular (?idioma=).
+        "idiomas": ["pt", *config_idiomas(loja)["ativos"]],
+        "boas_vindas_idiomas": config_idiomas(loja)["boas_vindas"],
     }
 
 
@@ -212,11 +229,16 @@ async def abrir_qr(
 
 @router.get("/{qr_token}/cardapio")
 async def cardapio_do_qr(
-    qr_token: str, request: Request, db: AsyncSession = Depends(get_db)
+    qr_token: str,
+    request: Request,
+    idioma: Literal["pt", "en", "es"] | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
 ) -> Response:
     loja, _ = await _resolver_qr(db, qr_token)
     estrutura = await obter_estrutura(db, loja)
-    return resposta_com_etag(request, aplicar_horario(estrutura, datetime.now(UTC)))
+    return resposta_com_etag(
+        request, traduzir(aplicar_horario(estrutura, datetime.now(UTC)), idioma)
+    )
 
 
 @router.get("/{qr_token}/sessao")
@@ -315,8 +337,17 @@ async def chamar(
 class FidelidadeEntrada(BaseModel):
     telefone: str = Field(min_length=10, max_length=20)
     nome: str | None = Field(default=None, max_length=60)
+    # Opcional: com a data, o cliente ganha o cupom de aniversário no mês.
+    nascimento: date | None = None
     # LGPD: o celular só é guardado com o aceite explícito.
     aceite: bool
+
+    @field_validator("nascimento")
+    @classmethod
+    def _nascimento(cls, v: date | None) -> date | None:
+        if v is not None and not (date(1900, 1, 1) <= v <= date.today()):
+            raise ValueError("Data de nascimento inválida.")
+        return v
 
 
 @router.post("/{qr_token}/fidelidade")
@@ -334,7 +365,9 @@ async def entrar_na_fidelidade(
     if not entrada.aceite:
         raise ErroApi("aceite_obrigatorio", "Marque que concorda em participar.", 422)
     sessao = await _sessao_do_cliente(db, ponto, x_sessao)
-    await fidelidade.identificar(db, loja, sessao, entrada.telefone, entrada.nome)
+    await fidelidade.identificar(
+        db, loja, sessao, entrada.telefone, entrada.nome, entrada.nascimento
+    )
     registrar(
         db,
         loja.id,
@@ -407,6 +440,9 @@ async def avaliar(
 # --- Pix ----------------------------------------------------------------------------
 
 
+METODOS_CLIENTE = ("pix_online", "cartao_online")
+
+
 class PixEntrada(BaseModel):
     # Sem valor: o que falta pagar. Com pedido_id: o valor do pedido que
     # aguarda pagamento antecipado.
@@ -423,6 +459,33 @@ async def _sessao_do_cliente(
     return sessao
 
 
+async def _valor_a_pagar(
+    db: AsyncSession, loja: Loja, ponto: PontoAtendimento, sessao: Sessao, entrada: PixEntrada
+) -> tuple[Decimal, uuid.UUID | None, str]:
+    """(valor, pedido_id, descrição) do que o cliente vai pagar: a conta (toda
+    ou parte) ou um pedido que aguarda pagamento antecipado."""
+    if entrada.pedido_id:
+        pedido = await db.scalar(
+            select(Pedido).where(
+                Pedido.loja_id == loja.id,
+                Pedido.sessao_id == sessao.id,
+                Pedido.id == entrada.pedido_id,
+            )
+        )
+        if pedido is None or pedido.status != "aguardando_pagamento":
+            raise ErroApi("pedido_nao_aguarda_pagamento", "Este pedido não aguarda pagamento.", 409)
+        valor = pedido.total
+        if ponto.tipo == "online":
+            # Pedido online: um pedido por conta, e a entrega vai junto.
+            valor += sessao.taxa_entrega - sessao.cupom_desconto
+        return valor, pedido.id, f"Pedido {pedido.numero:03d}"
+    from app.services.caixa import pendente, recalcular_pago
+
+    await recalcular_pago(db, sessao)
+    valor = entrada.valor if entrada.valor is not None else pendente(sessao)
+    return valor, None, "Conta" if entrada.valor is None else "Parte da conta"
+
+
 @router.post("/{qr_token}/pagamentos/pix", status_code=201)
 async def pagar_pix(
     qr_token: str,
@@ -437,28 +500,7 @@ async def pagar_pix(
     await limitar(f"pix:ponto:{ponto.id}", 10)
     await limitar(f"pix:ip:{_ip(request)}", 20)
     sessao = await _sessao_do_cliente(db, ponto, x_sessao)
-    pedido_id = None
-    if entrada.pedido_id:
-        pedido = await db.scalar(
-            select(Pedido).where(
-                Pedido.loja_id == loja.id,
-                Pedido.sessao_id == sessao.id,
-                Pedido.id == entrada.pedido_id,
-            )
-        )
-        if pedido is None or pedido.status != "aguardando_pagamento":
-            raise ErroApi("pedido_nao_aguarda_pagamento", "Este pedido não aguarda Pix.", 409)
-        pedido_id, valor = pedido.id, pedido.total
-        if ponto.tipo == "online":
-            # Pedido online: um pedido por conta, e a entrega vai junto no Pix.
-            valor += sessao.taxa_entrega - sessao.cupom_desconto
-        descricao = f"Pedido {pedido.numero:03d}"
-    else:
-        from app.services.caixa import pendente, recalcular_pago
-
-        await recalcular_pago(db, sessao)
-        valor = entrada.valor if entrada.valor is not None else pendente(sessao)
-        descricao = "Conta" if entrada.valor is None else "Parte da conta"
+    valor, pedido_id, descricao = await _valor_a_pagar(db, loja, ponto, sessao, entrada)
     pag = await pix.criar_pix(
         db,
         loja=loja,
@@ -469,6 +511,48 @@ async def pagar_pix(
         descricao=descricao,
     )
     return pix.pix_saida(pag, get_settings().is_dev)
+
+
+@router.post("/{qr_token}/pagamentos/cartao", status_code=201)
+async def pagar_cartao(
+    qr_token: str,
+    entrada: PixEntrada,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    x_sessao: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Abre o checkout do cartão no provedor e devolve o link. O cliente paga
+    lá e volta para a conta; a confirmação vem só do provedor."""
+    loja, ponto = await _resolver_qr(db, qr_token)
+    await limitar(f"cartao:ponto:{ponto.id}", 10)
+    await limitar(f"cartao:ip:{_ip(request)}", 20)
+    aceita = (
+        online.formas_antecipadas(loja)["aceita_cartao"]
+        if ponto.tipo == "online"
+        else cartao.cartao_ativo(loja)
+    )
+    if not aceita:
+        raise ErroApi("cartao_desligado", "Esta loja não recebe cartão online.", 409)
+    sessao = await _sessao_do_cliente(db, ponto, x_sessao)
+    valor, pedido_id, descricao = await _valor_a_pagar(db, loja, ponto, sessao, entrada)
+    base = get_settings().public_base_url.rstrip("/")
+    volta = f"/p/{loja.slug}" if ponto.tipo == "online" else f"/m/{qr_token}"
+    pag = await cartao.criar_checkout(
+        db,
+        loja=loja,
+        sessao=sessao,
+        valor=valor,
+        url_retorno=f"{base}{volta}?pagamento={{id}}",
+        pedido_id=pedido_id,
+        descricao=descricao,
+    )
+    return cartao.cartao_saida(pag, get_settings().is_dev)
+
+
+def _saida_pagamento(pag: Pagamento, simulavel: bool) -> dict[str, Any]:
+    if pag.metodo == cartao.METODO:
+        return cartao.cartao_saida(pag, simulavel)
+    return pix.pix_saida(pag, simulavel)
 
 
 def _uuid(valor: Any) -> uuid.UUID | None:
@@ -502,7 +586,7 @@ async def _pix_do_cliente(
             Sessao.ponto_id == ponto.id,
             Pagamento.loja_id == ponto.loja_id,
             Pagamento.id == pid,
-            Pagamento.metodo == "pix_online",
+            Pagamento.metodo.in_(METODOS_CLIENTE),
         ]
         if ponto.tipo != "mesa":
             filtros.append(Sessao.token_acesso == (x_sessao or "\x00"))
@@ -517,7 +601,7 @@ async def _pix_do_cliente(
                     Pagamento.loja_id == ponto.loja_id,
                     Pagamento.sessao_id == sessao.id,
                     Pagamento.id == pid,
-                    Pagamento.metodo == "pix_online",
+                    Pagamento.metodo.in_(METODOS_CLIENTE),
                 )
             )
     if pag is None:
@@ -532,16 +616,28 @@ async def ver_pix(
     db: AsyncSession = Depends(get_db),
     x_sessao: str | None = Header(default=None),
 ) -> dict[str, Any]:
-    """Status do Pix (o navegador só lê; quem confirma é o PSP)."""
-    _, ponto = await _resolver_qr(db, qr_token)
+    """Status do Pix ou do cartão (o navegador só lê; quem confirma é o
+    provedor)."""
+    loja, ponto = await _resolver_qr(db, qr_token)
     pag = await _pix_do_cliente(db, ponto, x_sessao, pagamento_id, incluir_encerradas=True)
-    return pix.pix_saida(pag, get_settings().is_dev)
+    if pag.metodo == cartao.METODO and pag.status == "pendente" and pag.psp != "fake":
+        # Na volta do checkout o webhook pode atrasar: consulta o provedor, no
+        # máximo a cada 15 s por pagamento.
+        if await get_redis().set(f"rgcomanda:cartao:consulta:{pag.id}", "1", nx=True, ex=15):
+            await cartao.processar_referencia(db, loja, pag.txid)
+            await db.refresh(pag)
+    return _saida_pagamento(pag, get_settings().is_dev)
+
+
+class Simulacao(BaseModel):
+    aprovar: bool = True  # cartão: False simula cartão recusado
 
 
 @router.post("/{qr_token}/pagamentos/{pagamento_id}/simular")
 async def simular_pix(
     qr_token: str,
     pagamento_id: str,
+    entrada: Simulacao | None = None,
     db: AsyncSession = Depends(get_db),
     x_sessao: str | None = Header(default=None),
 ) -> dict[str, Any]:
@@ -549,10 +645,19 @@ async def simular_pix(
     o caminho real (consulta ao PSP), como faria o webhook."""
     if not get_settings().is_dev:
         raise ErroApi("nao_encontrado", "Rota não encontrada.", 404)
+    entrada = entrada or Simulacao()
     loja, ponto = await _resolver_qr(db, qr_token)
     pag = await _pix_do_cliente(db, ponto, x_sessao, pagamento_id)
     if pag.psp != "fake":
         raise ErroApi("nao_simulavel", "Só o PSP de teste simula pagamento.", 409)
+    if pag.metodo == cartao.METODO:
+        try:
+            await FakeCartaoProvider({}).simular(pag.txid, aprovar=entrada.aprovar)
+        except ErroPsp as e:
+            raise ErroApi("nao_simulavel", str(e), 409) from None
+        await cartao.processar_referencia(db, loja, pag.txid)
+        await db.refresh(pag)
+        return cartao.cartao_saida(pag, True)
     try:
         await FakePixProvider({}).simular_pagamento(pag.txid)
     except ErroPsp as e:
