@@ -46,6 +46,11 @@ class Insumo(IdMixin, LojaMixin, TimestampMixin, Base):
         Index("uq_insumo_loja_id_nome", "loja_id", text("lower(nome)"), unique=True),
         CheckConstraint(f"unidade IN ({_em(UNIDADES_INSUMO)})", name="unidade"),
         CheckConstraint("estoque_minimo >= 0", name="estoque_minimo"),
+        ForeignKeyConstraint(
+            ["loja_id", "fornecedor_id"],
+            ["fornecedor.loja_id", "fornecedor.id"],
+            ondelete="SET NULL (fornecedor_id)",
+        ),
     )
 
     nome: Mapped[str] = mapped_column(String(80))
@@ -54,6 +59,9 @@ class Insumo(IdMixin, LojaMixin, TimestampMixin, Base):
     saldo: Mapped[Decimal] = _qtd()
     estoque_minimo: Mapped[Decimal] = _qtd()
     ativo: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
+    # Compras: fornecedor habitual e custo da última entrada (por unidade do insumo).
+    fornecedor_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    ultimo_custo: Mapped[Decimal | None] = mapped_column(Numeric(12, 4))
 
 
 class FichaTecnica(IdMixin, LojaMixin, TimestampMixin, Base):
@@ -109,6 +117,11 @@ class MovimentoEstoque(IdMixin, LojaMixin, TimestampMixin, Base):
             "ix_movimento_estoque_loja_id_insumo_id_criado_em", "loja_id", "insumo_id", "criado_em"
         ),
         Index("ix_movimento_estoque_pedido_item_id", "pedido_item_id"),
+        ForeignKeyConstraint(
+            ["loja_id", "conta_pagar_id"],
+            ["conta_pagar.loja_id", "conta_pagar.id"],
+            ondelete="SET NULL (conta_pagar_id)",
+        ),
         CheckConstraint(f"tipo IN ({_em(TIPOS_MOVIMENTO_ESTOQUE)})", name="tipo"),
     )
 
@@ -124,3 +137,6 @@ class MovimentoEstoque(IdMixin, LojaMixin, TimestampMixin, Base):
     usuario_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("usuario.id", ondelete="SET NULL")
     )
+    # Entrada de compra: valor pago pela linha e a conta a pagar que ela gerou.
+    custo: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    conta_pagar_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))

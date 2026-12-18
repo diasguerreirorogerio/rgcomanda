@@ -6,11 +6,12 @@ movimento por X dias expira (config da loja).
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -44,6 +45,8 @@ class ClienteFidelidade(IdMixin, LojaMixin, TimestampMixin, Base):
         DateTime(timezone=True), server_default=func.now()
     )
     ultimo_credito_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Aniversário (opcional, com o mesmo aceite): cupom automático no mês.
+    nascimento: Mapped[date | None] = mapped_column(Date)
 
 
 class MovimentoFidelidade(IdMixin, LojaMixin, TimestampMixin, Base):

@@ -13,7 +13,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, IdMixin, TimestampMixin
@@ -46,6 +46,11 @@ class Usuario(IdMixin, TimestampMixin, Base):
     perfil: Mapped[str] = mapped_column(String(12))
     ativo: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
     ultimo_login: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Login em duas etapas (TOTP, app autenticador). O segredo fica cifrado;
+    # os códigos de recuperação, só como hash.
+    totp_segredo: Mapped[str | None] = mapped_column(String(500))
+    totp_ativo: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
+    totp_recuperacao: Mapped[list[str] | None] = mapped_column(JSONB)
 
 
 class RefreshToken(IdMixin, Base):

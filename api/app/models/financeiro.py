@@ -31,6 +31,8 @@ METODOS = (
     "voucher",
     "outro",
     "ifood",
+    # Cartão pago pelo cliente no checkout do gateway (pedido online).
+    "cartao_online",
 )
 STATUS_PAGAMENTO = ("pendente", "pago", "expirado", "estornado", "falhou")
 # estorno: dinheiro devolvido da gaveta por um pagamento de turno já fechado.
@@ -126,7 +128,7 @@ class Pagamento(IdMixin, LojaMixin, TimestampMixin, Base):
     pedido_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     # Nulo para Pix online pago pelo cliente (Fase 8).
     turno_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
-    metodo: Mapped[str] = mapped_column(String(12))
+    metodo: Mapped[str] = mapped_column(String(20))
     valor: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     recebido: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     troco: Mapped[Decimal] = mapped_column(
@@ -139,6 +141,8 @@ class Pagamento(IdMixin, LojaMixin, TimestampMixin, Base):
     psp: Mapped[str | None] = mapped_column(String(30))
     txid: Mapped[str | None] = mapped_column(String(35), unique=True)
     copia_cola: Mapped[str | None] = mapped_column(String(512))
+    # Cartão online: página de pagamento do gateway (o cliente paga lá).
+    checkout_url: Mapped[str | None] = mapped_column(String(1000))
     qr_base64: Mapped[str | None] = mapped_column(String)
     expira_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     pago_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

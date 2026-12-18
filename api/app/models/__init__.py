@@ -22,6 +22,7 @@ from app.models.estoque import FichaTecnica, Insumo, MovimentoEstoque
 from app.models.evento import Evento
 from app.models.fidelidade import ClienteFidelidade, MovimentoFidelidade
 from app.models.financeiro import CaixaTurno, MovimentoCaixa, Pagamento
+from app.models.gestao import ContaPagar, Entrega, Entregador, Fornecedor, Reserva
 from app.models.impressao import ImpressaoFeita, Impressora
 from app.models.loja import Loja
 from app.models.melhorias import (
@@ -38,6 +39,11 @@ from app.models.rede import Rede
 from app.models.usuario import RefreshToken, SenhaReset, Usuario
 
 __all__ = [
+    "ContaPagar",
+    "Entrega",
+    "Entregador",
+    "Fornecedor",
+    "Reserva",
     "Avaliacao",
     "ComboItem",
     "Cupom",
