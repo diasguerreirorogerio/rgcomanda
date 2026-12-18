@@ -90,6 +90,8 @@ def _mov(
     motivo: str | None = None,
     item_id: uuid.UUID | None = None,
     usuario_id: uuid.UUID | None = None,
+    custo: Decimal | None = None,
+    conta_pagar_id: uuid.UUID | None = None,
 ) -> MovimentoEstoque:
     insumo.saldo = insumo.saldo + qtd
     return MovimentoEstoque(
@@ -101,6 +103,8 @@ def _mov(
         motivo=motivo,
         pedido_item_id=item_id,
         usuario_id=usuario_id,
+        custo=custo,
+        conta_pagar_id=conta_pagar_id,
     )
 
 
@@ -203,8 +207,11 @@ async def movimentar(
     quantidade: Decimal,
     motivo: str | None,
     usuario_id: uuid.UUID,
+    custo: Decimal | None = None,
+    conta_pagar_id: uuid.UUID | None = None,
 ) -> tuple[Insumo, Resultado]:
-    """Entrada (compra), perda ou contagem (saldo passa a ser o contado)."""
+    """Entrada (compra), perda ou contagem (saldo passa a ser o contado).
+    Na entrada, `custo` é o valor pago pela quantidade e atualiza o último custo."""
     insumos = await _travar(db, loja_id, {insumo_id})
     ins = insumos.get(insumo_id)
     if ins is None:
@@ -216,7 +223,19 @@ async def movimentar(
         delta = -quantidade
     else:  # contagem
         delta = quantidade - ins.saldo
-    db.add(_mov(ins, tipo, delta, motivo=motivo, usuario_id=usuario_id))
+    if tipo == "entrada" and custo is not None and quantidade > 0:
+        ins.ultimo_custo = (custo / quantidade).quantize(Decimal("0.0001"))
+    db.add(
+        _mov(
+            ins,
+            tipo,
+            delta,
+            motivo=motivo,
+            usuario_id=usuario_id,
+            custo=custo if tipo == "entrada" else None,
+            conta_pagar_id=conta_pagar_id,
+        )
+    )
     await db.flush()
     return ins, await _depois_de_mudar(db, loja_id, [ins], antes)
 

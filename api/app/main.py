@@ -31,6 +31,7 @@ from app.routers import (
     auth,
     cadastro,
     caixa,
+    compras,
     entregas,
     health,
     impressao,
@@ -118,6 +119,7 @@ def create_app() -> FastAPI:
         entregas.router_admin,
         entregas.router_caixa,
         admin_idiomas.router,
+        compras.router,
     ):
         app.include_router(r, prefix="/api")
     _montar_arquivos(app, s)
