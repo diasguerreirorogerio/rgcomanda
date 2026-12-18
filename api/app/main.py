@@ -36,6 +36,7 @@ from app.routers import (
     plataforma,
     publico,
     rede,
+    reservas,
     senhas,
     tef,
     tempo_real,
@@ -109,6 +110,9 @@ def create_app() -> FastAPI:
         admin_vendas.router,
         rede.router_admin,
         rede.router_plataforma,
+        reservas.router_publico,
+        reservas.router_equipe,
+        reservas.router_admin,
     ):
         app.include_router(r, prefix="/api")
     _montar_arquivos(app, s)

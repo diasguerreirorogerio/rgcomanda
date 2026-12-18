@@ -14,7 +14,7 @@ from sqlalchemy import and_, extract, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erros import ErroApi
-from app.models import Pagamento, Pedido, PedidoItem, Sessao, Usuario
+from app.models import Entrega, Entregador, Pagamento, Pedido, PedidoItem, Sessao, Usuario
 from app.schemas.comum import arredondar
 
 MAX_DIAS = 366
@@ -273,6 +273,70 @@ async def resumo(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> dict:
     }
 
 
+async def garcons(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]:
+    """Gorjeta por garçom: a taxa de serviço das contas fechadas no período vai
+    para o garçom que atendeu a mesa. Contas sem garçom aparecem à parte."""
+    linhas = await db.execute(
+        select(
+            Sessao.garcom_id,
+            Usuario.nome,
+            func.count(),
+            func.coalesce(func.sum(Sessao.subtotal), 0),
+            func.coalesce(func.sum(Sessao.taxa_servico), 0),
+        )
+        .outerjoin(Usuario, Usuario.id == Sessao.garcom_id)
+        .where(
+            Sessao.loja_id == loja_id,
+            Sessao.status == "fechada",
+            Sessao.fechada_em >= p.inicio,
+            Sessao.fechada_em < p.fim,
+        )
+        .group_by(Sessao.garcom_id, Usuario.nome)
+        .order_by(func.sum(Sessao.taxa_servico).desc())
+    )
+    return [
+        {
+            "garcom_id": str(g) if g else None,
+            "garcom": nome if g else "Sem garçom",
+            "contas": n,
+            "consumo": _dinheiro(sub),
+            "taxa_servico": _dinheiro(taxa),
+        }
+        for g, nome, n, sub, taxa in linhas
+    ]
+
+
+async def entregadores(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]:
+    """Entregas concluídas no período, por entregador, e quanto falta acertar."""
+    acertado = func.coalesce(func.sum(Entrega.taxa).filter(Entrega.acertada_em.is_not(None)), 0)
+    linhas = await db.execute(
+        select(Entregador.id, Entregador.nome, func.count(), func.sum(Entrega.taxa), acertado)
+        .join(
+            Entregador,
+            and_(Entregador.loja_id == Entrega.loja_id, Entregador.id == Entrega.entregador_id),
+        )
+        .where(
+            Entrega.loja_id == loja_id,
+            Entrega.status == "entregue",
+            Entrega.entregue_em >= p.inicio,
+            Entrega.entregue_em < p.fim,
+        )
+        .group_by(Entregador.id, Entregador.nome)
+        .order_by(Entregador.nome)
+    )
+    return [
+        {
+            "entregador_id": str(i),
+            "entregador": nome,
+            "entregas": n,
+            "taxas": _dinheiro(total),
+            "acertado": _dinheiro(ok),
+            "a_acertar": _dinheiro(Decimal(total or 0) - Decimal(ok or 0)),
+        }
+        for i, nome, n, total, ok in linhas
+    ]
+
+
 RELATORIOS = {
     "dias": (vendas_por_dia, ["dia", "pedidos", "total"]),
     "horas": (vendas_por_hora, ["hora", "pedidos", "total"]),
@@ -282,6 +346,11 @@ RELATORIOS = {
     "cancelamentos": (
         cancelamentos,
         ["quando", "pedido", "item", "quantidade", "valor", "motivo", "por"],
+    ),
+    "garcons": (garcons, ["garcom", "contas", "consumo", "taxa_servico"]),
+    "entregadores": (
+        entregadores,
+        ["entregador", "entregas", "taxas", "acertado", "a_acertar"],
     ),
 }
 

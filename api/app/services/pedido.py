@@ -397,6 +397,9 @@ async def criar_pedido(
         sessao.entrega = entrega
         sessao.taxa_entrega = taxa_entrega
         sessao.nome_cliente = entrega["nome"]
+    if criado_por is not None and ponto.tipo == "mesa" and sessao.garcom_id is None:
+        # Quem lança primeiro na mesa passa a ser o garçom dela (gorjeta).
+        sessao.garcom_id = criado_por
     data_ref, numero = await _proximo_numero(db, loja, agora_utc)
     pedido = Pedido(
         loja_id=loja.id,

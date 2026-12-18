@@ -13,13 +13,14 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erros import ErroApi
-from app.models import Chamado, Loja, Pedido, PedidoItem, PontoAtendimento, Sessao
+from app.models import Chamado, Loja, Pedido, PedidoItem, PontoAtendimento, Sessao, Usuario
 from app.models.atendimento import STATUS_SESSAO_ATIVA
 from app.perfis import AREAS
 from app.schemas.pedido import PedidoCriado, PedidoEntrada
-from app.services import atendimento
+from app.services import atendimento, reservas
 from app.services.cardapio import aplicar_horario, obter_estrutura
 from app.services.chamados import atender_chamado
+from app.services.eventos import registrar
 from app.services.online import resumo as resumo_entrega
 from app.services.pedido import (
     criar_pedido,
@@ -155,6 +156,7 @@ async def _loja(db: AsyncSession, ator: Principal) -> Loja:
 
 
 def _resumo_sessao(s: Sessao, extras: dict[str, Any]) -> dict[str, Any]:
+    garcom = extras.get("garcom")
     return {
         "id": str(s.id),
         "status": s.status,
@@ -168,14 +170,16 @@ def _resumo_sessao(s: Sessao, extras: dict[str, Any]) -> dict[str, Any]:
         "aguardando": extras.get("aguardando", 0),
         "prontos": extras.get("prontos", 0),
         "entrega": resumo_entrega(s.entrega),
+        "garcom": {"id": str(s.garcom_id), "nome": garcom} if s.garcom_id else None,
     }
 
 
-def _situacao(sessoes: list[dict[str, Any]]) -> str:
-    """livre | ocupada | conta | chamado. Chamado de garçom tem prioridade,
-    porque pede alguém indo à mesa agora."""
+def _situacao(sessoes: list[dict[str, Any]], reservada: bool = False) -> str:
+    """livre | reservada | ocupada | conta | chamado. Chamado de garçom tem
+    prioridade, porque pede alguém indo à mesa agora. Mesa livre com reserva
+    para daqui a pouco aparece como reservada."""
     if not sessoes:
-        return "livre"
+        return "reservada" if reservada else "livre"
     if any("garcom" in s["chamados"] for s in sessoes):
         return "chamado"
     if any(s["status"] == "conta_solicitada" or "conta" in s["chamados"] for s in sessoes):
@@ -225,16 +229,37 @@ async def listar_mesas(
         ):
             chave = "aguardando" if status == "aguardando_confirmacao" else "prontos"
             extras[sessao_id][chave] = n
+    garcons = {s.garcom_id for s in sessoes if s.garcom_id}
+    if garcons:
+        for uid, nome in await db.execute(
+            select(Usuario.id, Usuario.nome).where(Usuario.id.in_(garcons))
+        ):
+            for s in sessoes:
+                if s.garcom_id == uid:
+                    extras[s.id]["garcom"] = nome
     por_ponto: dict[uuid.UUID, list[dict[str, Any]]] = defaultdict(list)
     for s in sessoes:
         por_ponto[s.ponto_id].append(_resumo_sessao(s, extras[s.id]))
+    loja = await _loja(db, ator)
+    proximas = await reservas.proximas_por_mesa(db, loja)
     return [
         {
             "id": str(p.id),
             "tipo": p.tipo,
             "identificador": p.identificador,
-            "situacao": _situacao(por_ponto[p.id]),
+            "situacao": _situacao(por_ponto[p.id], p.id in proximas),
             "sessoes": por_ponto[p.id],
+            "reserva": (
+                {
+                    "id": str(proximas[p.id].id),
+                    "nome": proximas[p.id].nome,
+                    "pessoas": proximas[p.id].pessoas,
+                    "inicio": proximas[p.id].inicio.isoformat(),
+                    "status": proximas[p.id].status,
+                }
+                if p.id in proximas
+                else None
+            ),
         }
         for p in pontos
     ]
@@ -254,10 +279,12 @@ async def _ponto(db: AsyncSession, loja_id: uuid.UUID, ponto_id: uuid.UUID) -> P
 async def _sessao_detalhe(db: AsyncSession, sessao: Sessao) -> dict[str, Any]:
     ponto = await _ponto(db, sessao.loja_id, sessao.ponto_id)
     corpo = (await sessao_saida(db, sessao)).model_dump(mode="json")
+    garcom = await db.get(Usuario, sessao.garcom_id) if sessao.garcom_id else None
     corpo.update(
         pessoas=sessao.pessoas,
         aberta_em=sessao.aberta_em.isoformat(),
         ponto={"id": str(ponto.id), "tipo": ponto.tipo, "identificador": ponto.identificador},
+        garcom={"id": str(garcom.id), "nome": garcom.nome} if garcom else None,
     )
     return corpo
 
@@ -291,6 +318,70 @@ async def atualizar_sessao(
     atendimento.exigir_ativa(sessao)
     for campo in entrada.model_fields_set:
         setattr(sessao, campo, getattr(entrada, campo))
+    await db.commit()
+    await atendimento.avisar_sessao(ator.loja_id, sessao, sessao.ponto_id)
+    return await _sessao_detalhe(db, sessao)
+
+
+# --- Garçom da mesa (gorjeta) ----------------------------------------------------------
+
+
+class GarcomEntrada(BaseModel):
+    # Vazio tira o garçom da conta.
+    usuario_id: uuid.UUID | None
+
+
+@router.get("/garcons")
+async def listar_garcons(
+    ator: Principal = Depends(salao), db: AsyncSession = Depends(db_loja)
+) -> list[dict[str, Any]]:
+    """Quem pode ficar como garçom de uma mesa (equipe ativa do salão)."""
+    usuarios = await db.scalars(
+        select(Usuario)
+        .where(
+            Usuario.loja_id == ator.loja_id,
+            Usuario.ativo.is_(True),
+            Usuario.perfil.in_(AREAS["atendente"]),
+        )
+        .order_by(Usuario.nome)
+    )
+    return [{"id": str(u.id), "nome": u.nome, "perfil": u.perfil} for u in usuarios]
+
+
+@router.put("/sessoes/{sessao_id}/garcom")
+async def definir_garcom(
+    sessao_id: uuid.UUID,
+    entrada: GarcomEntrada,
+    ator: Principal = Depends(salao),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    """Assumir a mesa (ou, para caixa, gerente e dono, passá-la a outro garçom).
+    A taxa de serviço da conta entra no acerto de quem estiver aqui quando ela
+    fechar."""
+    sessao = await atendimento.obter_sessao(db, ator.loja_id, sessao_id)
+    atendimento.exigir_ativa(sessao)
+    novo = entrada.usuario_id
+    if ator.perfil == "atendente" and novo not in (ator.usuario_id, None):
+        raise ErroApi("proibido", "Você só pode assumir a mesa para você.", 403)
+    if ator.perfil == "atendente" and novo is None and sessao.garcom_id != ator.usuario_id:
+        raise ErroApi("proibido", "Só quem está na mesa pode soltá-la.", 403)
+    if novo is not None:
+        u = await db.scalar(
+            select(Usuario).where(Usuario.loja_id == ator.loja_id, Usuario.id == novo)
+        )
+        if u is None or not u.ativo or u.perfil not in AREAS["atendente"]:
+            raise ErroApi("garcom_invalido", "Escolha alguém ativo da equipe do salão.", 422)
+    anterior = sessao.garcom_id
+    sessao.garcom_id = novo
+    registrar(
+        db,
+        ator.loja_id,
+        "sessao.garcom",
+        ref_tabela="sessao",
+        ref_id=sessao.id,
+        usuario_id=ator.usuario_id,
+        dados={"de": str(anterior or ""), "para": str(novo or "")},
+    )
     await db.commit()
     await atendimento.avisar_sessao(ator.loja_id, sessao, sessao.ponto_id)
     return await _sessao_detalhe(db, sessao)
