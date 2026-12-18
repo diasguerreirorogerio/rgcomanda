@@ -49,7 +49,7 @@ from app.services import combos, estoque
 from app.services.cardapio import dentro_do_horario
 from app.services.chamados import tipos_abertos
 from app.services.eventos import publicar, registrar
-from app.services.online import config_online, validar_entrega
+from app.services.online import formas_antecipadas, validar_entrega
 from app.services.promocoes import preco_com_promocao, promocoes_ativas
 from app.services.sessao import config_da_loja, recalcular_sessao, sessao_para_pedido
 
@@ -334,7 +334,7 @@ async def _status_inicial(
     if tipo_ponto == "online" and origem == "online":
         # Online: com Pix obrigatório, só vai para a cozinha depois de pago;
         # pagando na retirada/entrega, espera o aceite da loja.
-        if config_online(loja)["pagamento"] == "pix" and pix_ativo(loja):
+        if any(formas_antecipadas(loja).values()):
             return "aguardando_pagamento"
         return "aguardando_confirmacao"
     if origem == "qr" and cfg.get("exigir_pagamento_antecipado") and pix_ativo(loja):

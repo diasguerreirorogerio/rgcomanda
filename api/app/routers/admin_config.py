@@ -19,7 +19,7 @@ from app.models import Loja, PontoAtendimento
 from app.perfis import AREAS
 from app.schemas.cardapio import HorarioDisponivel
 from app.schemas.comum import Dinheiro
-from app.services import online, pix
+from app.services import cartao, online, pix
 from app.services.cifra import cifrar, decifrar
 from app.services.pagamento.base import ErroPsp
 from app.services.pagamento.efi import EfiPixProvider
@@ -129,6 +129,7 @@ class ConfigOnline(BaseModel):
     tempo_retirada_min: int = Field(default=20, ge=1, le=480)
     tempo_entrega_min: int = Field(default=50, ge=1, le=480)
     pagamento: Literal["pix", "na_entrega"] = "pix"
+    cartao: bool = False
 
     @field_validator("bairros")
     @classmethod
@@ -146,6 +147,7 @@ async def _online_saida(db: AsyncSession, loja: Loja) -> dict[str, Any]:
         **ConfigOnline.model_validate(c).model_dump(mode="json"),
         "link": f"{base}/p/{loja.slug}",
         "pix_ativo": pix.pix_ativo(loja),
+        "cartao_ativo": cartao.cartao_ativo(loja),
     }
 
 
@@ -311,6 +313,82 @@ async def testar_pix(
             url = f"{_url_webhook(loja, 'efi')}?hmac={cred['webhook_hmac']}&ignorar="
             await provider.registrar_webhook(url)
             mensagem += " Webhook cadastrado."
+    except ErroPsp as e:
+        return {"ok": False, "mensagem": str(e)}
+    return {"ok": True, "mensagem": mensagem}
+
+
+# --- Cartão online -------------------------------------------------------------------------
+
+
+def _cartao_saida(loja: Loja) -> dict[str, Any]:
+    cfg = cartao.config_cartao(loja)
+    try:
+        cred = decifrar(cfg.get("credenciais"))
+    except ErroApi:
+        cred = {}
+    campos = cartao.CAMPOS_PSP.get(cfg["psp"], {})
+    return {
+        "ativo": cfg["ativo"],
+        "psp": cfg["psp"],
+        "credenciais": {
+            k: (bool(cred.get(k)) if segredo else cred.get(k)) for k, segredo in campos.items()
+        },
+        "url_webhook": cartao.url_webhook(loja, cfg["psp"]),
+        "psps": [{"id": k, "nome": cartao.NOME_PSP[k]} for k in cartao.CAMPOS_PSP],
+        "pronto": cartao.cartao_ativo(loja),
+    }
+
+
+class ConfigCartao(BaseModel):
+    ativo: bool
+    psp: Literal["fake", "mercadopago"] = "fake"
+    # Só os campos enviados (não vazios) substituem os gravados.
+    credenciais: dict[str, str] = Field(default_factory=dict)
+
+
+@router.get("/cartao")
+async def ver_cartao(
+    ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    return _cartao_saida(await _loja(db, ator))
+
+
+@router.put("/cartao")
+async def salvar_cartao(
+    entrada: ConfigCartao, ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    if entrada.ativo and entrada.psp == "fake" and get_settings().app_env == "prod":
+        raise ErroApi("psp_de_teste", "O provedor de teste não pode ser usado em produção.", 422)
+    loja = await _loja(db, ator)
+    atual = cartao.config_cartao(loja)
+    try:
+        cred = decifrar(atual.get("credenciais")) if atual.get("psp") == entrada.psp else {}
+    except ErroApi:
+        cred = {}
+    campos = cartao.CAMPOS_PSP[entrada.psp]
+    for k, v in entrada.credenciais.items():
+        if k in campos and v.strip():
+            cred[k] = v.strip()
+    if entrada.ativo and entrada.psp == "mercadopago" and not cred.get("access_token"):
+        raise ErroApi("config_incompleta", "Informe o access token do Mercado Pago.", 422)
+    loja.config = {
+        **(loja.config or {}),
+        "cartao": {"ativo": entrada.ativo, "psp": entrada.psp, "credenciais": cifrar(cred)},
+    }
+    await db.commit()
+    await db.refresh(loja)
+    return _cartao_saida(loja)
+
+
+@router.post("/cartao/testar")
+async def testar_cartao(
+    ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    """Confere as credenciais no provedor (não cobra nada)."""
+    loja = await _loja(db, ator)
+    try:
+        mensagem = await cartao.provider_da_loja(loja).testar()
     except ErroPsp as e:
         return {"ok": False, "mensagem": str(e)}
     return {"ok": True, "mensagem": mensagem}

@@ -65,6 +65,7 @@ TPAG = {
     "debito": "04",
     "voucher": "10",
     "pix_online": "17",
+    "cartao_online": "03",
     "pix_balcao": "17",
     "ifood": "99",
     "outro": "99",

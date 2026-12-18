@@ -12,12 +12,13 @@ from typing import Any
 from arq import cron
 from arq.connections import RedisSettings
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import SessionLocal
 from app.logs import configurar_logs
 from app.models import Loja
-from app.services import aniversario, assinatura, fidelidade, ifood, nfce, pix, whatsapp
+from app.services import aniversario, assinatura, cartao, fidelidade, ifood, nfce, pix, whatsapp
 from app.services.sessao import expirar_sessoes_inativas
 from app.tenancy import ativar_loja
 
@@ -160,6 +161,23 @@ async def cobrar_assinaturas(ctx: dict[str, Any]) -> dict[str, int]:
     return r
 
 
+async def conciliar_cartao(ctx: dict[str, Any]) -> dict[str, int]:
+    """Consulta no provedor os checkouts de cartão ainda pendentes."""
+    totais = {"pagos": 0, "expirados": 0}
+
+    def quer(loja: Loja) -> bool:
+        return cartao.cartao_ativo(loja)
+
+    async def faz(db: AsyncSession, loja: Loja) -> None:
+        for k, v in (await cartao.conciliar(db, loja)).items():
+            totais[k] += v
+
+    await _por_loja("conciliar_cartao", quer, faz)
+    if any(totais.values()):
+        log.info("conciliar_cartao", extra=totais)
+    return totais
+
+
 async def conciliar_faturas(ctx: dict[str, Any]) -> int:
     async with SessionLocal() as db:
         pagas = await assinatura.conciliar(db)
@@ -173,6 +191,7 @@ class WorkerSettings:
         ping,
         expirar_sessoes,
         conciliar_pix,
+        conciliar_cartao,
         cobrar_assinaturas,
         conciliar_faturas,
         expirar_cashback,
@@ -184,6 +203,7 @@ class WorkerSettings:
         cron(heartbeat, second=0),
         cron(expirar_sessoes, minute=set(range(0, 60, 10)), second=30),
         cron(conciliar_pix, minute=set(range(0, 60, 2)), second=15),
+        cron(conciliar_cartao, minute=set(range(1, 60, 2)), second=15),
         cron(conciliar_faturas, minute=set(range(1, 60, 2)), second=45),
         # 06:20 em Brasília (09:20 UTC); roda de novo às 18:20 por segurança.
         cron(cobrar_assinaturas, hour={9, 21}, minute=20, second=0),

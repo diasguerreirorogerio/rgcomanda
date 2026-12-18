@@ -37,6 +37,7 @@ METODOS_BALCAO = ("pix_balcao", "dinheiro", "credito", "debito", "voucher", "out
 NOME_METODO = {
     "pix_online": "Pix (cliente)",
     "pix_balcao": "Pix no balcão",
+    "cartao_online": "Cartão (cliente)",
     "dinheiro": "Dinheiro",
     "credito": "Crédito",
     "debito": "Débito",
@@ -580,7 +581,14 @@ async def estornar_pagamento(
             )
     sessao = await _travar_sessao(db, loja.id, pag.sessao_id)
     exigir_ativa(sessao)
-    if pag.psp not in (None, "estatico"):
+    if pag.metodo == "cartao_online":
+        from app.services import cartao
+
+        try:
+            await cartao.provider_da_loja(loja).estornar(pag.txid, pag.valor)
+        except ErroPsp as e:
+            raise cartao.erro_psp(e) from None
+    elif pag.psp not in (None, "estatico"):
         from app.services.pix import erro_psp, provider_da_loja
 
         try:

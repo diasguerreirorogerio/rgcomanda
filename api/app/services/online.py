@@ -26,9 +26,11 @@ PADRAO: dict[str, Any] = {
     "pedido_minimo": "0.00",
     "tempo_retirada_min": 20,
     "tempo_entrega_min": 50,
-    # "pix": paga por Pix ao pedir; "na_entrega": paga na retirada/entrega
-    # (o pedido espera o aceite da loja antes de ir para a cozinha).
+    # "pix": paga ao pedir (Pix e, se ligado, cartão online); "na_entrega":
+    # paga na retirada/entrega (o pedido espera o aceite da loja).
     "pagamento": "pix",
+    # Aceitar cartão online ao pedir (precisa do cartão configurado na loja).
+    "cartao": False,
 }
 
 IDENTIFICADOR = "Pedido online"
@@ -55,6 +57,20 @@ def publico(loja: Loja) -> dict[str, Any]:
         "tempo_retirada_min": c["tempo_retirada_min"],
         "tempo_entrega_min": c["tempo_entrega_min"],
         "pagamento": c["pagamento"],
+        **formas_antecipadas(loja),
+    }
+
+
+def formas_antecipadas(loja: Loja) -> dict[str, bool]:
+    """Como o cliente pode pagar ao pedir: Pix e/ou cartão online."""
+    from app.services.cartao import cartao_ativo
+    from app.services.pix import pix_ativo
+
+    c = config_online(loja)
+    antecipado = c["pagamento"] == "pix"
+    return {
+        "aceita_pix": antecipado and pix_ativo(loja),
+        "aceita_cartao": antecipado and bool(c["cartao"]) and cartao_ativo(loja),
     }
 
 

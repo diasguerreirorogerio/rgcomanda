@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     s3_public_url: str = ""
 
     pix_provider_padrao: str = "fake"
+    cartao_provider_padrao: str = "fake"
 
     # NFC-e pela ApiNotas: padrões usados quando a loja não informa os seus.
     apinotas_url: str = ""
