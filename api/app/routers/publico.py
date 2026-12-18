@@ -29,7 +29,7 @@ from app.ratelimit import limitar
 from app.schemas.comum import Dinheiro
 from app.schemas.pedido import PedidoCriado, PedidoEntrada
 from app.services import avaliacoes, fidelidade, online, pix, promocoes
-from app.services.cardapio import aplicar_horario, obter_estrutura
+from app.services.cardapio import aplicar_horario, config_idiomas, obter_estrutura, traduzir
 from app.services.chamados import criar_chamado
 from app.services.eventos import assinatura, para_cliente, proxima, publicar, registrar
 from app.services.pagamento.base import ErroPsp
@@ -73,14 +73,19 @@ def _ip(request: Request) -> str:
 
 @router.get("/lojas/{slug}/cardapio")
 async def cardapio_da_loja(
-    slug: str, request: Request, db: AsyncSession = Depends(get_db)
+    slug: str,
+    request: Request,
+    idioma: Literal["pt", "en", "es"] | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
 ) -> Response:
     loja = await db.scalar(select(Loja).where(Loja.slug == slug.lower(), Loja.ativo.is_(True)))
     if loja is None:
         raise ErroApi("loja_nao_encontrada", "Loja não encontrada.", 404)
     await ativar_loja(db, loja.id)
     estrutura = await obter_estrutura(db, loja)
-    return resposta_com_etag(request, aplicar_horario(estrutura, datetime.now(UTC)))
+    return resposta_com_etag(
+        request, traduzir(aplicar_horario(estrutura, datetime.now(UTC)), idioma)
+    )
 
 
 @router.get("/lojas/{slug}/online")
@@ -170,6 +175,9 @@ def _loja_publica(loja: Loja, ponto: PontoAtendimento | None = None) -> dict[str
         and pix.pix_ativo(loja),
         "aceita_pagar_no_caixa": cfg.get("aceitar_pagar_no_caixa", True) is not False,
         "fidelidade": fidelidade.publico(loja),
+        # Cardápio em outros idiomas: o cliente escolhe no celular (?idioma=).
+        "idiomas": ["pt", *config_idiomas(loja)["ativos"]],
+        "boas_vindas_idiomas": config_idiomas(loja)["boas_vindas"],
     }
 
 
@@ -212,11 +220,16 @@ async def abrir_qr(
 
 @router.get("/{qr_token}/cardapio")
 async def cardapio_do_qr(
-    qr_token: str, request: Request, db: AsyncSession = Depends(get_db)
+    qr_token: str,
+    request: Request,
+    idioma: Literal["pt", "en", "es"] | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
 ) -> Response:
     loja, _ = await _resolver_qr(db, qr_token)
     estrutura = await obter_estrutura(db, loja)
-    return resposta_com_etag(request, aplicar_horario(estrutura, datetime.now(UTC)))
+    return resposta_com_etag(
+        request, traduzir(aplicar_horario(estrutura, datetime.now(UTC)), idioma)
+    )
 
 
 @router.get("/{qr_token}/sessao")
