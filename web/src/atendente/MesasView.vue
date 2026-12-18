@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Mapa de mesas: situação, valor e o que pede ação. Toque abre a conta ou lança pedido. */
 import { computed, ref } from 'vue'
-import { formatarReais } from '@/shared/formato'
+import { formatarHora, formatarReais } from '@/shared/formato'
 import {
   ICONE_SITUACAO,
   ROTULO_SITUACAO,
@@ -16,12 +16,12 @@ const filtro = ref<'todas' | 'ocupadas' | 'livres'>('todas')
 
 const mesas = computed(() => {
   const lista = ordenarMesas(salao.mesas.filter((m) => m.tipo === 'mesa'))
-  if (filtro.value === 'ocupadas') return lista.filter((m) => m.situacao !== 'livre')
-  if (filtro.value === 'livres') return lista.filter((m) => m.situacao === 'livre')
+  if (filtro.value === 'ocupadas') return lista.filter((m) => m.sessoes.length > 0)
+  if (filtro.value === 'livres') return lista.filter((m) => !m.sessoes.length)
   return lista
 })
 const outros = computed(() => salao.mesas.filter((m) => m.tipo !== 'mesa'))
-const ocupadas = computed(() => salao.mesas.filter((m) => m.tipo === 'mesa' && m.situacao !== 'livre').length)
+const ocupadas = computed(() => salao.mesas.filter((m) => m.tipo === 'mesa' && m.sessoes.length > 0).length)
 
 function destino(m: Mesa) {
   const s = m.sessoes[0]
@@ -72,6 +72,10 @@ function detalhe(m: Mesa): string {
             {{ m.sessoes[0].prontos }} pronto{{ m.sessoes[0].prontos > 1 ? 's' : '' }}
           </span>
           <span v-if="m.sessoes[0]?.parada" class="marca">Parada há horas</span>
+          <span v-if="m.sessoes[0]?.garcom" class="marca">👤 {{ m.sessoes[0].garcom }}</span>
+          <span v-if="m.reserva" class="marca">
+            📅 {{ m.reserva.nome }} · {{ formatarHora(m.reserva.inicio) }} · {{ m.reserva.pessoas }}p
+          </span>
         </RouterLink>
       </li>
     </ul>
@@ -158,6 +162,10 @@ h2 small {
 }
 .mesa.ocupada {
   border-top-color: #2563eb;
+}
+.mesa.reservada {
+  border-top-color: #a16207;
+  background: #fefce8;
 }
 .mesa.conta {
   border-top-color: #15803d;

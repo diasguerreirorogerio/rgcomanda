@@ -7,6 +7,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '@/shared/api'
+import { useAuth } from '@/shared/auth'
 import { formatarHora, formatarReais } from '@/shared/formato'
 import type { ItemPedido, Pedido } from '@/cliente/tipos'
 import MotivoDialogo from './MotivoDialogo.vue'
@@ -22,6 +23,10 @@ import {
 const props = defineProps<{ id: string }>()
 const salao = useSalao()
 const router = useRouter()
+const auth = useAuth()
+const garcons = ref<{ id: string; nome: string }[]>([])
+const passaMesa = computed(() => auth.usuario?.perfil !== 'atendente')
+const minha = computed(() => sessao.value?.garcom?.id === auth.usuario?.id)
 
 const sessao = ref<SessaoDetalhe | null>(null)
 const naoEncontrada = ref(false)
@@ -44,7 +49,7 @@ const chamadosAbertos = computed(() => salao.chamados.filter((c) => c.sessao_id 
 /** Destinos para transferir: mesas livres e balcões (não o ponto atual). */
 const destinosTransferir = computed(() =>
   salao.mesas.filter(
-    (m) => m.id !== sessao.value?.ponto.id && (m.tipo !== 'mesa' || m.situacao === 'livre'),
+    (m) => m.id !== sessao.value?.ponto.id && (m.tipo !== 'mesa' || !m.sessoes.length),
   ),
 )
 /** Contas que podem vir para esta: outras sessões abertas. */
@@ -106,6 +111,24 @@ async function cancelar(motivo: string): Promise<void> {
   if (await fazer(() => post(url, { motivo }))) cancelando.value = null
 }
 
+async function definirGarcom(usuarioId: string | null): Promise<void> {
+  await fazer(() =>
+    api<SessaoDetalhe>(`/atendente/sessoes/${props.id}/garcom`, {
+      method: 'PUT',
+      json: { usuario_id: usuarioId },
+    }),
+  )
+}
+
+async function carregarGarcons(): Promise<void> {
+  if (!passaMesa.value || garcons.value.length) return
+  try {
+    garcons.value = await api<{ id: string; nome: string }[]>('/atendente/garcons')
+  } catch {
+    garcons.value = []
+  }
+}
+
 function abrirDados(): void {
   pessoas.value = sessao.value?.pessoas ?? null
   nome.value = sessao.value?.nome_cliente ?? ''
@@ -165,6 +188,28 @@ const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${N
           Aberta às {{ formatarHora(sessao.aberta_em) }}
           <template v-if="sessao.pessoas"> · {{ sessao.pessoas }} pessoas</template>
           <template v-if="sessao.nome_cliente"> · {{ sessao.nome_cliente }}</template>
+        </p>
+        <p v-if="sessao.ponto.tipo === 'mesa' || sessao.garcom" class="garcom">
+          👤 {{ sessao.garcom ? `Garçom: ${sessao.garcom.nome}` : 'Sem garçom' }}
+          <template v-if="ativa">
+            <button v-if="!minha" type="button" :disabled="ocupado" @click="definirGarcom(auth.usuario!.id)">
+              Assumir mesa
+            </button>
+            <button v-else type="button" :disabled="ocupado" @click="definirGarcom(null)">Soltar</button>
+            <select
+              v-if="passaMesa"
+              :value="sessao.garcom?.id ?? ''"
+              aria-label="Passar a mesa para"
+              @focus="carregarGarcons"
+              @change="definirGarcom(($event.target as HTMLSelectElement).value || null)"
+            >
+              <option value="">Passar para…</option>
+              <option v-if="sessao.garcom" :value="sessao.garcom.id">{{ sessao.garcom.nome }}</option>
+              <template v-for="g in garcons" :key="g.id">
+                <option v-if="g.id !== sessao.garcom?.id" :value="g.id">{{ g.nome }}</option>
+              </template>
+            </select>
+          </template>
         </p>
         <EntregaInfo v-if="sessao.entrega" :entrega="sessao.entrega" />
       </div>
@@ -320,6 +365,17 @@ const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${N
 </template>
 
 <style scoped>
+.garcom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.25rem 0;
+}
+.garcom button,
+.garcom select {
+  min-height: var(--toque-min);
+}
 .topo {
   display: flex;
   justify-content: space-between;

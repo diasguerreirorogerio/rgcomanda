@@ -12,6 +12,7 @@ interface Usuario {
   perfil: PerfilLoja
   ativo: boolean
   ultimo_login: string | null
+  totp_ativo?: boolean
 }
 
 const auth = useAuth()
@@ -64,6 +65,17 @@ async function atualizar(u: Usuario, dados: Partial<Usuario>) {
   }
 }
 
+async function desligar2fa(u: Usuario) {
+  if (!confirm(`Desligar o login em duas etapas de ${u.nome}? Use só se a pessoa perdeu o celular.`)) return
+  erro.value = ''
+  try {
+    await api(`/admin/usuarios/${u.id}/2fa`, { method: 'DELETE' })
+    u.totp_ativo = false
+  } catch (e) {
+    erro.value = mensagem(e)
+  }
+}
+
 function editavel(u: Usuario) {
   return permitidos.value.includes(u.perfil) && u.id !== auth.usuario!.id
 }
@@ -107,6 +119,13 @@ onMounted(carregar)
               {{ u.ativo ? 'Ativo · desativar' : 'Inativo · reativar' }}
             </button>
             <template v-else>{{ u.ativo ? 'Ativo' : 'Inativo' }}</template>
+            <template v-if="u.totp_ativo">
+              <br />
+              <small>🔐 Duas etapas</small>
+              <button v-if="editavel(u)" type="button" class="link" @click="desligar2fa(u)">
+                Desligar duas etapas
+              </button>
+            </template>
           </td>
         </tr>
       </tbody>

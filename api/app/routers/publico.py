@@ -27,6 +27,7 @@ from app.db import get_db
 from app.erros import ErroApi
 from app.models import Loja, Pagamento, Pedido, PontoAtendimento, Sessao
 from app.ratelimit import limitar
+from app.redis import get_redis
 from app.schemas.comum import Dinheiro
 from app.schemas.pedido import PedidoCriado, PedidoEntrada
 from app.services import avaliacoes, cartao, fidelidade, online, pix, promocoes
@@ -173,7 +174,12 @@ def _loja_publica(loja: Loja, ponto: PontoAtendimento | None = None) -> dict[str
         "indisponivel": bool(loja.bloqueio),
         "horario_funcionamento": cfg.get("horario_funcionamento") or None,
         "pix": pix.config_pix(loja)["modo"] if pix.pix_ativo(loja) else None,
-        "cartao_online": cartao.cartao_ativo(loja),
+        # No link de pedido online vale a escolha da tela "Pedido online".
+        "cartao_online": (
+            online.formas_antecipadas(loja)["aceita_cartao"]
+            if ponto is not None and ponto.tipo == "online"
+            else cartao.cartao_ativo(loja)
+        ),
         "pagamento_antecipado": bool(cfg.get("exigir_pagamento_antecipado"))
         and pix.pix_ativo(loja),
         "aceita_pagar_no_caixa": cfg.get("aceitar_pagar_no_caixa", True) is not False,
@@ -612,8 +618,14 @@ async def ver_pix(
 ) -> dict[str, Any]:
     """Status do Pix ou do cartão (o navegador só lê; quem confirma é o
     provedor)."""
-    _, ponto = await _resolver_qr(db, qr_token)
+    loja, ponto = await _resolver_qr(db, qr_token)
     pag = await _pix_do_cliente(db, ponto, x_sessao, pagamento_id, incluir_encerradas=True)
+    if pag.metodo == cartao.METODO and pag.status == "pendente" and pag.psp != "fake":
+        # Na volta do checkout o webhook pode atrasar: consulta o provedor, no
+        # máximo a cada 15 s por pagamento.
+        if await get_redis().set(f"rgcomanda:cartao:consulta:{pag.id}", "1", nx=True, ex=15):
+            await cartao.processar_referencia(db, loja, pag.txid)
+            await db.refresh(pag)
     return _saida_pagamento(pag, get_settings().is_dev)
 
 

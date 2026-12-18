@@ -14,6 +14,7 @@ const props = defineProps<{
 const emit = defineEmits<{ atualizada: [sessao: Sessao] }>()
 
 const telefone = ref('')
+const nascimento = ref('')
 const aceite = ref(false)
 const enviando = ref(false)
 const erro = ref<string | null>(null)
@@ -33,7 +34,7 @@ async function participar(): Promise<void> {
   try {
     const s = await api<Sessao>(`/publico/${encodeURIComponent(props.token)}/fidelidade`, {
       method: 'POST',
-      json: { telefone: telefone.value, aceite: true },
+      json: { telefone: telefone.value, aceite: true, ...(nascimento.value ? { nascimento: nascimento.value } : {}) },
       headers: props.cabecalhos,
     })
     emit('atualizada', s)
@@ -78,6 +79,10 @@ async function participar(): Promise<void> {
           maxlength="20"
           placeholder="(62) 99999-0000"
         />
+      </label>
+      <label v-if="config.aniversario" class="campo">
+        <span>Data de nascimento (opcional, para ganhar um cupom no mês do aniversário)</span>
+        <input v-model="nascimento" type="date" autocomplete="bday" />
       </label>
       <label class="aceite">
         <input v-model="aceite" type="checkbox" />

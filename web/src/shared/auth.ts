@@ -30,6 +30,13 @@ export interface TokenSaida {
   usuario: UsuarioSessao
 }
 
+/** Resposta do login quando a verificação em duas etapas está ligada. */
+export interface Desafio2fa {
+  precisa_2fa: true
+  desafio: string
+  expira_em: string
+}
+
 export const useAuth = defineStore('auth', () => {
   const token = ref<string | null>(null)
   const usuario = ref<UsuarioSessao | null>(null)
@@ -46,10 +53,22 @@ export const useAuth = defineStore('auth', () => {
     usuario.value = null
   }
 
-  async function entrar(loja: string | null, email: string, senha: string) {
-    const t = await api<TokenSaida>('/auth/login', {
+  /** Entra com e-mail e senha. Com duas etapas ligada, devolve o desafio para `confirmar2fa`. */
+  async function entrar(loja: string | null, email: string, senha: string): Promise<Desafio2fa | null> {
+    const t = await api<TokenSaida | Desafio2fa>('/auth/login', {
       method: 'POST',
       json: { loja: loja || null, email, senha },
+    })
+    if ('precisa_2fa' in t) return t
+    aplicar(t)
+    return null
+  }
+
+  /** Segunda etapa: código do app autenticador ou de recuperação. */
+  async function confirmar2fa(desafio: string, codigo: string) {
+    const t = await api<TokenSaida>('/auth/login/2fa', {
+      method: 'POST',
+      json: { desafio, codigo },
     })
     aplicar(t)
   }
@@ -95,6 +114,7 @@ export const useAuth = defineStore('auth', () => {
     usuario,
     autenticado,
     entrar,
+    confirmar2fa,
     renovar,
     sair,
     limpar,

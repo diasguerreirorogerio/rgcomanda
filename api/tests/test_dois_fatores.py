@@ -37,6 +37,7 @@ async def _ligar(client: AsyncClient, h: dict) -> tuple[str, list[str]]:
     assert r.status_code == 200, r.text
     segredo = r.json()["segredo"]
     assert r.json()["uri"].startswith("otpauth://totp/RG%20Comanda%3A")
+    assert r.json()["qr"].startswith("data:image/png;base64,")
     r = await client.post("/api/auth/2fa/ativar", json={"codigo": "000000"}, headers=h)
     if _agora(segredo) != "000000":
         assert r.json()["erro"] == "codigo_invalido"

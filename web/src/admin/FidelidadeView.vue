@@ -3,6 +3,7 @@
 import { onMounted, ref } from 'vue'
 import { api, ErroApi } from '@/shared/api'
 import { formatarDataHora, formatarReais } from '@/shared/formato'
+import AniversarioCard from './AniversarioCard.vue'
 
 interface Config {
   ativo: boolean
@@ -129,6 +130,8 @@ onMounted(carregar)
         <span v-if="ok" class="ok" role="status">{{ ok }}</span>
       </div>
     </form>
+
+    <AniversarioCard />
 
     <h3>Clientes</h3>
     <form class="busca" role="search" @submit.prevent="carregarClientes">

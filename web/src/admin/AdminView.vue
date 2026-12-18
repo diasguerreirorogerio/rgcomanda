@@ -28,6 +28,9 @@ const auth = useAuth()
       <RouterLink :to="{ name: 'admin-estoque' }" class="aba" active-class="ativa">
         Estoque
       </RouterLink>
+      <RouterLink :to="{ name: 'admin-compras' }" class="aba" active-class="ativa">
+        Compras
+      </RouterLink>
       <RouterLink :to="{ name: 'admin-fidelidade' }" class="aba" active-class="ativa">
         Fidelidade
       </RouterLink>
@@ -36,6 +39,12 @@ const auth = useAuth()
       </RouterLink>
       <RouterLink :to="{ name: 'admin-avaliacoes' }" class="aba" active-class="ativa">
         Avaliações
+      </RouterLink>
+      <RouterLink :to="{ name: 'admin-operacao' }" class="aba" active-class="ativa">
+        Reservas e entregas
+      </RouterLink>
+      <RouterLink :to="{ name: 'admin-idiomas' }" class="aba" active-class="ativa">
+        Idiomas
       </RouterLink>
       <RouterLink :to="{ name: 'admin-online' }" class="aba" active-class="ativa">
         Pedido online

@@ -25,7 +25,7 @@ from app.schemas.auth import (
 )
 from app.security import verificar_senha
 from app.services import auth as servico
-from app.services import dois_fatores
+from app.services import dois_fatores, qrcodes
 from app.services.eventos import registrar
 from app.tenancy import Principal, principal_atual
 
@@ -133,7 +133,8 @@ async def iniciar_2fa(
     segredo = dois_fatores.novo_segredo()
     await dois_fatores.guardar_pendente(usuario.id, segredo)
     await db.commit()
-    return {"segredo": segredo, "uri": dois_fatores.uri(segredo, usuario.email)}
+    uri = dois_fatores.uri(segredo, usuario.email)
+    return {"segredo": segredo, "uri": uri, "qr": qrcodes.data_uri_png(uri)}
 
 
 @router.post("/2fa/ativar")

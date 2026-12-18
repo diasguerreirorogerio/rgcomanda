@@ -1,5 +1,6 @@
 """QR Codes dos pontos de atendimento: token, PNG individual e folha A4 em PDF."""
 
+import base64
 import io
 import secrets
 from collections.abc import Sequence
@@ -34,6 +35,13 @@ def _qr_imagem(conteudo: str, box: int = 10) -> Image.Image:
     qr.add_data(conteudo)
     qr.make(fit=True)
     return qr.make_image(fill_color="black", back_color="white").get_image().convert("RGB")
+
+
+def data_uri_png(conteudo: str) -> str:
+    """QR Code como `data:image/png;base64,...`, para mostrar direto na tela."""
+    buf = io.BytesIO()
+    _qr_imagem(conteudo, box=6).save(buf, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
 def png_do_ponto(ponto: PontoAtendimento) -> bytes:

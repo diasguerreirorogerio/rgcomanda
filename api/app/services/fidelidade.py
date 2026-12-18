@@ -39,6 +39,8 @@ def publico(loja: Loja) -> dict[str, Any] | None:
         "pct": str(c["pct"]),
         "validade_dias": c["validade_dias"],
         "resgate_minimo": str(c["resgate_minimo"]),
+        # Com o cupom de aniversário ligado, o cadastro pede a data (opcional).
+        "aniversario": bool((loja.config or {}).get("aniversario", {}).get("ativo")),
     }
 
 
