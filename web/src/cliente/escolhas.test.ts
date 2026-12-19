@@ -35,7 +35,7 @@ describe('escolhas de adicionais', () => {
   it('escolhe texto com contraste sobre a cor da loja', () => {
     expect(corDoTexto('#C2410C')).toBe('#ffffff')
     expect(corDoTexto('#000000')).toBe('#ffffff')
-    expect(corDoTexto('#FDE047')).toBe('#1c1917') // amarelo claro
-    expect(corDoTexto('#ffffff')).toBe('#1c1917')
+    expect(corDoTexto('#FDE047')).toBe('#1d2433') // amarelo claro
+    expect(corDoTexto('#ffffff')).toBe('#1d2433')
   })
 })

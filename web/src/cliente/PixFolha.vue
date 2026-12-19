@@ -86,11 +86,11 @@ const emit = defineEmits<{ fechar: []; simular: []; novo: [] }>()
 .icone {
   font-size: 2.5rem;
   margin: 0;
-  color: #15803d;
+  color: var(--cor-sucesso);
 }
 .ok {
   font-weight: 700;
-  color: #14532d;
+  color: var(--cor-sucesso);
   margin: 0;
 }
 .dica,
@@ -109,7 +109,7 @@ const emit = defineEmits<{ fechar: []; simular: []; novo: [] }>()
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: #16a34a;
+  background: var(--cor-sucesso);
   animation: pulso 1.2s infinite;
 }
 @keyframes pulso {
@@ -126,7 +126,7 @@ const emit = defineEmits<{ fechar: []; simular: []; novo: [] }>()
   border-style: dashed;
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
   margin: 0;
 }
 </style>

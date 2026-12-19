@@ -245,7 +245,7 @@ const sinal = (v: string | null) => (v && Number(v) > 0 ? `+${formatarReais(v)}`
   width: 7rem;
 }
 .info strong {
-  color: #15803d;
+  color: var(--cor-sucesso);
 }
 .botoes {
   display: flex;
@@ -254,12 +254,12 @@ const sinal = (v: string | null) => (v && Number(v) > 0 ? `+${formatarReais(v)}`
   margin-top: 0.5rem;
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
 }
 .painel {
   margin-top: 0.75rem;
-  background: #fff;
+  background: var(--cor-fundo);
   border: 1px solid var(--cor-borda);
   border-radius: var(--raio);
   padding: 0.75rem;
@@ -299,9 +299,9 @@ td {
   font-weight: 700;
 }
 .dif.ok {
-  color: #15803d;
+  color: var(--cor-sucesso);
 }
 .dif.alerta {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 </style>

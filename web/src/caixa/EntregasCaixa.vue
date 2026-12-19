@@ -211,7 +211,7 @@ onMounted(() => {
 <style scoped>
 .entregas {
   margin: 0 0 1rem;
-  border: 1px solid var(--cor-borda, #ddd);
+  border: 1px solid var(--cor-borda);
   border-radius: 8px;
   padding: 0.5rem 0.75rem;
 }
@@ -246,7 +246,7 @@ h3 {
   justify-content: space-between;
   align-items: center;
   padding: 0.5rem 0;
-  border-bottom: 1px solid var(--cor-borda, #eee);
+  border-bottom: 1px solid var(--cor-borda);
 }
 .acoes {
   display: flex;
@@ -268,14 +268,14 @@ th,
 td {
   text-align: left;
   padding: 0.25rem 0.5rem;
-  border-bottom: 1px solid var(--cor-borda, #eee);
+  border-bottom: 1px solid var(--cor-borda);
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
 }
 .ok {
-  color: #15803d;
+  color: var(--cor-sucesso);
 }
 .vazio {
   color: var(--cor-texto-suave);

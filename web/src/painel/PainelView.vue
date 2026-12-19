@@ -390,17 +390,17 @@ onBeforeUnmount(() => {
   color: var(--cor-texto-suave);
 }
 .conexao.conectado span {
-  color: #15803d;
+  color: var(--cor-sucesso);
 }
 .conexao.conectando span {
-  color: #a16207;
+  color: var(--cor-aviso);
 }
 .conexao.desconectado {
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
   margin: 0;
 }
@@ -440,18 +440,18 @@ onBeforeUnmount(() => {
 .cartao {
   background: var(--cor-fundo);
   border: 1px solid var(--cor-borda);
-  border-left: 8px solid #a8a29e;
+  border-left: 8px solid var(--cor-borda-campo);
   border-radius: var(--raio);
   padding: 0.75rem;
   margin-bottom: 0.5rem;
 }
 .cartao.atencao {
-  border-left-color: #eab308;
-  background: #fefce8;
+  border-left-color: var(--cor-aviso-borda);
+  background: var(--cor-aviso-fundo);
 }
 .cartao.atrasado {
-  border-left-color: #dc2626;
-  background: #fef2f2;
+  border-left-color: var(--cor-erro);
+  background: var(--cor-erro-fundo);
 }
 .cartao.novo {
   animation: piscar 1s ease-in-out 3;
@@ -486,10 +486,10 @@ onBeforeUnmount(() => {
   color: var(--cor-texto-suave);
 }
 .selo {
-  color: #7f1d1d;
+  color: var(--cor-erro);
 }
 .atencao .selo {
-  color: #713f12;
+  color: var(--cor-aviso);
 }
 .cliente {
   margin: 0;
@@ -522,8 +522,8 @@ onBeforeUnmount(() => {
 }
 .obs {
   font-weight: 700;
-  color: #7c2d12;
-  background: #ffedd5;
+  color: var(--cor-aviso);
+  background: var(--cor-aviso-fundo);
   border-radius: 6px;
   padding: 0.125rem 0.375rem;
   margin-top: 0.125rem;

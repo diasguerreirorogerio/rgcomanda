@@ -243,7 +243,7 @@ onMounted(carregar)
 
 <style scoped>
 .bloqueada {
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-size: 0.875rem;
 }
 .topo {
@@ -327,10 +327,10 @@ td {
   margin-right: 0.5rem;
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 .ok {
-  color: #15803d;
+  color: var(--cor-sucesso);
 }
 .vazio {
   color: var(--cor-texto-suave);

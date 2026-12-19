@@ -217,8 +217,8 @@ onBeforeUnmount(pararConsulta)
   margin: 0;
   padding: 0.75rem;
   border-radius: var(--raio);
-  background: #fef2f2;
-  color: #991b1b;
+  background: var(--cor-erro-fundo);
+  color: var(--cor-erro);
   font-weight: 600;
 }
 .plano p {
@@ -249,7 +249,7 @@ onBeforeUnmount(pararConsulta)
 }
 img {
   image-rendering: pixelated;
-  background: #fff;
+  background: var(--cor-fundo);
 }
 table {
   width: 100%;
@@ -263,13 +263,13 @@ td {
 }
 .paga,
 .ok {
-  color: #166534;
+  color: var(--cor-sucesso);
 }
 .vencida {
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 </style>

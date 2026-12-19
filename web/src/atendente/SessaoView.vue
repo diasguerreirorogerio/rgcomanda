@@ -394,7 +394,7 @@ h2 {
   color: var(--cor-texto-suave);
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
 }
 .chamados {
@@ -405,7 +405,7 @@ h2 {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: #fef2f2;
+  background: var(--cor-erro-fundo);
   border-radius: var(--raio);
   padding: 0.5rem 0.75rem;
   margin-bottom: 0.375rem;
@@ -413,21 +413,21 @@ h2 {
 }
 .pedido {
   border: 1px solid var(--cor-borda);
-  border-left: 6px solid #a8a29e;
+  border-left: 6px solid var(--cor-borda-campo);
   border-radius: var(--raio);
   padding: 0.75rem;
   margin-bottom: 0.5rem;
 }
 .pedido.aguardando_confirmacao {
-  border-left-color: #d97706;
-  background: #fffbeb;
+  border-left-color: var(--cor-aviso-borda);
+  background: var(--cor-aviso-fundo);
 }
 .pedido.recebido,
 .pedido.em_preparo {
-  border-left-color: #2563eb;
+  border-left-color: var(--cor-primaria);
 }
 .pedido.pronto {
-  border-left-color: #15803d;
+  border-left-color: var(--cor-sucesso);
 }
 .pedido.cancelado {
   opacity: 0.6;
@@ -469,14 +469,14 @@ h2 {
   text-decoration: line-through;
 }
 .motivo {
-  color: #b91c1c !important;
+  color: var(--cor-erro) !important;
 }
 .obs {
   font-style: italic;
 }
 .mini {
   min-width: var(--toque-min);
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 .pedido footer {
   display: flex;

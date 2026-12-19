@@ -113,7 +113,7 @@ onMounted(carregar)
 }
 .avaliacoes li {
   padding: 0.5rem 0;
-  border-bottom: 1px solid var(--cor-borda, #ddd);
+  border-bottom: 1px solid var(--cor-borda);
 }
 .avaliacoes p {
   margin: 0.25rem 0 0;

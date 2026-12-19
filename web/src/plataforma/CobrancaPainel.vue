@@ -450,16 +450,16 @@ td {
   min-height: var(--toque-min);
 }
 .perigo {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 .vencida {
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
 }
 .ok {
-  color: #166534;
+  color: var(--cor-sucesso);
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 </style>

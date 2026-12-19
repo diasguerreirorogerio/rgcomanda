@@ -41,11 +41,11 @@ function telefone(t: string): string {
   display: flex;
   flex-direction: column;
   gap: 0.125rem;
-  border-left: 4px solid #2563eb;
+  border-left: 4px solid var(--cor-primaria);
   padding: 0.25rem 0.5rem;
   margin: 0.25rem 0;
 }
 .entrega-info.retirada {
-  border-left-color: #16a34a;
+  border-left-color: var(--cor-sucesso);
 }
 </style>

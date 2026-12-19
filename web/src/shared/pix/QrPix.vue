@@ -73,7 +73,7 @@ img {
   color: var(--cor-texto-suave);
 }
 .tempo.acabando {
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
 }
 .copia {

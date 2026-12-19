@@ -36,7 +36,7 @@ class Loja(IdMixin, TimestampMixin, Base):
     telefone: Mapped[str | None] = mapped_column(String(20))
     endereco: Mapped[str | None] = mapped_column(String(255))
     logo_url: Mapped[str | None] = mapped_column(String(500))
-    cor_primaria: Mapped[str] = mapped_column(String(7), server_default="#C2410C")
+    cor_primaria: Mapped[str] = mapped_column(String(7), server_default="#1F6FEB")
     fuso: Mapped[str] = mapped_column(String(40), server_default="America/Sao_Paulo")
     ativo: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     # Pedidos pelo QR bloqueados por mensalidade em atraso ("inadimplencia").

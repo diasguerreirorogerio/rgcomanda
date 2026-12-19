@@ -139,7 +139,7 @@ h2 {
   color: var(--cor-texto-suave);
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
 }
 .lista {
@@ -153,19 +153,19 @@ h2 {
   gap: 0.75rem;
   padding: 0.75rem;
   border: 1px solid var(--cor-borda);
-  border-left: 6px solid #a8a29e;
+  border-left: 6px solid var(--cor-borda-campo);
   border-radius: var(--raio);
   margin-bottom: 0.5rem;
 }
 .linha.aguardando {
-  border-left-color: #d97706;
+  border-left-color: var(--cor-aviso-borda);
 }
 .linha.garcom {
-  border-left-color: #2563eb;
+  border-left-color: var(--cor-primaria);
 }
 .linha.conta,
 .linha.pronto {
-  border-left-color: #15803d;
+  border-left-color: var(--cor-sucesso);
 }
 .linha > div:first-child {
   display: flex;

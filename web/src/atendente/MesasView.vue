@@ -151,29 +151,29 @@ h2 small {
   min-height: 6.5rem;
   padding: 0.75rem;
   border: 1px solid var(--cor-borda);
-  border-top: 6px solid #d6d3d1;
+  border-top: 6px solid var(--cor-borda-campo);
   border-radius: var(--raio);
   color: var(--cor-texto);
   text-decoration: none;
-  background: #fff;
+  background: var(--cor-fundo);
 }
 .mesa strong {
   font-size: 1.0625rem;
 }
 .mesa.ocupada {
-  border-top-color: #2563eb;
+  border-top-color: var(--cor-primaria);
 }
 .mesa.reservada {
-  border-top-color: #a16207;
-  background: #fefce8;
+  border-top-color: var(--cor-aviso-borda);
+  background: var(--cor-aviso-fundo);
 }
 .mesa.conta {
-  border-top-color: #15803d;
-  background: #f0fdf4;
+  border-top-color: var(--cor-sucesso);
+  background: var(--cor-sucesso-fundo);
 }
 .mesa.chamado {
-  border-top-color: #b91c1c;
-  background: #fef2f2;
+  border-top-color: var(--cor-erro);
+  background: var(--cor-erro-fundo);
 }
 .situacao {
   font-size: 0.875rem;
@@ -192,8 +192,8 @@ h2 small {
   background: var(--cor-fundo-suave);
 }
 .marca.alerta {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--cor-aviso-fundo);
+  color: var(--cor-aviso);
 }
 .balcao {
   margin-top: 1rem;

@@ -156,7 +156,7 @@ header {
   font-size: 0.875rem;
 }
 .erro {
-  color: var(--cor-erro, #b91c1c);
+  color: var(--cor-erro);
 }
 .aviso {
   text-align: center;

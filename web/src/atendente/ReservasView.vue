@@ -199,7 +199,7 @@ button {
   display: grid;
   gap: 0.5rem;
   padding: 0.75rem 0;
-  border-bottom: 1px solid var(--cor-borda, #eee);
+  border-bottom: 1px solid var(--cor-borda);
 }
 .lista li.cancelada,
 .lista li.nao_veio,
@@ -216,7 +216,7 @@ button {
   gap: 0.5rem;
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
 }
 .dica,

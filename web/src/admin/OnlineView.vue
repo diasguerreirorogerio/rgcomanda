@@ -258,7 +258,7 @@ fieldset {
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
-  background: #eff6ff;
+  background: var(--cor-primaria-fundo);
   border-radius: var(--raio);
   padding: 0.75rem;
 }
@@ -306,13 +306,13 @@ fieldset {
   color: var(--cor-texto-suave);
 }
 .aviso {
-  color: #92400e;
+  color: var(--cor-aviso);
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 .ok {
-  color: #166534;
+  color: var(--cor-sucesso);
 }
 .acoes {
   display: flex;

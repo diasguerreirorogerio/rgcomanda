@@ -272,12 +272,12 @@ onMounted(carregar)
   color: var(--cor-texto-suave);
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
 }
 .aviso {
-  background: #dcfce7;
-  color: #14532d;
+  background: var(--cor-sucesso-fundo);
+  color: var(--cor-sucesso);
   padding: 0.5rem 0.75rem;
   border-radius: var(--raio);
 }

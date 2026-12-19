@@ -186,6 +186,6 @@ label {
 }
 .erro {
   margin: 0;
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 </style>

@@ -73,16 +73,16 @@ async function enviar(): Promise<void> {
   min-height: 44px;
   background: none;
   border: none;
-  color: #d1d5db;
+  color: var(--cor-borda);
 }
 .estrelas button.marcada {
-  color: #f59e0b;
+  color: var(--cor-aviso-borda);
 }
 textarea {
   width: 100%;
   margin: 0.5rem 0;
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 </style>

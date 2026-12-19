@@ -1064,7 +1064,7 @@ onBeforeUnmount(() => {
 }
 .encerrada .icone {
   font-size: 3rem;
-  color: #166534;
+  color: var(--cor-sucesso);
   margin: 0;
 }
 .encerrada h2 {
@@ -1111,7 +1111,7 @@ onBeforeUnmount(() => {
 }
 .chamar {
   background: rgb(255 255 255 / 92%);
-  color: #1c1917;
+  color: var(--cor-texto);
   border: 0;
   font-weight: 600;
   white-space: nowrap;
@@ -1120,23 +1120,23 @@ onBeforeUnmount(() => {
   margin: 0.75rem 1rem 0;
   padding: 0.75rem 1rem;
   border-radius: var(--raio);
-  background: #dcfce7;
-  color: #14532d;
+  background: var(--cor-sucesso-fundo);
+  color: var(--cor-sucesso);
   font-weight: 700;
   font-size: 1.0625rem;
   cursor: pointer;
 }
 .erro-chamado {
   margin: 0.75rem 1rem 0;
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
 }
 .conta-paga {
   margin: 0.75rem 1rem 0;
   padding: 0.6rem 0.8rem;
   border-radius: 8px;
-  background: #ecfdf5;
-  color: #065f46;
+  background: var(--cor-sucesso-fundo);
+  color: var(--cor-sucesso);
   font-weight: 600;
 }
 .acoes-conta {
@@ -1163,7 +1163,7 @@ onBeforeUnmount(() => {
   height: 56px;
   border-radius: 12px;
   object-fit: cover;
-  background: #fff;
+  background: var(--cor-fundo);
 }
 .aviso-fechada,
 .boas-vindas {
@@ -1173,8 +1173,8 @@ onBeforeUnmount(() => {
   background: var(--cor-fundo-suave);
 }
 .aviso-fechada {
-  background: #fef9c3;
-  color: #713f12;
+  background: var(--cor-aviso-fundo);
+  color: var(--cor-aviso);
   font-weight: 600;
 }
 .abas {
@@ -1348,7 +1348,7 @@ h2 {
 .icone {
   font-size: 2.5rem;
   margin: 0;
-  color: #15803d;
+  color: var(--cor-sucesso);
 }
 .idioma select {
   min-height: var(--toque-min);
@@ -1356,9 +1356,9 @@ h2 {
 .cartao-status {
   margin: 0.75rem 1rem;
   padding: 0.75rem 1rem;
-  border: 1px solid var(--cor-borda, #ddd);
+  border: 1px solid var(--cor-borda);
   border-radius: var(--raio, 8px);
-  background: var(--cor-fundo-suave, #f8fafc);
+  background: var(--cor-fundo-suave);
 }
 .cartao-status p {
   margin: 0 0 0.5rem;
@@ -1375,8 +1375,8 @@ h2 {
   margin-top: 1rem;
   padding: 0.75rem;
   border-radius: var(--raio);
-  background: #fef9c3;
-  color: #713f12;
+  background: var(--cor-aviso-fundo);
+  color: var(--cor-aviso);
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
@@ -1402,7 +1402,7 @@ h2 {
   min-width: 72px;
 }
 .erro-parte {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 .rodape-cliente {
   margin-top: auto;

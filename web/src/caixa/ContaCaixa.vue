@@ -753,7 +753,7 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
   gap: 0.25rem;
 }
 .pix-aguardando {
-  border: 2px solid #16a34a;
+  border: 2px solid var(--cor-sucesso);
   border-radius: var(--raio);
   padding: 0.75rem;
   margin-bottom: 1rem;
@@ -796,11 +796,11 @@ h3 {
   font-size: 0.875rem;
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
 }
 .aviso {
-  background: #fef3c7;
+  background: var(--cor-aviso-fundo);
   padding: 0.75rem;
   border-radius: var(--raio);
   font-weight: 600;
@@ -923,9 +923,9 @@ h3 {
   flex-direction: column;
 }
 .perigo {
-  background: #b91c1c;
+  background: var(--cor-erro);
   color: #fff;
-  border-color: #b91c1c;
+  border-color: var(--cor-erro);
 }
 .receber {
   border: 1px solid var(--cor-borda);
@@ -1007,7 +1007,7 @@ h3 {
   font-size: 1.125rem;
 }
 .troco.destaque {
-  background: #dcfce7;
+  background: var(--cor-sucesso-fundo);
   padding: 0.75rem;
   border-radius: var(--raio);
   font-weight: 700;

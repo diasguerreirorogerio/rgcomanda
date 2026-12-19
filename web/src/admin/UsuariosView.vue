@@ -178,6 +178,6 @@ onMounted(carregar)
   margin: 0;
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 </style>

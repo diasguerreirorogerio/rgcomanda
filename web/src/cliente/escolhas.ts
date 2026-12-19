@@ -37,7 +37,7 @@ export function alternar(g: Grupo, atuais: string[], opcaoId: string): string[] 
 }
 
 /** Contraste: texto branco ou escuro sobre a cor da loja (WCAG). */
-export function corDoTexto(hex: string): '#ffffff' | '#1c1917' {
+export function corDoTexto(hex: string): '#ffffff' | '#1d2433' {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex)
   if (!m) return '#ffffff'
   const n = parseInt(m[1], 16)
@@ -47,5 +47,5 @@ export function corDoTexto(hex: string): '#ffffff' | '#1c1917' {
   }
   const l = 0.2126 * canal((n >> 16) & 255) + 0.7152 * canal((n >> 8) & 255) + 0.0722 * canal(n & 255)
   // contraste com branco = 1.05 / (l + 0.05); com escuro ≈ (l + 0.05) / 0.06
-  return 1.05 / (l + 0.05) >= (l + 0.05) / 0.0588 ? '#ffffff' : '#1c1917'
+  return 1.05 / (l + 0.05) >= (l + 0.05) / 0.0588 ? '#ffffff' : '#1d2433'
 }

@@ -138,7 +138,7 @@ h3 {
   margin: 0.25rem 0;
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 button {
   min-height: 44px;

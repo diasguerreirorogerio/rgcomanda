@@ -329,6 +329,6 @@ td {
   color: var(--cor-texto-suave);
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 </style>

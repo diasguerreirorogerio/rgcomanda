@@ -187,11 +187,11 @@ button {
   gap: 0.5rem;
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
 }
 .ok {
-  color: #15803d;
+  color: var(--cor-sucesso);
 }
 .dica {
   font-size: 0.875rem;

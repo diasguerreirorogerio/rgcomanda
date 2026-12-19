@@ -73,7 +73,7 @@ Resposta de login/refresh:
   "expira_em": "2026-12-08T21:30:00Z",
   "usuario": {
     "id": "…", "nome": "Dona Maria", "email": "dono@…", "perfil": "dono",
-    "loja": { "id": "…", "nome": "Padaria Pão Quente", "slug": "pao-quente", "cor_primaria": "#C2410C", "logo_url": null }
+    "loja": { "id": "…", "nome": "Padaria Pão Quente", "slug": "pao-quente", "cor_primaria": "#1F6FEB", "logo_url": null }
   }
 }
 ```
@@ -157,7 +157,7 @@ O mesmo conteúdo sai em `GET /api/publico/{qr_token}/cardapio`.
 
 ```json
 {
-  "loja": { "nome": "…", "slug": "…", "logo_url": null, "cor_primaria": "#C2410C", "fuso": "America/Sao_Paulo", "mensagem_boas_vindas": null },
+  "loja": { "nome": "…", "slug": "…", "logo_url": null, "cor_primaria": "#1F6FEB", "fuso": "America/Sao_Paulo", "mensagem_boas_vindas": null },
   "categorias": [{
     "id": "…", "nome": "Café da manhã",
     "horario_disponivel": { "inicio": "06:00", "fim": "11:00", "dias": null },

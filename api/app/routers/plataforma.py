@@ -139,7 +139,7 @@ class DadosLoja(BaseModel):
     cnpj: str | None = Field(default=None, max_length=18)
     telefone: str | None = Field(default=None, max_length=20)
     endereco: str | None = Field(default=None, max_length=255)
-    cor_primaria: str = "#C2410C"
+    cor_primaria: str = "#1F6FEB"
     plano: Plano = "free"
 
     @field_validator("nome")

@@ -270,7 +270,7 @@ h2 {
   padding: 0.5rem 0.75rem;
 }
 .grupo.com-problema {
-  border: 2px solid #b91c1c;
+  border: 2px solid var(--cor-erro);
 }
 legend {
   display: flex;
@@ -314,10 +314,10 @@ textarea {
   font: inherit;
   padding: 0.5rem 0.75rem;
   border-radius: var(--raio);
-  border: 1px solid #a8a29e;
+  border: 1px solid var(--cor-borda-campo);
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
   margin: 0.25rem 0;
   font-weight: 600;
 }

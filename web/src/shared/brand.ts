@@ -6,11 +6,13 @@ export const BRAND = {
   produto: 'RG Comanda',
   empresa: 'RG Connect',
   logo: '/icone.svg',
+  /** Mesma paleta do painel do RG Connect (ver shared/estilo.css). */
   cores: {
-    primaria: '#C2410C',
-    primariaEscura: '#9A3412',
+    primaria: '#1F6FEB',
+    primariaEscura: '#1858C4',
     fundo: '#FFFFFF',
-    texto: '#1C1917',
+    fundoSuave: '#F4F6F9',
+    texto: '#1D2433',
   },
 } as const
 

@@ -1,11 +1,30 @@
 :root {
-  --cor-primaria: #c2410c;
-  --cor-primaria-escura: #9a3412;
-  --cor-texto: #1c1917;
-  --cor-texto-suave: #57534e;
+  /* Paleta do RG Connect (painel: panel/public/static/style.css), para os dois
+     sistemas parecerem da mesma família. Os valores também estão em
+     shared/brand.ts; mude nos dois lugares. */
+  --cor-primaria: #1f6feb;
+  --cor-primaria-escura: #1858c4;
+  --cor-primaria-fundo: #ddf4ff;
+  --cor-sobre-primaria: #ffffff;
+  --cor-texto: #1d2433;
+  --cor-texto-suave: #5f6b7d;
   --cor-fundo: #ffffff;
-  --cor-fundo-suave: #f5f5f4;
-  --cor-borda: #e7e5e4;
+  --cor-fundo-suave: #f4f6f9;
+  --cor-borda: #dde3ea;
+  /* borda de campos e cartões: mais escura que --cor-borda para ter 3:1 */
+  --cor-borda-campo: #8c959f;
+  --cor-sucesso: #1a7f37;
+  --cor-sucesso-fundo: #dafbe1;
+  --cor-erro: #cf222e;
+  --cor-erro-fundo: #ffebe9;
+  --cor-aviso: #9a6700;
+  --cor-aviso-fundo: #fff8c5;
+  --cor-aviso-borda: #bf8700;
+  /* painel de senhas na TV: o tema escuro do RG Connect */
+  --tv-fundo: #0f141b;
+  --tv-texto: #e6edf3;
+  --tv-prontos: #1a7f37;
+  --tv-destaque: #fff8c5;
   --raio: 12px;
   --toque-min: 44px;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -57,7 +76,7 @@ select {
   min-height: var(--toque-min);
   padding: 0 0.75rem;
   border-radius: var(--raio);
-  border: 1px solid #a8a29e;
+  border: 1px solid var(--cor-borda-campo);
   font: inherit;
   background: var(--cor-fundo);
   color: var(--cor-texto);
@@ -66,7 +85,7 @@ select {
 button.primario {
   background: var(--cor-primaria);
   border-color: var(--cor-primaria);
-  color: var(--cor-sobre-primaria, #fff);
+  color: var(--cor-sobre-primaria);
   font-weight: 600;
 }
 

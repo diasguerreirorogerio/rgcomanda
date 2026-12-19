@@ -365,7 +365,7 @@ function enviar(): void {
   border-bottom: 1px solid var(--cor-borda);
 }
 .item.com-erro {
-  border: 2px solid #b91c1c;
+  border: 2px solid var(--cor-erro);
   border-radius: var(--raio);
   padding: 0.75rem;
   margin: 0.5rem 0;
@@ -404,10 +404,10 @@ textarea {
   font: inherit;
   padding: 0.5rem 0.75rem;
   border-radius: var(--raio);
-  border: 1px solid #a8a29e;
+  border: 1px solid var(--cor-borda-campo);
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
   margin: 0.25rem 0;
 }

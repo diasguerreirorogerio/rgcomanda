@@ -344,7 +344,7 @@ textarea {
   font: inherit;
   padding: 0.5rem 0.75rem;
   border-radius: var(--raio);
-  border: 1px solid #a8a29e;
+  border: 1px solid var(--cor-borda-campo);
 }
 fieldset {
   border: 1px solid var(--cor-borda);
@@ -370,7 +370,7 @@ fieldset {
   gap: 0.5rem;
 }
 .perigo {
-  color: #b91c1c;
+  color: var(--cor-erro);
   margin-right: auto;
 }
 .foto {
@@ -403,7 +403,7 @@ fieldset {
   margin: 0;
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 small {
   color: var(--cor-texto-suave);
