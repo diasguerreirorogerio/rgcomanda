@@ -29,7 +29,7 @@ LOJA_EXEMPLO = {
     "slug": "pao-quente",
     "telefone": "(11) 4000-0000",
     "endereco": "Rua das Flores, 123, São Paulo/SP",
-    "cor_primaria": "#C2410C",
+    "cor_primaria": "#1F6FEB",
     "fuso": "America/Sao_Paulo",
     "plano": "free",
 }
