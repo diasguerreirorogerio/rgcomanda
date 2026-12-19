@@ -236,13 +236,13 @@ async function ordenarOpcoes(g: Grupo, ids: string[]) {
   clip: rect(0 0 0 0);
 }
 .perigo {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 .suave {
   color: var(--cor-texto-suave);
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 h3 {
   margin-top: 0;

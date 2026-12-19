@@ -502,14 +502,14 @@ label {
   vertical-align: middle;
 }
 .tabela tr.baixo td:first-child {
-  border-left: 4px solid #d97706;
+  border-left: 4px solid var(--cor-aviso-borda);
 }
 .tabela tr.inativo {
   color: var(--cor-texto-suave);
 }
 .selo {
-  background: #fef3c7;
-  color: #78350f;
+  background: var(--cor-aviso-fundo);
+  color: var(--cor-aviso);
   border-radius: 999px;
   padding: 0 0.5rem;
   margin-left: 0.25rem;
@@ -574,7 +574,7 @@ label {
   z-index: 30;
 }
 .dialogo {
-  background: var(--cor-fundo, #fff);
+  background: var(--cor-fundo);
   border-radius: var(--raio);
   padding: 1.25rem;
   width: min(420px, 92vw);
@@ -593,15 +593,15 @@ label {
   color: var(--cor-texto-suave);
 }
 .aviso {
-  background: #fef3c7;
-  color: #78350f;
+  background: var(--cor-aviso-fundo);
+  color: var(--cor-aviso);
   padding: 0.5rem 0.75rem;
   border-radius: var(--raio);
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 .ok {
-  color: #166534;
+  color: var(--cor-sucesso);
 }
 </style>

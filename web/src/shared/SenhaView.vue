@@ -187,7 +187,7 @@ label {
 }
 .dica {
   margin: 0;
-  color: var(--cor-texto-suave, #555);
+  color: var(--cor-texto-suave);
 }
 .voltar {
   justify-self: center;
@@ -205,7 +205,7 @@ label {
 }
 .erro {
   margin: 0;
-  color: #b91c1c;
+  color: var(--cor-erro);
   max-width: 360px;
 }
 </style>

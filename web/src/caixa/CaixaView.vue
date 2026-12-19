@@ -191,14 +191,14 @@ aside input {
   color: var(--cor-texto-suave);
 }
 .conexao.conectado span {
-  color: #15803d;
+  color: var(--cor-sucesso);
 }
 .conexao.desconectado {
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
 }
 .vazio {
@@ -217,11 +217,11 @@ aside input {
   text-align: left;
   padding: 0.5rem 0.75rem;
   margin-bottom: 0.375rem;
-  border-left: 5px solid #2563eb;
+  border-left: 5px solid var(--cor-primaria);
 }
 .item.pedida {
-  border-left-color: #15803d;
-  background: #f0fdf4;
+  border-left-color: var(--cor-sucesso);
+  background: var(--cor-sucesso-fundo);
 }
 .item.ativa {
   outline: 2px solid var(--cor-primaria);
@@ -239,7 +239,7 @@ small {
   font-size: 0.8125rem;
 }
 .ok {
-  background: #dcfce7;
+  background: var(--cor-sucesso-fundo);
   padding: 1rem;
   border-radius: var(--raio);
   font-weight: 600;

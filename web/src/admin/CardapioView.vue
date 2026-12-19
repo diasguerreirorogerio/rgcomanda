@@ -373,12 +373,12 @@ h3 {
   text-decoration: line-through;
 }
 .perigo {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 .suave {
   color: var(--cor-texto-suave);
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 </style>

@@ -417,14 +417,14 @@ fieldset {
   align-items: center;
 }
 .ok {
-  color: #15803d;
+  color: var(--cor-sucesso);
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 .aviso {
-  background: #fef9c3;
-  color: #713f12;
+  background: var(--cor-aviso-fundo);
+  color: var(--cor-aviso);
   padding: 0.5rem 0.75rem;
   border-radius: var(--raio);
   margin: 0;
@@ -438,11 +438,11 @@ code {
   word-break: break-all;
 }
 .teste {
-  border: 1px solid #16a34a;
+  border: 1px solid var(--cor-sucesso);
   border-radius: var(--raio);
   padding: 0.75rem;
 }
 .teste.falhou {
-  border-color: #b91c1c;
+  border-color: var(--cor-erro);
 }
 </style>

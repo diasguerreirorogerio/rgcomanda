@@ -6,7 +6,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api, ErroApi } from '@/shared/api'
-import { RODAPE } from '@/shared/brand'
+import { BRAND, RODAPE } from '@/shared/brand'
 import { frase, novosProntos, numeroSenha, type PainelSenhas, type Senha } from './senhas'
 
 const props = defineProps<{ token: string }>()
@@ -20,7 +20,7 @@ let anteriores: Senha[] | null = null
 let timer: ReturnType<typeof setInterval> | null = null
 let timerDestaque: ReturnType<typeof setTimeout> | null = null
 
-const cor = computed(() => painel.value?.loja.cor_primaria || '#1d4ed8')
+const cor = computed(() => painel.value?.loja.cor_primaria || BRAND.cores.primaria)
 
 function falar(texto: string): void {
   if (!somLiberado.value || !('speechSynthesis' in window)) return
@@ -109,8 +109,8 @@ onBeforeUnmount(() => {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  background: #0f172a;
-  color: #f8fafc;
+  background: var(--tv-fundo);
+  color: var(--tv-texto);
   font-size: clamp(1rem, 2vw, 2rem);
 }
 header {
@@ -141,7 +141,8 @@ main {
   padding: 1rem 2rem;
 }
 .prontos {
-  background: #14532d;
+  background: var(--tv-prontos);
+  color: #fff;
 }
 h2 {
   margin: 0 0 1rem;
@@ -168,7 +169,7 @@ li small {
 }
 .prontos li.destaque {
   animation: pisca 1s ease-in-out 6;
-  color: #fde047;
+  color: var(--tv-destaque);
 }
 @keyframes pisca {
   50% {

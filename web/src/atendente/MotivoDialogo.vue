@@ -48,7 +48,7 @@ onMounted(() => nextTick(() => campo.value?.focus()))
   z-index: 40;
 }
 .caixa {
-  background: #fff;
+  background: var(--cor-fundo);
   width: min(32rem, 100%);
   border-radius: 1rem 1rem 0 0;
   padding: 1rem;
@@ -88,9 +88,9 @@ textarea {
   gap: 0.5rem;
 }
 .perigo {
-  background: #b91c1c;
+  background: var(--cor-erro);
   color: #fff;
-  border-color: #b91c1c;
+  border-color: var(--cor-erro);
   font-weight: 600;
 }
 </style>

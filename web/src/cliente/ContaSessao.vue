@@ -83,13 +83,13 @@ const emit = defineEmits<{ atualizar: [] }>()
 
 <style scoped>
 .entrega {
-  background: var(--cor-superficie, #f5f5f5);
+  background: var(--cor-fundo-suave);
   border-radius: var(--raio);
   padding: 0.5rem 0.75rem;
   margin: 0.5rem 0;
 }
 .totais .pago {
-  color: #166534;
+  color: var(--cor-sucesso);
 }
 .totais .falta {
   font-weight: 700;
@@ -128,17 +128,17 @@ const emit = defineEmits<{ atualizar: [] }>()
 }
 .status.pronto,
 .status.entregue {
-  background: #dcfce7;
-  color: #14532d;
+  background: var(--cor-sucesso-fundo);
+  color: var(--cor-sucesso);
 }
 .status.aguardando_confirmacao,
 .status.aguardando_pagamento {
-  background: #fef9c3;
-  color: #713f12;
+  background: var(--cor-aviso-fundo);
+  color: var(--cor-aviso);
 }
 .status.cancelado {
-  background: #fee2e2;
-  color: #7f1d1d;
+  background: var(--cor-erro-fundo);
+  color: var(--cor-erro);
 }
 .pedido ul {
   list-style: none;

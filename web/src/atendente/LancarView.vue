@@ -229,8 +229,8 @@ onMounted(async () => {
 
 <style scoped>
 .aviso-offline {
-  background: #fef3c7;
-  color: #78350f;
+  background: var(--cor-aviso-fundo);
+  color: var(--cor-aviso);
   border-radius: var(--raio);
   padding: 0.5rem 0.75rem;
 }
@@ -247,7 +247,7 @@ h3 small {
   color: var(--cor-texto-suave);
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
 }
 .vazio {
@@ -292,7 +292,7 @@ h3 small {
 }
 .indisponivel {
   font-size: 0.75rem;
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
 }
 .preco {
@@ -302,7 +302,7 @@ h3 small {
   position: sticky;
   bottom: 0;
   padding: 0.5rem 0;
-  background: #fff;
+  background: var(--cor-fundo);
 }
 .barra button {
   width: 100%;
@@ -317,7 +317,7 @@ h3 small {
   z-index: 40;
 }
 .confirmacao {
-  background: #fff;
+  background: var(--cor-fundo);
   border-radius: 1rem;
   padding: 1.25rem;
   width: min(24rem, 92%);

@@ -536,7 +536,7 @@ onMounted(carregarBase)
   margin-bottom: 0.75rem;
 }
 .vencida td:first-child {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 .inativo {
   opacity: 0.6;

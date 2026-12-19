@@ -107,8 +107,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .fila {
-  background: #e0f2fe;
-  color: #0c4a6e;
+  background: var(--cor-primaria-fundo);
+  color: var(--cor-primaria-escura);
   border-radius: var(--raio);
   padding: 0.25rem 0.75rem;
 }
@@ -120,8 +120,8 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   align-items: center;
   gap: 0.5rem;
-  background: #fef3c7;
-  color: #78350f;
+  background: var(--cor-aviso-fundo);
+  color: var(--cor-aviso);
   border-radius: var(--raio);
   padding: 0.5rem 0.75rem;
 }
@@ -141,7 +141,7 @@ onBeforeUnmount(() => {
   color: var(--cor-primaria-escura);
 }
 .selo {
-  background: #b91c1c;
+  background: var(--cor-erro);
   color: #fff;
   border-radius: 999px;
   min-width: 1.5rem;
@@ -157,10 +157,10 @@ onBeforeUnmount(() => {
   color: var(--cor-texto-suave);
 }
 .conexao.conectado span {
-  color: #15803d;
+  color: var(--cor-sucesso);
 }
 .conexao.desconectado {
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
 }
 .som {
@@ -174,7 +174,7 @@ onBeforeUnmount(() => {
   clip: rect(0 0 0 0);
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
   font-weight: 600;
 }
 </style>

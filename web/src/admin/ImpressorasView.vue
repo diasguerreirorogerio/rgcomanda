@@ -234,8 +234,8 @@ fieldset {
   border-radius: var(--raio);
 }
 .token {
-  background: #ecfdf5;
-  border: 1px solid #10b981;
+  background: var(--cor-sucesso-fundo);
+  border: 1px solid var(--cor-sucesso);
   border-radius: var(--raio);
   padding: 0.75rem 1rem;
   margin: 1rem 0;
@@ -243,7 +243,7 @@ fieldset {
 .token code {
   display: block;
   word-break: break-all;
-  background: #fff;
+  background: var(--cor-fundo);
   padding: 0.5rem;
   border-radius: 4px;
   margin: 0.25rem 0 0.5rem;
@@ -271,7 +271,7 @@ fieldset {
   color: var(--cor-texto-suave);
 }
 .estado.on {
-  color: #166534;
+  color: var(--cor-sucesso);
   font-weight: 600;
 }
 .setores {
@@ -289,6 +289,6 @@ fieldset {
   color: var(--cor-texto-suave);
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 </style>

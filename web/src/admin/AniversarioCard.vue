@@ -134,9 +134,9 @@ label {
   color: var(--cor-texto-suave);
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 .ok {
-  color: #166534;
+  color: var(--cor-sucesso);
 }
 </style>

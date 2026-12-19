@@ -82,6 +82,6 @@ async function enviar(valor: string | null): Promise<void> {
   min-height: 44px;
 }
 .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 </style>
