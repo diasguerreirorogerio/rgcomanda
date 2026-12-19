@@ -20,7 +20,7 @@ export default defineConfig({
         description: `${BRAND.produto} · uma solução ${BRAND.empresa}`,
         lang: 'pt-BR',
         theme_color: BRAND.cores.primaria,
-        background_color: '#FFFFFF',
+        background_color: BRAND.cores.fundoSuave,
         display: 'standalone',
         start_url: '/atendente',
         icons: [
