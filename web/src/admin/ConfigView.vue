@@ -11,6 +11,7 @@ interface Config {
   exigir_pagamento_antecipado: boolean
   aceitar_pagar_no_caixa: boolean
   taxa_servico_pct: string
+  comissao_pct?: string
   exigir_confirmacao_primeiro_pedido: boolean
   fechar_conta_paga_auto: boolean
   sem_preparo_ja_entregue: boolean
@@ -50,6 +51,7 @@ const okGeral = ref('')
 const okPix = ref('')
 const salvando = ref(false)
 const taxaTexto = ref('')
+const comissaoTexto = ref('')
 const temHorario = ref(false)
 const horario = ref({ inicio: '07:00', fim: '22:00', dias: [0, 1, 2, 3, 4, 5, 6] as number[] })
 const segredos = ref<Record<string, string>>({})
@@ -70,6 +72,7 @@ function mensagem(e: unknown): string {
 function aplicar(c: Config): void {
   cfg.value = c
   taxaTexto.value = paraTexto(c.taxa_servico_pct)
+  comissaoTexto.value = paraTexto(c.comissao_pct ?? '0')
   temHorario.value = !!c.horario_funcionamento
   if (c.horario_funcionamento) {
     horario.value = {
@@ -105,6 +108,11 @@ async function salvarGeral(): Promise<void> {
     erro.value = 'Taxa de serviço inválida.'
     return
   }
+  const comissao = paraDecimal(comissaoTexto.value || '0')
+  if (comissao === null) {
+    erro.value = 'Comissão inválida.'
+    return
+  }
   salvando.value = true
   try {
     const { pix_ativo: _, ...resto } = cfg.value
@@ -114,6 +122,7 @@ async function salvarGeral(): Promise<void> {
       json: {
         ...resto,
         taxa_servico_pct: taxa,
+        comissao_pct: comissao,
         horario_funcionamento: temHorario.value
           ? { inicio: horario.value.inicio, fim: horario.value.fim, dias }
           : null,
@@ -218,6 +227,11 @@ onMounted(carregar)
       <label>
         Taxa de serviço (%)
         <input v-model="taxaTexto" inputmode="decimal" name="taxa" />
+      </label>
+      <label>
+        Comissão do garçom (%)
+        <input v-model="comissaoTexto" inputmode="decimal" name="comissao" />
+        <small>Vale para quem não tem percentual próprio em Usuários.</small>
       </label>
       <label>
         Cozinha: alerta amarelo (min)

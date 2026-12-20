@@ -1,6 +1,7 @@
 import re
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -22,6 +23,8 @@ class UsuarioCriar(BaseModel):
     email: str = Field(max_length=254)
     senha: str = Field(min_length=8, max_length=200)
     perfil: PerfilLoja
+    # Comissão do garçom (vazio: usa a da loja).
+    comissao_percentual: Decimal | None = Field(default=None, ge=0, le=50, decimal_places=2)
 
     _email = field_validator("email")(normalizar_email)
 
@@ -32,6 +35,8 @@ class UsuarioAtualizar(BaseModel):
     senha: str | None = Field(default=None, min_length=8, max_length=200)
     perfil: PerfilLoja | None = None
     ativo: bool | None = None
+    # Enviar `null` volta a usar a comissão da loja; não enviar mantém.
+    comissao_percentual: Decimal | None = Field(default=None, ge=0, le=50, decimal_places=2)
 
     @field_validator("email")
     @classmethod
@@ -48,5 +53,6 @@ class UsuarioSaida(BaseModel):
     perfil: str
     ativo: bool
     totp_ativo: bool = False
+    comissao_percentual: Decimal | None = None
     ultimo_login: datetime | None
     criado_em: datetime

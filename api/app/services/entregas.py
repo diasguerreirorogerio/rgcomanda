@@ -6,6 +6,7 @@ ou, sem ela, a taxa de entrega cobrada do cliente. No acerto, a loja paga as
 entregas concluídas e ainda não acertadas daquele dia.
 """
 
+import secrets
 import uuid
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -78,7 +79,18 @@ def saida(e: Entrega, entregador: Entregador | None, sessao: Sessao | None) -> d
         "acertada_em": e.acertada_em.isoformat() if e.acertada_em else None,
         "entregador": {"id": str(entregador.id), "nome": entregador.nome} if entregador else None,
         "sessao": _resumo_sessao(sessao) if sessao else None,
+        "rastreio_url": _url("acompanhar", e.rastreio_token),
+        "entregador_url": _url("entregador", e.entregador_token),
+        "posicao_em": e.posicao_em.isoformat() if e.posicao_em else None,
     }
+
+
+def _url(caminho: str, token: str | None) -> str | None:
+    from app.config import get_settings
+
+    if not token:
+        return None
+    return f"{get_settings().public_base_url.rstrip('/')}/{caminho}/{token}"
 
 
 async def obter_entregador(
@@ -152,6 +164,9 @@ async def atribuir(
         atual.entregador_id = entregador.id
         atual.taxa = taxa
         atual.atribuida_por = usuario_id
+        # O link do entregador anterior para de valer; o do cliente continua.
+        atual.entregador_token = secrets.token_urlsafe(24)
+        atual.rastreio_token = atual.rastreio_token or secrets.token_urlsafe(18)
         entrega = atual
     else:
         entrega = Entrega(
@@ -160,6 +175,8 @@ async def atribuir(
             entregador_id=entregador.id,
             taxa=taxa,
             atribuida_por=usuario_id,
+            rastreio_token=secrets.token_urlsafe(18),
+            entregador_token=secrets.token_urlsafe(24),
         )
         db.add(entrega)
     await db.flush()
@@ -197,7 +214,14 @@ async def mudar_status(
     elif novo == "cancelada":
         entrega.cancelada_em = agora
     entrega.status = novo
+    if novo in ("entregue", "cancelada"):
+        # Acabou a entrega: a posição do entregador não fica guardada.
+        entrega.lat = entrega.lng = entrega.precisao_m = entrega.posicao_em = None
     await db.flush()
+    if novo == "saiu":
+        from app.services import rastreio
+
+        await rastreio.avisar_saida(db, loja, entrega)
     registrar(
         db,
         loja.id,

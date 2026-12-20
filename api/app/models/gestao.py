@@ -136,6 +136,14 @@ class Entrega(IdMixin, LojaMixin, TimestampMixin, Base):
     acertada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     acertada_por: Mapped[uuid.UUID | None] = _usuario()
     atribuida_por: Mapped[uuid.UUID | None] = _usuario()
+    # Rastreio: link do cliente (só lê) e link do entregador (manda a posição).
+    rastreio_token: Mapped[str | None] = mapped_column(String(64), unique=True)
+    entregador_token: Mapped[str | None] = mapped_column(String(64), unique=True)
+    # Última posição do entregador (sem histórico, só enquanto a entrega anda).
+    lat: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
+    lng: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
+    precisao_m: Mapped[int | None] = mapped_column(Integer)
+    posicao_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 # --- Fornecedores e contas a pagar ----------------------------------------------------

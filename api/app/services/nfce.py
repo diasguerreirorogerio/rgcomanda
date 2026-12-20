@@ -68,6 +68,8 @@ TPAG = {
     "cartao_online": "03",
     "pix_balcao": "17",
     "ifood": "99",
+    "app_delivery": "99",
+    "vale_presente": "05",  # crédito loja
     "outro": "99",
 }
 

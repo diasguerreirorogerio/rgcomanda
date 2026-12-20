@@ -57,6 +57,7 @@ async def criar_usuario(
         email=dados.email,
         senha_hash=hash_senha(dados.senha),
         perfil=dados.perfil,
+        comissao_percentual=dados.comissao_percentual,
     )
     db.add(usuario)
     try:
@@ -105,6 +106,8 @@ async def atualizar_usuario(
     if dados.ativo is not None:
         derrubar_sessoes = derrubar_sessoes or (usuario.ativo and not dados.ativo)
         usuario.ativo = dados.ativo
+    if "comissao_percentual" in dados.model_fields_set:
+        usuario.comissao_percentual = dados.comissao_percentual
 
     try:
         await db.flush()

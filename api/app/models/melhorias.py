@@ -230,16 +230,20 @@ class MensagemWhatsapp(IdMixin, LojaMixin, TimestampMixin, Base):
     __table_args__ = (
         _fk(["pedido_id"], "pedido"),
         _fk(["cliente_fidelidade_id"], "cliente_fidelidade"),
+        _fk(["fila_espera_id"], "fila_espera"),
         UniqueConstraint("loja_id", "pedido_id", "motivo"),
         Index("ix_mensagem_whatsapp_loja_id_status", "loja_id", "status"),
         CheckConstraint("status IN ('pendente', 'enviada', 'falhou')", name="status"),
         CheckConstraint(
-            "pedido_id IS NOT NULL OR cliente_fidelidade_id IS NOT NULL", name="destino"
+            "pedido_id IS NOT NULL OR cliente_fidelidade_id IS NOT NULL "
+            "OR fila_espera_id IS NOT NULL",
+            name="destino",
         ),
     )
 
     pedido_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     cliente_fidelidade_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    fila_espera_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     motivo: Mapped[str] = mapped_column(String(20))
     telefone: Mapped[str] = mapped_column(String(20))
     texto: Mapped[str] = mapped_column(String(1000))

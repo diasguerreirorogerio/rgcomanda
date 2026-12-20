@@ -26,7 +26,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, IdMixin, LojaMixin, TimestampMixin
 
-TIPOS_PONTO = ("mesa", "balcao", "totem", "online", "ifood")
+TIPOS_PONTO = ("mesa", "balcao", "totem", "online", "ifood", "delivery")
 STATUS_SESSAO = ("aberta", "conta_solicitada", "fechada", "cancelada")
 STATUS_SESSAO_ATIVA = ("aberta", "conta_solicitada")
 STATUS_PEDIDO = (
@@ -38,7 +38,7 @@ STATUS_PEDIDO = (
     "entregue",
     "cancelado",
 )
-ORIGENS = ("qr", "atendente", "balcao", "online", "ifood")
+ORIGENS = ("qr", "atendente", "balcao", "online", "ifood", "rappi", "99food", "aiqfome")
 
 
 def _em(valores: tuple[str, ...]) -> str:

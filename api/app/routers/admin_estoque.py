@@ -5,6 +5,7 @@ histórico de movimentos e a ficha técnica de produtos e opções.
 """
 
 import uuid
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -15,10 +16,19 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erros import ErroApi
-from app.models import FichaTecnica, Insumo, MovimentoEstoque, OpcaoAdicional, Produto, Usuario
+from app.models import (
+    FichaTecnica,
+    Insumo,
+    Loja,
+    LoteInsumo,
+    MovimentoEstoque,
+    OpcaoAdicional,
+    Produto,
+    Usuario,
+)
 from app.models.estoque import UNIDADES_INSUMO
 from app.perfis import AREAS
-from app.services import estoque
+from app.services import estoque, lotes
 from app.services.eventos import registrar
 from app.tenancy import Principal, db_loja, exigir_perfil
 
@@ -58,6 +68,9 @@ class MovimentoEntrada(BaseModel):
     tipo: Literal["entrada", "perda", "contagem"]
     quantidade: Quantidade = Field(ge=0, le=MAX, decimal_places=3)
     motivo: str | None = Field(default=None, max_length=200)
+    # Só na entrada: vira um lote com validade (o primeiro que vence sai primeiro).
+    validade: date | None = None
+    lote: str | None = Field(default=None, max_length=30)
 
 
 class FichaLinha(BaseModel):
@@ -193,6 +206,8 @@ async def movimentar(
         quantidade=dados.quantidade,
         motivo=(dados.motivo or "").strip() or None,
         usuario_id=ator.usuario_id,
+        validade=dados.validade if dados.tipo == "entrada" else None,
+        lote=dados.lote,
     )
     registrar(
         db,
@@ -366,3 +381,97 @@ async def salvar_ficha_opcao(
     await db.commit()
     await estoque.avisar(ator.loja_id, r)
     return await _ficha(db, ator.loja_id, FichaTecnica.opcao_id, opcao_id)
+
+
+# --- Validade e lotes ------------------------------------------------------------------
+
+
+class ConfigValidade(BaseModel):
+    aviso_validade_dias: int = Field(ge=0, le=60)
+
+
+@router.get("/validades")
+async def validades(
+    dias: int | None = Query(default=None, ge=0, le=60),
+    ator: Principal = Depends(admin),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    """Lotes com saldo vencidos ou que vencem em até `dias` (padrão: o aviso da loja)."""
+    loja = await db.get(Loja, ator.loja_id)
+    linhas = await lotes.vencendo(db, loja, dias)
+    dia = lotes.hoje(loja)
+    return {
+        "aviso_validade_dias": lotes.aviso_dias(loja),
+        "lotes": [lotes.saida(lote, ins, dia) for lote, ins in linhas],
+    }
+
+
+@router.put("/validades/config")
+async def salvar_config_validade(
+    entrada: ConfigValidade, ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    loja = await db.scalar(select(Loja).where(Loja.id == ator.loja_id).with_for_update())
+    atual = (loja.config or {}).get("estoque") or {}
+    loja.config = {
+        **(loja.config or {}),
+        "estoque": {**atual, "aviso_validade_dias": entrada.aviso_validade_dias},
+    }
+    await db.commit()
+    return {"aviso_validade_dias": entrada.aviso_validade_dias}
+
+
+@router.get("/insumos/{insumo_id}/lotes")
+async def lotes_do_insumo(
+    insumo_id: uuid.UUID, ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> list[dict[str, Any]]:
+    ins = await _insumo(db, ator.loja_id, insumo_id)
+    loja = await db.get(Loja, ator.loja_id)
+    dia = lotes.hoje(loja)
+    return [lotes.saida(lote, ins, dia) for lote in await lotes.do_insumo(db, ins.loja_id, ins.id)]
+
+
+@router.post("/lotes/{lote_id}/descartar")
+async def descartar_lote(
+    lote_id: uuid.UUID, ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    """Joga fora o que sobrou do lote: lança a perda no insumo e zera o lote."""
+    lote = await db.scalar(
+        select(LoteInsumo)
+        .where(LoteInsumo.loja_id == ator.loja_id, LoteInsumo.id == lote_id)
+        .with_for_update()
+    )
+    if lote is None:
+        raise ErroApi("nao_encontrado", "Lote não encontrado.", 404)
+    if lote.saldo <= 0:
+        raise ErroApi("lote_vazio", "Este lote já não tem saldo.", 409)
+    sobra = lote.saldo
+    codigo = f" {lote.codigo}" if lote.codigo else ""
+    insumos = await estoque._travar(db, ator.loja_id, {lote.insumo_id})
+    ins = insumos[lote.insumo_id]
+    antes = {ins.id: ins.saldo}
+    lote.saldo = Decimal("0")
+    lote.descartado_em = datetime.now(UTC)
+    db.add(
+        estoque._mov(
+            ins,
+            "perda",
+            -sobra,
+            motivo=f"Descarte do lote{codigo} (validade {lote.validade:%d/%m/%Y})"[:200],
+            usuario_id=ator.usuario_id,
+        )
+    )
+    await db.flush()
+    r = await estoque._depois_de_mudar(db, ator.loja_id, [ins], antes)
+    registrar(
+        db,
+        ator.loja_id,
+        "estoque.descarte_lote",
+        ref_tabela="lote_insumo",
+        ref_id=lote.id,
+        usuario_id=ator.usuario_id,
+        dados={"quantidade": str(sobra), "insumo_id": str(ins.id)},
+    )
+    await db.commit()
+    await estoque.avisar(ator.loja_id, r)
+    loja = await db.get(Loja, ator.loja_id)
+    return lotes.saida(lote, ins, lotes.hoje(loja))

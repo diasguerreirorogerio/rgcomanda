@@ -286,6 +286,8 @@ class ItemCompra(BaseModel):
     insumo_id: uuid.UUID
     quantidade: Decimal = Field(gt=0, le=MAX_QTD, decimal_places=3)
     custo: Decimal = Field(default=Decimal("0"), ge=0, le=MAX_VALOR, decimal_places=2)
+    validade: date | None = None
+    lote: str | None = Field(default=None, max_length=30)
 
 
 class CompraEntrada(BaseModel):
@@ -316,6 +318,7 @@ async def registrar_compra(
         fornecedor_id=entrada.fornecedor_id,
         documento=entrada.documento,
         itens=[(i.insumo_id, i.quantidade, i.custo) for i in entrada.itens],
+        validades={i.insumo_id: (i.validade, i.lote) for i in entrada.itens if i.validade},
         vencimento=entrada.vencimento,
         pago=entrada.pago,
         forma_pagamento=entrada.forma_pagamento,

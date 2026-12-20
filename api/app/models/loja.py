@@ -23,6 +23,8 @@ CONFIG_PADRAO: dict[str, Any] = {
     "sessao_inatividade_horas": 6,
     "horario_funcionamento": {},
     "mensagem_boas_vindas": "",
+    # Comissão padrão do garçom sobre o consumo das mesas dele (0 = sem comissão).
+    "comissao_pct": "0.00",
 }
 
 

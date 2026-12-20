@@ -33,6 +33,10 @@ METODOS = (
     "ifood",
     # Cartão pago pelo cliente no checkout do gateway (pedido online).
     "cartao_online",
+    # Saldo de um vale-presente da loja.
+    "vale_presente",
+    # Pago no Rappi, 99Food ou aiqfome.
+    "app_delivery",
 )
 STATUS_PAGAMENTO = ("pendente", "pago", "expirado", "estornado", "falhou")
 # estorno: dinheiro devolvido da gaveta por um pagamento de turno já fechado.

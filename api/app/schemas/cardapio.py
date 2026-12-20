@@ -9,6 +9,48 @@ from app.schemas.comum import Dinheiro
 
 Setor = Literal["cozinha", "chapa", "bar", "balcao", "nenhum"]
 Unidade = Literal["un", "kg"]
+# Alérgenos ("contém") e restrições atendidas ("é"), na ordem em que aparecem.
+ALERGENOS: dict[str, str] = {
+    "gluten": "Contém glúten",
+    "lactose": "Contém lactose",
+    "leite": "Contém leite",
+    "ovo": "Contém ovo",
+    "soja": "Contém soja",
+    "amendoim": "Contém amendoim",
+    "castanhas": "Contém castanhas",
+    "peixe": "Contém peixe",
+    "crustaceos": "Contém crustáceos",
+    "gergelim": "Contém gergelim",
+    "vegano": "Vegano",
+    "vegetariano": "Vegetariano",
+    "sem_acucar": "Sem açúcar",
+    "picante": "Picante",
+}
+Alergeno = Literal[
+    "gluten",
+    "lactose",
+    "leite",
+    "ovo",
+    "soja",
+    "amendoim",
+    "castanhas",
+    "peixe",
+    "crustaceos",
+    "gergelim",
+    "vegano",
+    "vegetariano",
+    "sem_acucar",
+    "picante",
+]
+
+
+def _alergenos(v: list[str] | None) -> list[str] | None:
+    """Sem repetição e na ordem da lista oficial."""
+    if v is None:
+        return None
+    return [a for a in ALERGENOS if a in set(v)]
+
+
 _HORA = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
@@ -106,8 +148,11 @@ class ProdutoCriar(BaseModel):
     destaque: bool = False
     codigo: str | None = Field(default=None, max_length=30)
     fiscal: ProdutoFiscal | None = None
+    alergenos: list[Alergeno] = Field(default_factory=list, max_length=20)
+    validade_horas: int | None = Field(default=None, ge=1, le=24 * 90)
 
     _limpar = field_validator("descricao", "codigo")(_limpar)
+    _ordenar = field_validator("alergenos")(_alergenos)
 
 
 class ProdutoAtualizar(BaseModel):
@@ -121,8 +166,11 @@ class ProdutoAtualizar(BaseModel):
     destaque: bool | None = None
     codigo: str | None = Field(default=None, max_length=30)
     fiscal: ProdutoFiscal | None = None
+    alergenos: list[Alergeno] | None = Field(default=None, max_length=20)
+    validade_horas: int | None = Field(default=None, ge=1, le=24 * 90)
 
     _limpar = field_validator("descricao", "codigo")(_limpar)
+    _ordenar = field_validator("alergenos")(_alergenos)
 
 
 class ProdutoSaida(_Base):
@@ -140,6 +188,8 @@ class ProdutoSaida(_Base):
     ordem: int
     codigo: str | None
     fiscal: dict[str, Any] | None = None
+    alergenos: list[str] = []
+    validade_horas: int | None = None
 
 
 class ProdutoDetalhe(ProdutoSaida):

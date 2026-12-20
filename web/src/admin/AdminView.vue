@@ -37,11 +37,14 @@ const auth = useAuth()
       <RouterLink :to="{ name: 'admin-vendas' }" class="aba" active-class="ativa">
         Promoções
       </RouterLink>
+      <RouterLink :to="{ name: 'admin-vales' }" class="aba" active-class="ativa">
+        Vale-presente
+      </RouterLink>
       <RouterLink :to="{ name: 'admin-avaliacoes' }" class="aba" active-class="ativa">
         Avaliações
       </RouterLink>
       <RouterLink :to="{ name: 'admin-operacao' }" class="aba" active-class="ativa">
-        Reservas e entregas
+        Reservas, fila e entregas
       </RouterLink>
       <RouterLink :to="{ name: 'admin-idiomas' }" class="aba" active-class="ativa">
         Idiomas

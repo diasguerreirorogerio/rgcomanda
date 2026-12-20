@@ -3,6 +3,7 @@
 - `expirar_sessoes`: a cada 10 min, regra 6.1 (sessões paradas) e LGPD.
 - `conciliar_pix`: a cada 2 min, consulta no PSP as cobranças pendentes
   (caso um webhook se perca) e vence o Pix estático expirado.
+- Apps de delivery, Telegram, lista de espera e vale-presente: ver cada job.
 """
 
 import logging
@@ -18,7 +19,20 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.logs import configurar_logs
 from app.models import Loja
-from app.services import aniversario, assinatura, cartao, fidelidade, ifood, nfce, pix, whatsapp
+from app.services import (
+    aniversario,
+    assinatura,
+    cartao,
+    delivery_apps,
+    fidelidade,
+    fila_espera,
+    ifood,
+    nfce,
+    pix,
+    telegram,
+    vales,
+    whatsapp,
+)
 from app.services.sessao import expirar_sessoes_inativas
 from app.tenancy import ativar_loja
 
@@ -147,6 +161,40 @@ async def cupons_aniversario(ctx: dict[str, Any]) -> int:
     return await _por_loja("cupons_aniversario", aniversario.ativo, aniversario.gerar)
 
 
+async def receber_delivery(ctx: dict[str, Any]) -> int:
+    """Pedidos novos do Rappi, 99Food e aiqfome; avisa o app de confirmado e pronto."""
+    return await _por_loja("receber_delivery", delivery_apps.algum_ativo, delivery_apps.processar)
+
+
+async def responder_telegram(ctx: dict[str, Any]) -> int:
+    """Perguntas do dono pelo Telegram (só leitura)."""
+    return await _por_loja("responder_telegram", telegram.ativo, telegram.processar)
+
+
+async def avisar_validades(ctx: dict[str, Any]) -> int:
+    """Uma vez por dia: lotes vencidos ou perto de vencer para o Telegram do dono."""
+    return await _por_loja("avisar_validades", telegram.ativo, telegram.avisar_validades)
+
+
+async def expirar_fila(ctx: dict[str, Any]) -> int:
+    """Lista de espera: chamado que não veio e fila esquecida de um dia para o outro."""
+    return await _por_loja(
+        "expirar_fila",
+        lambda loja: bool(((loja.config or {}).get("fila_espera") or {}).get("ativo")),
+        fila_espera.expirar_chamados,
+    )
+
+
+async def conciliar_vales(ctx: dict[str, Any]) -> int:
+    """Vale-presente comprado online: consulta no PSP os Pix ainda pendentes."""
+    return await _por_loja("conciliar_vales", pix.pix_ativo, vales.conciliar)
+
+
+async def expirar_vales(ctx: dict[str, Any]) -> int:
+    """Diário: vale vencido e compra online que ninguém pagou."""
+    return await _por_loja("expirar_vales", lambda loja: True, vales.expirar)
+
+
 async def startup(ctx: dict[str, Any]) -> None:
     configurar_logs(get_settings().log_level)
     log.info("worker_iniciado")
@@ -198,6 +246,12 @@ class WorkerSettings:
         emitir_nfce,
         enviar_whatsapp,
         cupons_aniversario,
+        receber_delivery,
+        responder_telegram,
+        avisar_validades,
+        expirar_fila,
+        conciliar_vales,
+        expirar_vales,
     ]
     cron_jobs = [
         cron(heartbeat, second=0),
@@ -213,6 +267,13 @@ class WorkerSettings:
         cron(receber_ifood, second={0, 30}),
         # 09:05 em Brasília (12:05 UTC) e de novo às 15:05 para quem entrou de manhã.
         cron(cupons_aniversario, hour={12, 18}, minute=5, second=0),
+        cron(receber_delivery, second={15, 45}),
+        cron(responder_telegram, second=set(range(2, 60, 5))),
+        # 08:10 em Brasília (11:10 UTC).
+        cron(avisar_validades, hour=11, minute=10, second=0),
+        cron(expirar_fila, minute=set(range(3, 60, 5)), second=20),
+        cron(conciliar_vales, minute=set(range(0, 60, 2)), second=50),
+        cron(expirar_vales, hour=7, minute=5, second=0),
     ]
     on_startup = startup
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)

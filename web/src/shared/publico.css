@@ -1,0 +1,47 @@
+/* Páginas públicas pequenas (fila, vale-presente, rastreio, entregador). */
+.pagina-publica {
+  max-width: 28rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem;
+}
+.pagina-publica header {
+  text-align: center;
+  margin-bottom: 1rem;
+}
+.pagina-publica .campos {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.pagina-publica .campos label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.pagina-publica .dica {
+  color: var(--cor-texto-suave);
+  font-size: 0.875rem;
+}
+.pagina-publica .erro {
+  color: var(--cor-erro);
+}
+.pagina-publica .aviso {
+  text-align: center;
+  margin-top: 3rem;
+}
+.pagina-publica .destaque {
+  font-size: 2.5rem;
+  font-weight: 700;
+  text-align: center;
+  margin: 0.5rem 0;
+}
+.pagina-publica .cartao {
+  border: 1px solid var(--cor-borda, #dde3ea);
+  border-radius: var(--raio, 8px);
+  padding: 1rem;
+  margin: 1rem 0;
+  text-align: center;
+}
+.pagina-publica button {
+  min-height: 44px;
+}

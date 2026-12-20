@@ -251,7 +251,12 @@ async def sessao_do_qr(
     sessao = await _sessao_visivel(db, ponto, x_sessao)
     if sessao is None:
         raise ErroApi("sessao_nao_encontrada", "Nenhum pedido aberto neste ponto.", 404)
-    return (await sessao_saida(db, sessao)).model_dump(mode="json")
+    corpo = (await sessao_saida(db, sessao)).model_dump(mode="json")
+    if sessao.entrega:
+        from app.services.rastreio import link_da_sessao
+
+        corpo["rastreio_url"] = await link_da_sessao(db, sessao)
+    return corpo
 
 
 @router.post("/{qr_token}/pedidos", response_model=PedidoCriado)

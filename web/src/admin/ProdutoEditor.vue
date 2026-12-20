@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Criação/edição de produto: dados, foto, adicionais e sugestões. */
+import { ALERGENOS } from '@/shared/alergenos'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { api, ErroApi } from '@/shared/api'
 import { paraDecimal, paraTexto } from '@/shared/dinheiro'
@@ -37,6 +38,8 @@ const form = reactive({
   codigo: '',
   disponivel: true,
   destaque: false,
+  alergenos: [] as string[],
+  validade_horas: '' as number | '',
 })
 const gruposEscolhidos = ref<string[]>([])
 const sugestoesEscolhidas = ref<string[]>([])
@@ -59,6 +62,8 @@ function preencher(p: ProdutoDetalhe) {
     codigo: p.codigo ?? '',
     disponivel: p.disponivel,
     destaque: p.destaque,
+    alergenos: [...(p.alergenos ?? [])],
+    validade_horas: p.validade_horas ?? '',
   })
   gruposEscolhidos.value = [...p.grupo_ids]
   sugestoesEscolhidas.value = [...p.sugestao_ids]
@@ -91,6 +96,7 @@ async function salvar() {
       preco,
       descricao: form.descricao.trim() || null,
       codigo: form.codigo.trim() || null,
+      validade_horas: form.validade_horas || null,
     }
     let p = produto.value
       ? await api<ProdutoDetalhe>(`/admin/produtos/${produto.value.id}`, {
@@ -227,6 +233,17 @@ async function excluir() {
           <label class="marca"><input v-model="form.disponivel" type="checkbox" /> Disponível</label>
           <label class="marca"><input v-model="form.destaque" type="checkbox" /> Destaque</label>
         </div>
+
+        <fieldset>
+          <legend>Alérgenos e restrições (o cliente vê e filtra no cardápio)</legend>
+          <label v-for="(nome, codigo) in ALERGENOS" :key="codigo" class="marca">
+            <input v-model="form.alergenos" type="checkbox" :value="codigo" /> {{ nome }}
+          </label>
+        </fieldset>
+        <label>
+          Validade depois de pronto, em horas (para a etiqueta de produção)
+          <input v-model.number="form.validade_horas" type="number" min="1" max="2160" placeholder="Ex.: 72" />
+        </label>
 
         <fieldset v-if="grupos.length">
           <legend>Adicionais (na ordem em que forem marcados)</legend>

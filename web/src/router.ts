@@ -47,6 +47,42 @@ export const routes: RouteRecordRaw[] = [
     props: true,
   },
   {
+    path: '/f/:slug',
+    name: 'fila',
+    component: () => import('./cliente/FilaEntrarView.vue'),
+    props: true,
+  },
+  {
+    path: '/fila/:token',
+    name: 'minha-fila',
+    component: () => import('./cliente/FilaMinhaView.vue'),
+    props: true,
+  },
+  {
+    path: '/v/:slug',
+    name: 'vale-comprar',
+    component: () => import('./cliente/ValeComprarView.vue'),
+    props: true,
+  },
+  {
+    path: '/vale/:token',
+    name: 'meu-vale',
+    component: () => import('./cliente/ValeView.vue'),
+    props: true,
+  },
+  {
+    path: '/acompanhar/:token',
+    name: 'rastreio',
+    component: () => import('./cliente/RastreioView.vue'),
+    props: true,
+  },
+  {
+    path: '/entregador/:token',
+    name: 'entregador',
+    component: () => import('./cliente/EntregadorView.vue'),
+    props: true,
+  },
+  {
     path: '/senhas/:token',
     name: 'senhas-tv',
     component: () => import('./senhas/SenhasView.vue'),
@@ -120,12 +156,23 @@ export const routes: RouteRecordRaw[] = [
         component: () => import('./atendente/ReservasView.vue'),
       },
       {
+        path: 'fila',
+        name: 'atendente-fila',
+        component: () => import('./atendente/FilaView.vue'),
+      },
+      {
         path: 'lancar/:pontoId',
         name: 'atendente-lancar',
         component: () => import('./atendente/LancarView.vue'),
         props: true,
       },
     ],
+  },
+  {
+    path: '/etiquetas',
+    name: 'etiquetas',
+    component: () => import('./painel/EtiquetasView.vue'),
+    meta: { perfis: AREAS.painel },
   },
   {
     path: '/caixa',
@@ -139,6 +186,11 @@ export const routes: RouteRecordRaw[] = [
     meta: { perfis: AREAS.admin },
     children: [
       { path: '', name: 'admin', component: () => import('./admin/AdminInicio.vue') },
+      {
+        path: 'vales',
+        name: 'admin-vales',
+        component: () => import('./admin/ValesView.vue'),
+      },
       {
         path: 'cardapio',
         name: 'admin-cardapio',
