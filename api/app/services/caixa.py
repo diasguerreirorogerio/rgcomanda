@@ -44,6 +44,8 @@ NOME_METODO = {
     "voucher": "Voucher",
     "outro": "Outro",
     "ifood": "iFood (pago no app)",
+    "vale_presente": "Vale-presente",
+    "app_delivery": "App de delivery (pago no app)",
 }
 
 
@@ -599,6 +601,10 @@ async def estornar_pagamento(
     pag.estornado_em = datetime.now(UTC)
     pag.estornado_por = usuario_id
     pag.motivo_estorno = motivo
+    if pag.metodo == "vale_presente":
+        from app.services import vales
+
+        await vales.devolver(db, loja, pag, usuario_id)
     if gaveta is not None:
         db.add(
             MovimentoCaixa(
@@ -813,3 +819,7 @@ async def _fechar(
     )
     await db.commit()
     await avisar_sessao(loja.id, sessao, sessao.ponto_id)
+    from app.services.fila_espera import mesa_liberada
+
+    await mesa_liberada(db, loja.id, sessao.ponto_id)
+    await db.commit()

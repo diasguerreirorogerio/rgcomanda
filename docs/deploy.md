@@ -306,6 +306,15 @@ o botão 🖨 do cartão manda o pedido de novo para as impressoras térmicas. C
 impressora térmica cadastrada, não use também o "Imprimir sozinho" do painel,
 senão o pedido sai duas vezes.
 
+O mesmo agente imprime as **etiquetas de produção** que a cozinha pede na tela
+🏷 Etiquetas do painel (use `--sem-etiquetas` numa impressora que não deve
+imprimi-las). Com `--balanca COM3` (Windows) ou `--balanca /dev/ttyUSB0`
+(Linux), ele também lê a **balança** pela porta serial (9600 bauds, protocolo
+Toledo/Filizola; precisa de `pip install pyserial`) e manda o peso para a loja,
+e o atendente ou o caixa toca em "Ler balança" ao lançar um produto por kg. Para
+testar sem balança: `--balanca-teste 0.512`. A leitura com balança física não
+foi testada; só o protocolo simulado.
+
 ## 11. Segurança aplicada
 
 - HTTPS com certificado automático (Caddy + Let's Encrypt) e HSTS.

@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { api, ErroApi } from '@/shared/api'
 import { useAuth } from '@/shared/auth'
+import { paraDecimal } from '@/shared/dinheiro'
 import { formatarDataHora } from '@/shared/formato'
 import { NOME_PERFIL, perfisGerenciaveis, type PerfilLoja } from '@/shared/perfis'
 
@@ -13,6 +14,7 @@ interface Usuario {
   ativo: boolean
   ultimo_login: string | null
   totp_ativo?: boolean
+  comissao_percentual?: string | null
 }
 
 const auth = useAuth()
@@ -50,6 +52,17 @@ async function criar() {
   } finally {
     salvando.value = false
   }
+}
+
+async function mudarComissao(u: Usuario, texto: string) {
+  const limpo = texto.trim()
+  const valor = limpo ? paraDecimal(limpo) : null
+  if (limpo && valor === null) {
+    erro.value = 'Comissão inválida.'
+    return
+  }
+  if ((valor ?? null) === (u.comissao_percentual ?? null)) return
+  await atualizar(u, { comissao_percentual: valor })
 }
 
 async function atualizar(u: Usuario, dados: Partial<Usuario>) {
@@ -94,6 +107,7 @@ onMounted(carregar)
           <th>Nome</th>
           <th>E-mail</th>
           <th>Perfil</th>
+          <th>Comissão (%)</th>
           <th>Último acesso</th>
           <th>Situação</th>
         </tr>
@@ -112,6 +126,18 @@ onMounted(carregar)
               <option v-for="p in permitidos" :key="p" :value="p">{{ NOME_PERFIL[p] }}</option>
             </select>
             <template v-else>{{ NOME_PERFIL[u.perfil] }}</template>
+          </td>
+          <td>
+            <input
+              v-if="editavel(u) && (u.perfil === 'atendente' || u.perfil === 'gerente')"
+              class="pct"
+              inputmode="decimal"
+              placeholder="padrão"
+              :value="u.comissao_percentual ?? ''"
+              :aria-label="`Comissão de ${u.nome}`"
+              @change="mudarComissao(u, ($event.target as HTMLInputElement).value)"
+            />
+            <template v-else>{{ u.comissao_percentual ?? '' }}</template>
           </td>
           <td>{{ u.ultimo_login ? formatarDataHora(u.ultimo_login) : 'Nunca' }}</td>
           <td>
@@ -162,6 +188,9 @@ onMounted(carregar)
   text-align: left;
   padding: 0.5rem;
   border-bottom: 1px solid var(--cor-borda);
+}
+.pct {
+  width: 5rem;
 }
 .inativo td {
   color: var(--cor-texto-suave);

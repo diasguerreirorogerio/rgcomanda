@@ -24,6 +24,14 @@ function aoAviso(a: AvisoEquipe): void {
     timerEstoque = setTimeout(() => (estoqueBaixo.value = null), 15000)
     return
   }
+  if (a.tipo === 'fila.mesa_livre') {
+    const f = a as AvisoEquipe & { mesa?: string; nome?: string; pessoas?: number }
+    estoqueBaixo.value = `${f.mesa} ficou livre. Próximo da fila: ${f.nome} (${f.pessoas} pessoa(s)).`
+    if (timerEstoque) clearTimeout(timerEstoque)
+    timerEstoque = setTimeout(() => (estoqueBaixo.value = null), 30000)
+    if (somAtivo.value && audio) bipe(audio)
+    return
+  }
   if (avisoChama(a)) {
     if (somAtivo.value && audio) bipe(audio)
     navigator.vibrate?.(200)
@@ -69,6 +77,7 @@ onBeforeUnmount(() => {
     <template #menu>
       <RouterLink :to="{ name: 'atendente' }" class="aba" exact-active-class="ativa">Mesas</RouterLink>
       <RouterLink :to="{ name: 'atendente-reservas' }" class="aba" active-class="ativa">Reservas</RouterLink>
+      <RouterLink :to="{ name: 'atendente-fila' }" class="aba" active-class="ativa">Fila</RouterLink>
       <RouterLink :to="{ name: 'atendente-avisos' }" class="aba" active-class="ativa">
         Avisos
         <span v-if="salao.totalAvisos" class="selo" :aria-label="`${salao.totalAvisos} avisos`">

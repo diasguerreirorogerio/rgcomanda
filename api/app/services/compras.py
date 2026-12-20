@@ -150,6 +150,7 @@ async def registrar_compra(
     fornecedor_id: uuid.UUID | None,
     documento: str | None,
     itens: list[tuple[uuid.UUID, Decimal, Decimal]],
+    validades: dict[uuid.UUID, tuple[date, str | None]] | None = None,
     vencimento: date | None,
     pago: bool,
     forma_pagamento: str | None,
@@ -197,6 +198,8 @@ async def registrar_compra(
             usuario_id=usuario_id,
             custo=custo,
             conta_pagar_id=conta.id if conta else None,
+            validade=(validades or {}).get(insumo_id, (None, None))[0],
+            lote=(validades or {}).get(insumo_id, (None, None))[1],
         )
         if fornecedor:
             ins.fornecedor_id = fornecedor.id

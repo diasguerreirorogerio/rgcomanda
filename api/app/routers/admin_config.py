@@ -65,6 +65,7 @@ class ConfigLoja(BaseModel):
     sessao_inatividade_horas: int = Field(ge=1, le=72)
     horario_funcionamento: HorarioDisponivel | None = None
     mensagem_boas_vindas: str = Field(default="", max_length=280)
+    comissao_pct: Dinheiro = Field(default=Decimal("0"), ge=Decimal("0"), le=Decimal("50"))
 
     @field_validator("cozinha_alerta_vermelho_min")
     @classmethod
@@ -82,6 +83,7 @@ def _config_saida(loja: Loja) -> dict[str, Any]:
         "taxa_servico_pct": str(
             Decimal(str(cfg.get("taxa_servico_pct") or "0")).quantize(Decimal("0.01"))
         ),
+        "comissao_pct": str(Decimal(str(cfg.get("comissao_pct") or "0")).quantize(Decimal("0.01"))),
         "horario_funcionamento": cfg.get("horario_funcionamento") or None,
         "pix_ativo": pix.pix_ativo(loja),
     }

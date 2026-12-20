@@ -53,7 +53,60 @@ const TIPOS: Record<string, string> = {
   estorno: 'Cancelamento',
 }
 
-const aba = ref<'insumos' | 'fichas' | 'historico'>('insumos')
+const aba = ref<'insumos' | 'fichas' | 'historico' | 'validades'>('insumos')
+interface LoteVencendo {
+  id: string
+  insumo: string
+  unidade: string
+  codigo: string | null
+  validade: string
+  dias_para_vencer: number
+  vencido: boolean
+  saldo: string
+}
+const validades = ref<LoteVencendo[]>([])
+const avisoDias = ref(3)
+const movValidade = ref('')
+const movLote = ref('')
+
+async function carregarValidades(): Promise<void> {
+  aba.value = 'validades'
+  try {
+    const r = await api<{ aviso_validade_dias: number; lotes: LoteVencendo[] }>('/admin/estoque/validades')
+    validades.value = r.lotes
+    avisoDias.value = r.aviso_validade_dias
+  } catch (e) {
+    erro.value = msg(e)
+  }
+}
+
+async function salvarAvisoDias(): Promise<void> {
+  try {
+    await api('/admin/estoque/validades/config', {
+      method: 'PUT',
+      json: { aviso_validade_dias: avisoDias.value },
+    })
+    await carregarValidades()
+  } catch (e) {
+    erro.value = msg(e)
+  }
+}
+
+async function descartar(l: LoteVencendo): Promise<void> {
+  if (!window.confirm(`Jogar fora ${br(l.saldo)} de ${l.insumo}? Vira perda no estoque.`)) return
+  try {
+    await api(`/admin/estoque/lotes/${l.id}/descartar`, { method: 'POST' })
+    ok.value = `✓ Lote de ${l.insumo} descartado.`
+    await carregarValidades()
+  } catch (e) {
+    erro.value = msg(e)
+  }
+}
+
+function quando(l: LoteVencendo): string {
+  if (l.vencido) return `venceu há ${-l.dias_para_vencer} dia(s)`
+  return l.dias_para_vencer === 0 ? 'vence hoje' : `vence em ${l.dias_para_vencer} dia(s)`
+}
 const insumos = ref<Insumo[]>([])
 const produtos = ref<Produto[]>([])
 const grupos = ref<Grupo[]>([])
@@ -171,6 +224,8 @@ function abrirMovimento(insumo: Insumo, tipo: 'entrada' | 'perda' | 'contagem'):
   movendo.value = { insumo, tipo }
   movQtd.value = ''
   movMotivo.value = ''
+  movValidade.value = ''
+  movLote.value = ''
   erro.value = ''
 }
 
@@ -185,7 +240,14 @@ async function confirmarMovimento(): Promise<void> {
   try {
     const r = await api<Insumo>(`/admin/estoque/insumos/${movendo.value.insumo.id}/movimentos`, {
       method: 'POST',
-      json: { tipo: movendo.value.tipo, quantidade: q, motivo: movMotivo.value || null },
+      json: {
+        tipo: movendo.value.tipo,
+        quantidade: q,
+        motivo: movMotivo.value || null,
+        ...(movendo.value.tipo === 'entrada' && movValidade.value
+          ? { validade: movValidade.value, lote: movLote.value.trim() || null }
+          : {}),
+      },
     })
     Object.assign(movendo.value.insumo, r)
     ok.value = `✓ ${TIPOS[movendo.value.tipo]} registrada: ${r.nome} agora com ${br(r.saldo)}.`
@@ -272,9 +334,37 @@ onMounted(carregar)
       <button type="button" :class="{ ativa: aba === 'historico' }" @click="carregarHistorico">
         Histórico
       </button>
+      <button type="button" :class="{ ativa: aba === 'validades' }" @click="carregarValidades">
+        Validades
+      </button>
     </nav>
 
-    <template v-if="aba === 'insumos'">
+    <template v-if="aba === 'validades'">
+      <form class="novo" @submit.prevent="salvarAvisoDias">
+        <label>
+          Avisar com quantos dias de antecedência
+          <input v-model.number="avisoDias" type="number" min="0" max="60" />
+        </label>
+        <button type="submit">Salvar</button>
+      </form>
+      <p v-if="!validades.length" class="dica">Nada vencido nem perto de vencer.</p>
+      <table v-else class="tabela">
+        <thead>
+          <tr><th>Insumo</th><th>Lote</th><th>Saldo</th><th>Validade</th><th></th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="l in validades" :key="l.id" :class="{ vencido: l.vencido }">
+            <td>{{ l.insumo }}</td>
+            <td>{{ l.codigo ?? '—' }}</td>
+            <td>{{ br(l.saldo) }} {{ l.unidade }}</td>
+            <td>{{ l.validade.split('-').reverse().join('/') }} · {{ quando(l) }}</td>
+            <td><button type="button" @click="descartar(l)">Descartar</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </template>
+
+    <template v-else-if="aba === 'insumos'">
       <form class="novo" @submit.prevent="criar">
         <label>
           Insumo
@@ -459,6 +549,10 @@ onMounted(carregar)
             "
           />
         </label>
+        <template v-if="movendo.tipo === 'entrada'">
+          <label>Validade (opcional, cria um lote) <input v-model="movValidade" type="date" /></label>
+          <label>Número do lote (opcional) <input v-model="movLote" maxlength="30" /></label>
+        </template>
         <div class="acoes">
           <button type="button" @click="movendo = null">Cancelar</button>
           <button class="primario" type="submit" :disabled="ocupado">Registrar</button>

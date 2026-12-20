@@ -318,7 +318,11 @@ async def processar_txid(db: AsyncSession, loja: Loja, txid: str) -> str:
     pag = await db.scalar(
         select(Pagamento).where(Pagamento.loja_id == loja.id, Pagamento.txid == txid)
     )
-    if pag is None or pag.psp in (None, "estatico") or pag.metodo == "cartao_online":
+    if pag is None:
+        from app.services import vales
+
+        return await vales.processar_txid(db, loja, txid) or "desconhecido"
+    if pag.psp in (None, "estatico") or pag.metodo == "cartao_online":
         return "desconhecido"
     if pag.status == "pago":
         return "pago"

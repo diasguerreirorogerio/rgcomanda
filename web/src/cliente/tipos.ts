@@ -27,6 +27,8 @@ export interface Produto {
   destaque: boolean
   grupos: Grupo[]
   sugestoes: string[]
+  /** Alérgenos e restrições (ver `shared/alergenos.ts`). */
+  alergenos?: string[]
 }
 
 export interface Categoria {

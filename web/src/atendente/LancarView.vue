@@ -62,6 +62,15 @@ const sugestoes = computed(() =>
     .filter((p): p is Produto => !!p && podePedir(p)),
 )
 
+/** Peso estável da balança da loja (agente local), em kg. */
+async function lerBalanca(): Promise<string> {
+  try {
+    return (await api<{ peso_kg: string }>('/atendente/balanca')).peso_kg
+  } catch (e) {
+    throw new Error(e instanceof ErroApi ? e.message : 'Não foi possível ler a balança.')
+  }
+}
+
 function adicionar(
   quantidade: string,
   opcoes: { id: string; nome: string; preco_extra: string }[],
@@ -194,6 +203,7 @@ onMounted(async () => {
     :produto="produtoAberto"
     :sugestoes="sugestoes"
     :pode-pedir="podePedir(produtoAberto)"
+    :ler-balanca="lerBalanca"
     @fechar="produtoAberto = null"
     @adicionar="adicionar"
     @abrir="produtoAberto = $event"

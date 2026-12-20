@@ -246,6 +246,7 @@ onBeforeUnmount(() => {
           <button type="button" @click="alternarTelaCheia">
             {{ telaCheia ? 'Sair da tela cheia' : 'Tela cheia' }}
           </button>
+          <RouterLink :to="{ name: 'etiquetas' }" class="botao-link">🏷 Etiquetas</RouterLink>
         </div>
       </div>
       <p v-if="erro" class="erro" role="alert">⚠ {{ erro }}</p>

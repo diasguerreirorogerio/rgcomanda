@@ -5,8 +5,15 @@ import { formatarReais } from '@/shared/formato'
 import { deCentavos, multiplicar, paraCentavos, paraMilesimos } from './centavos'
 import { alternar, escolhaUnica, problemaNoGrupo, regraDoGrupo } from './escolhas'
 import type { Produto } from './tipos'
+import { rotulos } from '@/shared/alergenos'
 
-const props = defineProps<{ produto: Produto; sugestoes: Produto[]; podePedir: boolean }>()
+const props = defineProps<{
+  produto: Produto
+  sugestoes: Produto[]
+  podePedir: boolean
+  /** Na equipe: lê o peso da balança (kg em string) para produto vendido por quilo. */
+  lerBalanca?: () => Promise<string>
+}>()
 const emit = defineEmits<{
   fechar: []
   adicionar: [quantidade: string, opcoes: { id: string; nome: string; preco_extra: string }[], obs: string]
@@ -18,6 +25,21 @@ const observacao = ref('')
 const quantidade = ref(1)
 const pesoTexto = ref('')
 const tentou = ref(false)
+const lendoBalanca = ref(false)
+const erroBalanca = ref('')
+
+async function usarBalanca(): Promise<void> {
+  if (!props.lerBalanca || lendoBalanca.value) return
+  lendoBalanca.value = true
+  erroBalanca.value = ''
+  try {
+    pesoTexto.value = (await props.lerBalanca()).replace('.', ',')
+  } catch (e) {
+    erroBalanca.value = e instanceof Error ? e.message : 'Não foi possível ler a balança.'
+  } finally {
+    lendoBalanca.value = false
+  }
+}
 const dialogo = ref<HTMLElement | null>(null)
 
 function reiniciar(): void {
@@ -102,6 +124,9 @@ function confirmar(): void {
       <div class="corpo">
         <h2>{{ produto.nome }}</h2>
         <p v-if="produto.descricao" class="descricao">{{ produto.descricao }}</p>
+        <ul v-if="produto.alergenos?.length" class="alergenos" aria-label="Alérgenos e restrições">
+          <li v-for="r in rotulos(produto.alergenos)" :key="r">{{ r }}</li>
+        </ul>
         <p class="preco">
           {{ formatarReais(produto.preco) }}<span v-if="produto.unidade === 'kg'"> / kg</span>
         </p>
@@ -160,6 +185,16 @@ function confirmar(): void {
               placeholder="Ex.: 0,500"
               :aria-invalid="tentou && !peso"
             />
+            <button
+              v-if="lerBalanca"
+              type="button"
+              class="balanca"
+              :disabled="lendoBalanca"
+              @click="usarBalanca"
+            >
+              {{ lendoBalanca ? 'Lendo…' : 'Ler balança' }}
+            </button>
+            <p v-if="erroBalanca" class="erro" role="alert">⚠ {{ erroBalanca }}</p>
             <p v-if="tentou && !peso" class="erro" role="alert">⚠ Informe o peso, ex.: 0,500</p>
           </div>
         </template>
@@ -207,6 +242,25 @@ function confirmar(): void {
 </template>
 
 <style scoped>
+.alergenos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  list-style: none;
+  padding: 0;
+  margin: 0.25rem 0 0.5rem;
+}
+.alergenos li {
+  font-size: 0.8rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--cor-fundo-suave, #f4f6f9);
+  border: 1px solid var(--cor-borda, #dde3ea);
+}
+.balanca {
+  min-height: 44px;
+  margin-top: 0.4rem;
+}
 .fundo {
   position: fixed;
   inset: 0;

@@ -35,10 +35,24 @@ from app.models.melhorias import (
     Promocao,
     TransacaoTef,
 )
+from app.models.novidades import (
+    Etiqueta,
+    FilaEspera,
+    LoteInsumo,
+    MovimentoVale,
+    PedidoApp,
+    ValePresente,
+)
 from app.models.rede import Rede
 from app.models.usuario import RefreshToken, SenhaReset, Usuario
 
 __all__ = [
+    "Etiqueta",
+    "FilaEspera",
+    "LoteInsumo",
+    "MovimentoVale",
+    "PedidoApp",
+    "ValePresente",
     "ContaPagar",
     "Entrega",
     "Entregador",

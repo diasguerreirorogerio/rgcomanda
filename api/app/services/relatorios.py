@@ -23,6 +23,10 @@ ORIGENS = {
     "atendente": "Atendente",
     "balcao": "Balcão",
     "online": "Pedido online",
+    "ifood": "iFood",
+    "rappi": "Rappi",
+    "99food": "99Food",
+    "aiqfome": "aiqfome",
 }
 
 
@@ -159,6 +163,8 @@ async def por_origem(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[d
             "total": _dinheiro(dados.get(o, (0, 0))[1]),
         }
         for o, nome in ORIGENS.items()
+        # Os apps de delivery só aparecem quando tiveram pedido no período.
+        if o in ("qr", "atendente", "balcao", "online") or o in dados
     ]
 
 
@@ -306,6 +312,51 @@ async def garcons(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict
     ]
 
 
+async def comissoes(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]:
+    """Comissão por garçom: percentual (o do garçom ou, sem ele, o da loja) sobre o
+    consumo das contas fechadas no período (itens menos desconto, sem a taxa de
+    serviço, que já vai inteira para o garçom). Usa o percentual de hoje para o
+    período todo."""
+    from app.models import Loja
+
+    loja = await db.get(Loja, loja_id)
+    padrao = Decimal(str(((loja.config or {}) if loja else {}).get("comissao_pct") or "0"))
+    consumo = func.greatest(Sessao.subtotal - Sessao.desconto, 0)
+    linhas = await db.execute(
+        select(
+            Sessao.garcom_id,
+            Usuario.nome,
+            Usuario.comissao_percentual,
+            func.count(),
+            func.coalesce(func.sum(consumo), 0),
+        )
+        .join(Usuario, Usuario.id == Sessao.garcom_id)
+        .where(
+            Sessao.loja_id == loja_id,
+            Sessao.status == "fechada",
+            Sessao.fechada_em >= p.inicio,
+            Sessao.fechada_em < p.fim,
+        )
+        .group_by(Sessao.garcom_id, Usuario.nome, Usuario.comissao_percentual)
+        .order_by(Usuario.nome)
+    )
+    saida = []
+    for g, nome, pct_proprio, n, base in linhas:
+        pct = Decimal(pct_proprio) if pct_proprio is not None else padrao
+        valor = arredondar(Decimal(base) * pct / 100)
+        saida.append(
+            {
+                "garcom_id": str(g),
+                "garcom": nome,
+                "contas": n,
+                "consumo": _dinheiro(base),
+                "percentual": str(pct.quantize(Decimal("0.01"))),
+                "comissao": _dinheiro(valor),
+            }
+        )
+    return saida
+
+
 async def entregadores(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]:
     """Entregas concluídas no período, por entregador, e quanto falta acertar."""
     acertado = func.coalesce(func.sum(Entrega.taxa).filter(Entrega.acertada_em.is_not(None)), 0)
@@ -348,6 +399,7 @@ RELATORIOS = {
         ["quando", "pedido", "item", "quantidade", "valor", "motivo", "por"],
     ),
     "garcons": (garcons, ["garcom", "contas", "consumo", "taxa_servico"]),
+    "comissoes": (comissoes, ["garcom", "contas", "consumo", "percentual", "comissao"]),
     "entregadores": (
         entregadores,
         ["entregador", "entregas", "taxas", "acertado", "a_acertar"],

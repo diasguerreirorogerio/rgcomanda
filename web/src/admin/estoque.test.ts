@@ -53,6 +53,64 @@ describe('estoque', () => {
     })
     expect(w.text()).toContain('Pão agora com 13')
   })
+
+  it('entrada com validade cria lote e a aba Validades lista e descarta', async () => {
+    const chamadas: { url: string; init: RequestInit }[] = []
+    const lote = {
+      id: 'l1',
+      insumo_id: 'i1',
+      insumo: 'Pão',
+      unidade: 'un',
+      codigo: 'A7',
+      validade: '2026-12-22',
+      saldo: '10',
+      dias_para_vencer: 2,
+      vencido: false,
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        chamadas.push({ url, init })
+        if (url.endsWith('/movimentos') && init.method === 'POST')
+          return json({ ...pao, saldo: '13', baixo: false }, 201)
+        if (url.endsWith('/descartar')) return json({ ok: true })
+        if (url.includes('/admin/estoque/validades')) return json({ aviso_validade_dias: 3, lotes: [lote] })
+        if (url.includes('/admin/estoque/insumos')) return json([pao])
+        if (url.includes('/admin/estoque/fichas')) return json({ produtos: [], opcoes: [] })
+        if (url.includes('/admin/produtos') || url.includes('/admin/adicionais')) return json([])
+        return json({}, 503)
+      }),
+    )
+    vi.stubGlobal('confirm', () => true)
+    const w = mount(EstoqueView)
+    await flushPromises()
+    await w
+      .findAll('button')
+      .find((b) => b.text() === '+ Entrada')!
+      .trigger('click')
+    const campos = w.findAll('.dialogo input')
+    await campos[0]!.setValue('10')
+    await w.get('.dialogo input[type=date]').setValue('2026-12-22')
+    await campos[campos.length - 1]!.setValue(' A7 ')
+    await w.get('.dialogo').trigger('submit')
+    await flushPromises()
+    const post = chamadas.find((c) => c.init.method === 'POST')!
+    expect(JSON.parse(post.init.body as string)).toMatchObject({ validade: '2026-12-22', lote: 'A7' })
+
+    await w
+      .findAll('button')
+      .find((b) => b.text().includes('Validades'))!
+      .trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('22/12/2026')
+    expect(w.text()).toContain('A7')
+    await w
+      .findAll('button')
+      .find((b) => b.text().includes('Descartar'))!
+      .trigger('click')
+    await flushPromises()
+    expect(chamadas.some((c) => c.url.endsWith('/admin/estoque/lotes/l1/descartar'))).toBe(true)
+  })
 })
 
 describe('pedido online (admin)', () => {

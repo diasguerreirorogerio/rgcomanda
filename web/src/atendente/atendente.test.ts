@@ -266,6 +266,7 @@ async function montar(caminho: string) {
           { path: '', name: 'atendente', component: MesasView },
           { path: 'avisos', name: 'atendente-avisos', component: AvisosView },
           { path: 'reservas', name: 'atendente-reservas', component: ReservasView },
+          { path: 'fila', name: 'atendente-fila', component: ReservasView },
           { path: 'conta/:id', name: 'atendente-sessao', component: SessaoView, props: true },
           { path: 'lancar/:pontoId', name: 'atendente-lancar', component: LancarView, props: true },
         ],

@@ -95,6 +95,12 @@ class Produto(IdMixin, LojaMixin, TimestampMixin, Base):
     fiscal: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # {"en": {"nome": ..., "descricao": ...}, "es": {...}}.
     traducoes: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Alérgenos e restrições (códigos de `ALERGENOS`), mostrados e filtráveis no cardápio.
+    alergenos: Mapped[list[str]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb"), default=list
+    )
+    # Etiqueta de produção: validade depois de pronto, em horas (vazio: sem sugestão).
+    validade_horas: Mapped[int | None] = mapped_column(Integer)
 
 
 class GrupoAdicional(IdMixin, LojaMixin, TimestampMixin, Base):

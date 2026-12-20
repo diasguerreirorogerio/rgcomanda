@@ -77,7 +77,10 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 async function montar() {
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: PainelView }] })
+  const router = createRouter({ history: createMemoryHistory(), routes: [
+      { path: '/', component: PainelView },
+      { path: '/etiquetas', name: 'etiquetas', component: PainelView },
+    ] })
   router.push('/')
   await router.isReady()
   const w = mount(PainelView, { global: { plugins: [router] } })

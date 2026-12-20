@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""RG Comanda · agente de impressão térmica (ESC/POS).
+"""RG Comanda · agente de impressão térmica (ESC/POS) e da balança.
 
-Roda no computador da loja, busca os pedidos novos na API e imprime direto na
-impressora térmica, sem janela do navegador. Só usa a biblioteca padrão do
-Python 3.9+ (no Windows com impressora USB instalada, precisa do pywin32).
+Roda no computador da loja, busca os pedidos novos e as etiquetas de produção
+na API e imprime direto na impressora térmica, sem janela do navegador. Com
+`--balanca`, também lê o peso da balança pela porta serial e manda para a API
+(o atendente toca em "Ler balança" ao lançar um produto por kg). Só usa a
+biblioteca padrão do Python 3.9+ (no Windows com impressora USB instalada,
+precisa do pywin32; para a balança, do pyserial).
 
 Uso:
     python rgcomanda_impressora.py --url https://app.exemplo.com.br \\
@@ -15,14 +18,20 @@ Saídas possíveis (escolha uma):
     --windows NOME       Windows: nome da impressora instalada (pip install pywin32)
     --tela               só mostra na tela (para testar sem imprimir)
 
+Balança (opcional, protocolo Toledo/Filizola: pede com ENQ, responde STX peso ETX):
+    --balanca PORTA      COM3 no Windows, /dev/ttyUSB0 no Linux (pip install pyserial)
+    --balanca-teste KG   finge uma balança com este peso (para testar sem balança)
+
 O token também pode vir da variável RGCOMANDA_TOKEN. Use --uma-vez para
-buscar uma vez e sair (bom para testar ou agendar).
+buscar uma vez e sair (bom para testar ou agendar). --sem-etiquetas não imprime
+as etiquetas de produção nesta impressora.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import threading
 import os
 import platform
 import socket
@@ -31,9 +40,10 @@ import time
 import unicodedata
 import urllib.error
 import urllib.request
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
-VERSAO = "1.0.0"
+VERSAO = "1.1.0"
 
 ESC = b"\x1b"
 GS = b"\x1d"
@@ -169,6 +179,93 @@ def montar_ticket(pedido: dict[str, Any], *, colunas: int = 48, loja: str = "") 
     return bytes(out)
 
 
+def montar_etiqueta(etq: dict[str, Any], *, colunas: int = 48, loja: str = "") -> bytes:
+    """Bytes ESC/POS de uma etiqueta de produção (repetida `copias` vezes)."""
+    out = bytearray(INICIAR + TABELA_CP860)
+
+    def linha(texto: str = "", *, alto: bool = False, negrito: bool = False) -> None:
+        nonlocal out
+        lim = colunas // 2 if alto else colunas
+        for parte in _quebrar(texto, lim) if texto else [""]:
+            out += (ALTO if alto else b"") + (NEGRITO if negrito else b"")
+            out += _codificar(parte) + b"\n"
+            out += (NORMAL if negrito else b"") + (TAMANHO_NORMAL if alto else b"")
+
+    for _ in range(max(1, int(etq.get("copias") or 1))):
+        out += CENTRO
+        linha(etq["nome"].upper(), alto=True, negrito=True)
+        out += ESQUERDA
+        linha("-" * colunas)
+        linha(f"PREPARO:  {etq['preparo']}")
+        linha(f"VALIDADE: {etq['validade']}", negrito=True)
+        if etq.get("conservacao"):
+            linha(f"Conservação: {etq['conservacao']}")
+        if etq.get("lote"):
+            linha(f"Lote: {etq['lote']}")
+        linha(f"Resp.: {etq['responsavel']}")
+        if loja:
+            linha(loja)
+        out += AVANCAR + CORTAR
+    return bytes(out)
+
+
+# --- Balança -------------------------------------------------------------------------
+
+STX, ETX, ENQ = b"\x02", b"\x03", b"\x05"
+
+
+def interpretar_peso(resposta: bytes) -> tuple[Decimal | None, bool]:
+    """Resposta Toledo/Filizola: STX + 5 ou 6 caracteres + ETX.
+    Só dígitos: peso em gramas (estável). "IIIII": instável. Outro: sem peso."""
+    ini, fim = resposta.find(STX), resposta.rfind(ETX)
+    if ini < 0 or fim <= ini:
+        return None, False
+    corpo = resposta[ini + 1 : fim].decode("ascii", errors="replace").strip()
+    if corpo and set(corpo) == {"I"}:
+        return None, False
+    corpo = corpo.replace(",", ".")
+    try:
+        if "." in corpo:
+            return Decimal(corpo), True
+        if corpo.isdigit():
+            return Decimal(int(corpo)) / 1000, True
+    except InvalidOperation:
+        pass
+    return None, False
+
+
+class Balanca:
+    def __init__(self, porta: str | None, teste: str | None) -> None:
+        self.teste = Decimal(teste.replace(",", ".")) if teste else None
+        self.porta = None
+        if porta and self.teste is None:
+            import serial  # type: ignore[import-not-found]  # pip install pyserial
+
+            self.porta = serial.Serial(porta, 9600, timeout=1)
+
+    def ler(self) -> tuple[Decimal | None, bool]:
+        if self.teste is not None:
+            return self.teste, True
+        assert self.porta is not None
+        self.porta.reset_input_buffer()
+        self.porta.write(ENQ)
+        return interpretar_peso(self.porta.read(16))
+
+
+def loop_balanca(api: "Api", balanca: Balanca, intervalo: float = 1.0) -> None:
+    ultimo = None
+    while True:
+        try:
+            peso, estavel = balanca.ler()
+            if peso is not None or ultimo is not None:
+                api.balanca(peso if peso is not None else Decimal("0"), estavel and peso is not None)
+                ultimo = peso
+        except Exception as e:  # noqa: BLE001 - a balança nunca derruba a impressão
+            print(f"[erro] balança: {e}", file=sys.stderr)
+            time.sleep(5)
+        time.sleep(intervalo)
+
+
 # --- Saídas --------------------------------------------------------------------------
 
 
@@ -229,6 +326,15 @@ class Api:
     def pendentes(self) -> dict[str, Any]:
         return self._req("GET", "/pendentes")
 
+    def etiquetas(self) -> dict[str, Any]:
+        return self._req("GET", "/etiquetas")
+
+    def confirmar_etiquetas(self, ids: list[str]) -> None:
+        self._req("POST", "/etiquetas/confirmar", {"etiquetas": ids})
+
+    def balanca(self, peso: Decimal, estavel: bool) -> None:
+        self._req("POST", "/balanca", {"peso_kg": str(peso), "estavel": estavel})
+
     def confirmar(self, ids: list[str]) -> None:
         self._req(
             "POST",
@@ -253,7 +359,31 @@ def rodada(api: Api, args: argparse.Namespace) -> int:
         print(f"[ok] {p['ponto']} · pedido {p['numero']:03d}")
     if feitos or args.uma_vez:
         api.confirmar(feitos)
+    if not getattr(args, "sem_etiquetas", True):
+        imprimir_etiquetas(api, args)
     return len(feitos)
+
+
+def imprimir_etiquetas(api: Api, args: argparse.Namespace) -> int:
+    try:
+        lote = api.etiquetas()
+    except urllib.error.HTTPError as e:
+        if e.code == 404:  # servidor antigo, sem etiquetas
+            args.sem_etiquetas = True
+            return 0
+        raise
+    feitas: list[str] = []
+    for etq in lote["etiquetas"]:
+        try:
+            imprimir(montar_etiqueta(etq, colunas=lote.get("colunas", 48), loja=lote["loja"]), args)
+        except OSError as e:
+            print(f"[erro] impressora: {e}. Tento de novo na próxima rodada.", file=sys.stderr)
+            break
+        feitas.append(etq["id"])
+        print(f"[ok] etiqueta {etq['nome']}")
+    if feitas:
+        api.confirmar_etiquetas(feitas)
+    return len(feitas)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -267,6 +397,9 @@ def main(argv: list[str] | None = None) -> int:
     saida.add_argument("--tela", action="store_true")
     ap.add_argument("--intervalo", type=float, default=3.0, help="segundos entre buscas")
     ap.add_argument("--uma-vez", action="store_true")
+    ap.add_argument("--sem-etiquetas", action="store_true", help="não imprime etiquetas")
+    ap.add_argument("--balanca", help="porta serial da balança (COM3, /dev/ttyUSB0)")
+    ap.add_argument("--balanca-teste", help="peso fixo em kg, para testar sem balança")
     args = ap.parse_args(argv)
     if not args.token:
         ap.error("informe --token ou a variável RGCOMANDA_TOKEN")
@@ -275,6 +408,10 @@ def main(argv: list[str] | None = None) -> int:
 
     api = Api(args.url, args.token)
     print(f"RG Comanda · impressão {VERSAO}. Ctrl+C para sair.")
+    if args.balanca or args.balanca_teste:
+        balanca = Balanca(args.balanca, args.balanca_teste)
+        threading.Thread(target=loop_balanca, args=(api, balanca), daemon=True).start()
+        print("Balança ligada: o peso vai para a tela de lançar pedido.")
     espera = args.intervalo
     while True:
         try:

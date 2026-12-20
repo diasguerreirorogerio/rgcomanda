@@ -38,6 +38,8 @@ export interface Produto {
   destaque: boolean
   ordem: number
   codigo: string | null
+  alergenos?: string[]
+  validade_horas?: number | null
 }
 
 export interface ProdutoDetalhe extends Produto {

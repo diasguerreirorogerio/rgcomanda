@@ -1,9 +1,10 @@
 <script setup lang="ts">
-/** Reservas pelo link da loja e cadastro dos entregadores. */
+/** Reservas pelo link da loja, lista de espera e cadastro dos entregadores. */
 import { onMounted, ref } from 'vue'
 import { api } from '@/shared/api'
 import { formatarReais } from '@/shared/formato'
 import { mensagem } from './integracoes/util'
+import FilaCard from './integracoes/FilaCard.vue'
 
 interface ConfigReservas {
   ativo: boolean
@@ -98,7 +99,7 @@ onMounted(carregar)
 
 <template>
   <div class="admin-cartoes">
-    <h2>Reservas e entregas</h2>
+    <h2>Reservas, fila e entregas</h2>
     <p v-if="erro" class="erro" role="alert">⚠ {{ erro }}</p>
     <p v-if="ok" class="ok" role="status">✓ {{ ok }}</p>
 
@@ -129,6 +130,8 @@ onMounted(carregar)
         <button type="submit" class="primario">Salvar</button>
       </form>
     </section>
+
+    <FilaCard />
 
     <section class="cartao" aria-labelledby="t-ent">
       <h3 id="t-ent">Entregadores</h3>

@@ -27,6 +27,7 @@ interface Relatorios {
   pagamentos: { metodo: string; nome: string; quantidade: number; total: string }[]
   cancelamentos: Linha[]
   garcons?: { garcom_id: string | null; garcom: string; contas: number; consumo: string; taxa_servico: string }[]
+  comissoes?: { garcom_id: string; garcom: string; contas: number; consumo: string; percentual: string; comissao: string }[]
   entregadores?: {
     entregador_id: string
     entregador: string
@@ -195,6 +196,19 @@ onMounted(carregar)
           </tbody>
         </table>
         <p v-else class="vazio">Nenhuma conta fechada no período.</p>
+      </section>
+
+      <section class="bloco">
+        <header><h3>Comissão por garçom</h3><button type="button" @click="csv('comissoes')">CSV</button></header>
+        <table v-if="dados.comissoes?.length">
+          <thead><tr><th>Garçom</th><th class="num">Consumo</th><th class="num">%</th><th class="num">Comissão</th></tr></thead>
+          <tbody>
+            <tr v-for="c in dados.comissoes" :key="c.garcom_id">
+              <td>{{ c.garcom }}</td><td class="num">{{ formatarReais(c.consumo) }}</td><td class="num">{{ c.percentual.replace('.', ',') }}</td><td class="num">{{ formatarReais(c.comissao) }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-else class="vazio">Nenhuma conta com garçom no período.</p>
       </section>
 
       <section class="bloco">

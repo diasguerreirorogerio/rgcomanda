@@ -20,6 +20,7 @@ import FidelidadeCartao from './FidelidadeCartao.vue'
 import { corDoTexto } from './escolhas'
 import ProdutoFolha from './ProdutoFolha.vue'
 import { filtrarCardapio } from './busca'
+import { FILTROS, aplicarFiltros, rotulos, temAlergenos, type Filtro } from '@/shared/alergenos'
 import { checkoutSeguro, idiomaInicial, NOME_IDIOMA, type CartaoInfo } from './cartao'
 import type {
   Cardapio,
@@ -48,6 +49,7 @@ const sessao = ref<Sessao | null>(null)
 
 const aba = ref<'cardapio' | 'conta'>('cardapio')
 const busca = ref('')
+const filtros = ref<Filtro[]>([])
 const categoriaAtiva = ref<string | null>(null)
 const produtoAberto = ref<Produto | null>(null)
 const carrinhoAberto = ref(false)
@@ -107,8 +109,15 @@ const destaques = computed(() =>
 )
 
 const categoriasVisiveis = computed(() =>
-  filtrarCardapio(cardapio.value?.categorias ?? [], busca.value),
+  aplicarFiltros(filtrarCardapio(cardapio.value?.categorias ?? [], busca.value), filtros.value),
 )
+const mostraFiltros = computed(() => temAlergenos(cardapio.value?.categorias ?? []))
+
+function alternarFiltro(f: Filtro): void {
+  filtros.value = filtros.value.includes(f)
+    ? filtros.value.filter((x) => x !== f)
+    : [...filtros.value, f]
+}
 
 function podePedirProduto(p: Produto): boolean {
   return podePedir.value && p.disponivel && !!categoriaDoProduto.value.get(p.id)?.disponivel_agora
@@ -734,7 +743,24 @@ onBeforeUnmount(() => {
           </nav>
         </div>
 
-        <section v-if="!busca && destaques.length" class="destaques" aria-labelledby="t-destaques">
+        <div v-if="mostraFiltros" class="filtros" role="group" aria-label="Filtrar por restrição">
+          <button
+            v-for="(nome, f) in FILTROS"
+            :key="f"
+            type="button"
+            :aria-pressed="filtros.includes(f)"
+            :class="{ ativa: filtros.includes(f) }"
+            @click="alternarFiltro(f)"
+          >
+            {{ nome }}
+          </button>
+        </div>
+
+        <section
+          v-if="!busca && !filtros.length && destaques.length"
+          class="destaques"
+          aria-labelledby="t-destaques"
+        >
           <h2 id="t-destaques">Destaques</h2>
           <ul>
             <li v-for="p in destaques" :key="p.id">
@@ -749,6 +775,9 @@ onBeforeUnmount(() => {
 
         <p v-if="busca && !categoriasVisiveis.length" class="vazio">
           Nada encontrado para “{{ busca }}”.
+        </p>
+        <p v-else-if="filtros.length && !categoriasVisiveis.length" class="vazio">
+          Nenhum produto com esse filtro.
         </p>
 
         <section
@@ -773,6 +802,9 @@ onBeforeUnmount(() => {
                 <span class="texto">
                   <strong>{{ p.nome }}</strong>
                   <span v-if="p.descricao" class="desc">{{ p.descricao }}</span>
+                  <span v-if="p.alergenos?.length" class="alergenos">
+                    {{ rotulos(p.alergenos).join(' · ') }}
+                  </span>
                   <span class="preco">
                     {{ formatarReais(p.preco) }}<span v-if="p.unidade === 'kg'"> / kg</span>
                     <em v-if="!p.disponivel" class="selo">Esgotado</em>
@@ -1203,6 +1235,29 @@ onBeforeUnmount(() => {
 }
 .barra input {
   width: 100%;
+}
+.filtros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.5rem 0;
+}
+.filtros button {
+  min-height: 44px;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--cor-borda, #dde3ea);
+  background: var(--cor-fundo, #fff);
+}
+.filtros button.ativa {
+  background: var(--cor-primaria);
+  border-color: var(--cor-primaria);
+  color: #fff;
+}
+.alergenos {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--cor-texto-suave, #5f6b7d);
 }
 .categorias {
   display: flex;

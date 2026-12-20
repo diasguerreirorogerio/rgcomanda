@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
@@ -9,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Numeric,
     String,
     UniqueConstraint,
     text,
@@ -51,6 +53,8 @@ class Usuario(IdMixin, TimestampMixin, Base):
     totp_segredo: Mapped[str | None] = mapped_column(String(500))
     totp_ativo: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     totp_recuperacao: Mapped[list[str] | None] = mapped_column(JSONB)
+    # Comissão do garçom sobre o consumo das mesas dele (vazio: usa a da loja).
+    comissao_percentual: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
 
 
 class RefreshToken(IdMixin, Base):

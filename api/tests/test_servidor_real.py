@@ -315,3 +315,179 @@ async def test_api_de_verdade_reserva_duas_etapas_compra_idioma_e_cartao(
         assert r.status_code == 200, r.text
         r = await c.get(f"/api/publico/{token}/pagamentos/{pid}", headers=hs)
         assert r.json()["status"] == "pago"
+
+
+async def test_api_de_verdade_fila_vale_balanca_etiqueta_rastreio_e_apps(
+    servidor: str, db: AsyncSession
+) -> None:
+    loja = await criar_loja(db)
+    loja.config = {
+        **loja.config,
+        "taxa_servico_pct": "0",
+        "pix": {"modo": "psp", "psp": "fake"},
+        "whatsapp": {"provedor": "fake"},
+    }
+    await db.commit()
+    cat = await criar_categoria(db, loja)
+    burger = await criar_produto(db, loja, cat, "Burger", preco=Decimal("20.00"), codigo="BRG")
+    mesa = await criar_ponto(db, loja, "Mesa 07")
+    dono = await criar_usuario(db, loja, "dono")
+
+    async with httpx.AsyncClient(base_url=servidor, timeout=10) as c:
+        caminhos = (await c.get("/api/openapi.json")).json()["paths"]
+        for novo in (
+            "/api/publico/lojas/{slug}/fila",
+            "/api/atendente/fila/{fila_id}",
+            "/api/atendente/balanca",
+            "/api/impressao/balanca",
+            "/api/painel/etiquetas",
+            "/api/impressao/etiquetas",
+            "/api/admin/estoque/validades",
+            "/api/publico/lojas/{slug}/vales",
+            "/api/caixa/sessoes/{sessao_id}/vale",
+            "/api/admin/telegram",
+            "/api/publico/rastreio/{token}",
+            "/api/publico/entregador/{token}/posicao",
+            "/api/admin/delivery/{app}/simular",
+        ):
+            assert novo in caminhos, novo
+        h = await logar(c, loja, dono)
+
+        # Lista de espera: entra pelo QR e é chamado para a mesa.
+        await c.put("/api/admin/fila/config", json={"ativo": True}, headers=h)
+        r = await c.post(
+            f"/api/publico/lojas/{loja.slug}/fila",
+            json={"nome": "Ana", "telefone": "62999991234", "pessoas": 2},
+        )
+        assert r.status_code == 201, r.text
+        token_fila = r.json()["token"]
+        r = await c.patch(
+            f"/api/atendente/fila/{r.json()['id']}",
+            json={"status": "chamado", "ponto_id": str(mesa.id)},
+            headers=h,
+        )
+        assert r.status_code == 200, r.text
+        r = await c.get(f"/api/publico/fila/{token_fila}")
+        assert r.json()["mesa"] == "Mesa 07"
+
+        # Alérgeno no cardápio.
+        r = await c.patch(
+            f"/api/admin/produtos/{burger.id}", json={"alergenos": ["gluten"]}, headers=h
+        )
+        assert r.status_code == 200, r.text
+        cardapio = (await c.get(f"/api/publico/{mesa.qr_token}/cardapio")).json()
+        assert cardapio["categorias"][0]["produtos"][0]["alergenos"] == ["gluten"]
+
+        # Balança e etiqueta pelo agente local.
+        imp = (await c.post("/api/admin/impressoras", json={"nome": "Cozinha"}, headers=h)).json()
+        ha = {"Authorization": f"Bearer {imp['token']}"}
+        await c.post("/api/impressao/balanca", json={"peso_kg": "0.512"}, headers=ha)
+        assert (await c.get("/api/atendente/balanca", headers=h)).json()["peso_kg"] == "0.512"
+        await c.post(
+            "/api/painel/etiquetas", json={"nome": "Molho", "validade_horas": 48}, headers=h
+        )
+        assert len((await c.get("/api/impressao/etiquetas", headers=ha)).json()["etiquetas"]) == 1
+
+        # Vale-presente vendido no balcão paga a conta da mesa.
+        await c.put("/api/admin/vales/config", json={"ativo": True}, headers=h)
+        await c.post("/api/caixa/turnos", json={"valor_abertura": "50.00"}, headers=h)
+        vale = (
+            await c.post(
+                "/api/admin/vales",
+                json={"valor": "30.00", "forma_pagamento": "dinheiro", "comprador_nome": "Rui"},
+                headers=h,
+            )
+        ).json()
+        p = await pedir(c, mesa, (burger, 1))
+        r = await c.post(
+            f"/api/caixa/sessoes/{p['sessao']['id']}/vale",
+            json={"codigo": vale["codigo"]},
+            headers=h,
+        )
+        assert r.status_code == 201, r.text
+        assert r.json()["saldo_restante"] == "10.00"
+
+        # Telegram de teste responde o dono.
+        await c.put(
+            "/api/admin/telegram", json={"provedor": "fake", "autorizados": [77]}, headers=h
+        )
+        r = await c.post(
+            "/api/admin/telegram/simular", json={"chat_id": 77, "texto": "/caixa"}, headers=h
+        )
+        assert "caixa(s) aberto(s)" in r.json()["resposta"]
+
+        # App de delivery de teste: o pedido entra na rodada do worker.
+        r = await c.put("/api/admin/delivery/rappi", json={"provedor": "fake"}, headers=h)
+        assert r.status_code == 200, r.text
+        r = await c.post("/api/admin/delivery/rappi/simular", json={}, headers=h)
+        assert r.status_code == 201, r.text
+
+
+async def test_worker_de_verdade_passa_das_tarefas_periodicas(db: AsyncSession) -> None:
+    """Sobe o worker ARQ num processo separado e espera as tarefas periódicas
+    novas rodarem de verdade (apps de delivery, Telegram, fila, vales). Pega erro
+    de importação ou de nome que só aparece quando a tarefa roda no horário."""
+    import asyncio
+
+    from sqlalchemy import select
+
+    from app.models import PedidoApp
+    from app.services.mensageria.delivery import fake_novo_pedido
+    from app.services.mensageria.telegram import fake_mensagem, fake_respostas
+
+    loja = await criar_loja(db)
+    loja.config = {
+        **loja.config,
+        "delivery_apps": {"aiqfome": {"provedor": "fake", "confirmar_auto": True}},
+        "telegram": {"provedor": "fake", "autorizados": [42]},
+        "fila_espera": {"ativo": True},
+        "pix": {"modo": "psp", "psp": "fake"},
+    }
+    await db.commit()
+    await fake_novo_pedido(
+        "aiqfome",
+        loja.id,
+        {
+            "id": "AQ-1",
+            "display_id": "1",
+            "delivery_type": "pickup",
+            "items": [{"name": "Pão", "quantity": 1, "unit_price": 5, "total": 5}],
+            "total": 5,
+        },
+    )
+    await fake_mensagem(loja.id, 42, "/vendas")
+
+    async def efeitos() -> tuple[bool, bool]:
+        pedido = await db.scalar(select(PedidoApp).where(PedidoApp.loja_id == loja.id))
+        await db.commit()
+        return pedido is not None, bool(await fake_respostas(loja.id))
+
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "arq", "app.worker.WorkerSettings"],
+        cwd=API_DIR,
+        env=dict(os.environ),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    try:
+        limite = time.monotonic() + 75
+        pronto = (False, False)
+        while time.monotonic() < limite and proc.poll() is None:
+            pronto = await efeitos()
+            if all(pronto):
+                break
+            await asyncio.sleep(2)
+        # Mais uma volta das tarefas de poucos segundos depois do primeiro efeito.
+        await asyncio.sleep(6)
+        vivo = proc.poll() is None
+    finally:
+        proc.terminate()
+        try:
+            saida = proc.communicate(timeout=15)[0].decode()
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            saida = proc.communicate()[0].decode()
+    assert vivo, f"o worker caiu:\n{saida}"
+    assert all(pronto), f"tarefas periódicas não rodaram {pronto}:\n{saida}"
+    assert "Traceback" not in saida, saida
+    assert "_falhou" not in saida, saida

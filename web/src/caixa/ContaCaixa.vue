@@ -252,6 +252,29 @@ async function identificarCliente(): Promise<void> {
     emit('atualizada', c)
   }
 }
+const valeCodigo = ref('')
+const valeValor = ref('')
+const valeOk = ref('')
+async function pagarComVale(): Promise<void> {
+  valeOk.value = ''
+  if (valeCodigo.value.replace(/[^0-9a-z]/gi, '').length !== 12) {
+    erro.value = 'O código do vale tem 12 letras e números.'
+    return
+  }
+  const valor = valeValor.value.trim().replace(',', '.')
+  const r = await fazer(() =>
+    api<{ valor: string; saldo_restante: string }>(`${base.value}/vale`, {
+      method: 'POST',
+      json: { codigo: valeCodigo.value, valor: valor || null },
+    }),
+  )
+  if (!r) return
+  valeOk.value = `Vale usado: ${formatarReais(r.valor)}. Ficou ${formatarReais(r.saldo_restante)} no vale.`
+  valeCodigo.value = ''
+  valeValor.value = ''
+  const c = await fazer(() => api<Conta>(base.value))
+  if (c) emit('atualizada', c)
+}
 async function usarCashback(): Promise<void> {
   const c = await fazer(() => api<Conta>(`${base.value}/cashback`, { method: 'POST', json: {} }))
   if (c) emit('atualizada', c)
@@ -463,6 +486,19 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
             <button type="submit" :disabled="ocupado">Identificar</button>
           </form>
         </div>
+
+        <form v-if="ativa && Number(conta.pendente) > 0" class="vale" @submit.prevent="pagarComVale">
+          <label>
+            🎁 Vale-presente
+            <input v-model="valeCodigo" maxlength="20" autocomplete="off" placeholder="XXXX-XXXX-XXXX" />
+          </label>
+          <label>
+            Valor (vazio = o que der)
+            <input v-model="valeValor" inputmode="decimal" maxlength="10" placeholder="0,00" />
+          </label>
+          <button type="submit" :disabled="ocupado">Usar vale</button>
+          <p v-if="valeOk" role="status">✓ {{ valeOk }}</p>
+        </form>
 
         <form v-if="ativa && !conta.cupom_codigo" class="cupom" @submit.prevent="aplicarCupom">
           <label>
@@ -715,16 +751,20 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
 
 <style scoped>
 .cupom,
+.vale,
 .nfce,
 .tef {
   margin: 0.75rem 0;
 }
-.cupom {
+.cupom,
+.vale {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   align-items: flex-end;
 }
-.cupom input {
+.cupom input,
+.vale input:first-of-type {
   text-transform: uppercase;
 }
 .tef {

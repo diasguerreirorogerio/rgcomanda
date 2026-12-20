@@ -25,6 +25,9 @@ interface Entrega {
   acertada_em: string | null
   entregador: { id: string; nome: string }
   sessao: SessaoEntrega | null
+  rastreio_url?: string | null
+  entregador_url?: string | null
+  posicao_em?: string | null
 }
 interface Painel {
   dia: string
@@ -97,6 +100,18 @@ async function atribuir(sessaoId: string): Promise<void> {
   }
 }
 
+async function copiar(url: string, quem: 'entregador' | 'cliente'): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(url)
+    ok.value =
+      quem === 'entregador'
+        ? 'Link copiado. Mande para o entregador: ele vê o endereço e envia a posição.'
+        : 'Link copiado. Mande para o cliente acompanhar a entrega.'
+  } catch {
+    window.prompt('Copie o link:', url)
+  }
+}
+
 async function mudar(e: Entrega, status: 'saiu' | 'entregue' | 'cancelada'): Promise<void> {
   try {
     await api(`/caixa/entregas/${e.id}/status`, { method: 'POST', json: { status } })
@@ -166,6 +181,14 @@ onMounted(() => {
             <span>
               <strong>{{ e.entregador.nome }}</strong> · {{ e.sessao?.cliente || 'Cliente' }}
               <small> {{ STATUS[e.status] }} · taxa {{ formatarReais(e.taxa) }}</small>
+              <small v-if="e.status === 'atribuida' || e.status === 'saiu'" class="links">
+                <button v-if="e.entregador_url" type="button" class="link" @click="copiar(e.entregador_url, 'entregador')">
+                  Copiar link do entregador
+                </button>
+                <button v-if="e.rastreio_url" type="button" class="link" @click="copiar(e.rastreio_url, 'cliente')">
+                  Copiar link do cliente
+                </button>
+              </small>
             </span>
             <span class="acoes">
               <button v-if="e.status === 'atribuida'" type="button" @click="mudar(e, 'saiu')">Saiu</button>

@@ -33,16 +33,20 @@ from app.routers import (
     caixa,
     compras,
     entregas,
+    fila_espera,
     health,
     impressao,
     painel,
     plataforma,
+    producao,
     publico,
+    rastreio,
     rede,
     reservas,
     senhas,
     tef,
     tempo_real,
+    vales,
     webhooks,
 )
 from app.seguranca import SegurancaMiddleware
@@ -91,6 +95,10 @@ def create_app() -> FastAPI:
         admin_estoque.router,
         admin_fidelidade.router,
         senhas.router,
+        # Antes de `publico.router`, que tem a rota curinga /publico/{qr_token}.
+        fila_espera.router_publico,
+        vales.router_publico,
+        rastreio.router,
         publico.router,
         painel.router,
         atendente.router,
@@ -120,6 +128,12 @@ def create_app() -> FastAPI:
         entregas.router_caixa,
         admin_idiomas.router,
         compras.router,
+        fila_espera.router_equipe,
+        fila_espera.router_admin,
+        producao.router_agente,
+        producao.router_equipe,
+        vales.router_caixa,
+        vales.router_admin,
     ):
         app.include_router(r, prefix="/api")
     _montar_arquivos(app, s)

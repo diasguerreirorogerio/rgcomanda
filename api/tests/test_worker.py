@@ -39,3 +39,15 @@ def test_worker_registra_jobs() -> None:
 async def test_job_de_cobranca_roda_sem_configuracao() -> None:
     assert await cobrar_assinaturas({}) == {"faturas": 0, "bloqueadas": 0, "liberadas": 0}
     assert await conciliar_faturas({}) == 0
+
+
+def test_worker_registra_jobs_novos() -> None:
+    nomes = {c.coroutine.__name__ for c in WorkerSettings.cron_jobs}
+    assert {
+        "receber_delivery",
+        "responder_telegram",
+        "avisar_validades",
+        "expirar_fila",
+        "conciliar_vales",
+        "expirar_vales",
+    } <= nomes

@@ -564,6 +564,9 @@ async def mudar_status(
         from app.services.ifood import marcar_pronto
 
         await marcar_pronto(db, pedido)
+        from app.services import delivery_apps
+
+        await delivery_apps.marcar_pronto(db, pedido)
     await db.commit()
     await avisar_pedido(pedido, ponto_id, "pedido.atualizado")
     if novo in ("entregue", "cancelado"):

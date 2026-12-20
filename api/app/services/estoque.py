@@ -8,6 +8,7 @@ o controle não percebe nada.
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -23,6 +24,7 @@ from app.models import (
     PedidoItem,
     Produto,
 )
+from app.services import lotes
 from app.services.cardapio import invalidar_cache
 from app.services.eventos import publicar
 
@@ -159,6 +161,7 @@ async def baixar(db: AsyncSession, loja_id: uuid.UUID, linhas: list[Linha]) -> R
             if ins is None or not ins.ativo:
                 continue
             db.add(_mov(ins, "baixa", -q, item_id=li.item_id))
+            await lotes.consumir(db, ins.id, loja_id, q)
     await db.flush()
     return await _depois_de_mudar(db, loja_id, insumos.values(), antes)
 
@@ -209,9 +212,12 @@ async def movimentar(
     usuario_id: uuid.UUID,
     custo: Decimal | None = None,
     conta_pagar_id: uuid.UUID | None = None,
+    validade: date | None = None,
+    lote: str | None = None,
 ) -> tuple[Insumo, Resultado]:
     """Entrada (compra), perda ou contagem (saldo passa a ser o contado).
-    Na entrada, `custo` é o valor pago pela quantidade e atualiza o último custo."""
+    Na entrada, `custo` é o valor pago pela quantidade e atualiza o último custo;
+    com `validade`, a entrada vira um lote (ver `services/lotes.py`)."""
     insumos = await _travar(db, loja_id, {insumo_id})
     ins = insumos.get(insumo_id)
     if ins is None:
@@ -236,7 +242,16 @@ async def movimentar(
             conta_pagar_id=conta_pagar_id,
         )
     )
+    if tipo == "entrada" and validade is not None:
+        lotes.criar(
+            db, ins, quantidade=quantidade, validade=validade, codigo=lote, usuario_id=usuario_id
+        )
+    elif tipo == "perda":
+        await lotes.consumir(db, ins.id, loja_id, quantidade)
     await db.flush()
+    if tipo == "contagem":
+        await lotes.ajustar_ao_saldo(db, ins)
+        await db.flush()
     return ins, await _depois_de_mudar(db, loja_id, [ins], antes)
 
 

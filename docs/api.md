@@ -797,6 +797,161 @@ vai para a cozinha e o valor entra na conta como os outros pagamentos. O
 adaptador do Mercado Pago (Checkout Pro) foi escrito pela documentação pública
 e testado só com HTTP simulado: precisa de credenciais de teste para validar.
 
+### Lista de espera
+
+O cliente entra na fila pelo QR da porta (`/f/<slug>`, sem login) e acompanha a
+posição em `/fila/<token>`. A equipe vê a fila em `/atendente/fila`; quando uma
+mesa fica livre, os aparelhos da equipe recebem o evento `fila.mesa_livre` com o
+próximo grupo que cabe nela. Ao chamar, o aviso "sua mesa está pronta" entra na
+fila do WhatsApp (destino `fila_espera`) se a loja tiver WhatsApp ligado.
+
+| Método | Rota | |
+|---|---|---|
+| GET/PUT | `/admin/fila/config` | `ativo`, `max_pessoas`, `max_aguardando` (0 = sem limite), `minutos_por_grupo`, `tolerancia_min`, `texto_chamada` ({nome}, {loja}, {mesa}); devolve também o `link` |
+| GET | `/publico/lojas/{slug}/fila` | dados da tela: tamanho da fila e espera estimada. Erro `fila_desligada` (404) |
+| POST | `/publico/lojas/{slug}/fila` | `{nome, telefone, pessoas, observacao?}`; devolve o `token`. Limite por IP; o mesmo telefone não entra duas vezes |
+| GET | `/publico/fila/{token}` | posição, espera estimada e se já foi chamado |
+| POST | `/publico/fila/{token}/desistir` | sai da fila |
+| GET/POST | `/atendente/fila` | lista do dia; põe alguém na fila (`{nome, telefone?, pessoas, observacao?}`) |
+| PATCH | `/atendente/fila/{id}` | `{status: aguardando, chamado, sentou, desistiu, nao_veio, ponto_id?}` |
+
+O worker marca como `nao_veio` quem foi chamado e passou da tolerância.
+
+### Alérgenos e restrições
+
+Produto ganha `alergenos`: lista com `gluten`, `lactose`, `leite`, `ovo`,
+`soja`, `amendoim`, `castanhas`, `peixe`, `crustaceos`, `gergelim`, `vegano`,
+`vegetariano`, `sem_acucar` e `picante` (no POST/PATCH de `/admin/produtos`). O
+cardápio público devolve o campo; a tela do cliente mostra o que cada produto
+contém e tem filtros "Sem glúten", "Sem lactose", "Vegetariano" e "Vegano" que
+escondem o que não serve. A informação é a que a loja cadastrou.
+
+### Balança por quilo
+
+O agente local lê a balança pela porta serial (`--balanca COM3` ou
+`/dev/ttyUSB0`, protocolo Toledo/Filizola com STX/ETX) e manda cada leitura em
+`POST /impressao/balanca` (`{peso_kg, estavel, balanca}`, autenticado pelo token
+da impressora). A leitura vale 8 segundos. Ao lançar um produto vendido por kg,
+atendente e caixa tocam em "Ler balança" e a tela chama `GET /atendente/balanca`:
+peso estável vira a quantidade; sem leitura recente, erro `balanca_sem_leitura`
+(404); com o peso ainda mexendo, `peso_instavel` (409); balança vazia,
+`peso_zero` (409). `--balanca-teste 0.512` manda um peso fixo, para testar sem
+balança.
+
+### Etiquetas de produção
+
+Produto ganha `validade_horas` (validade depois de preparado). A cozinha abre
+`/etiquetas` no painel, escolhe o produto, um insumo ou escreve o nome, e a
+etiqueta sai com nome, preparo, validade, conservação, lote e quem fez.
+
+| Método | Rota | |
+|---|---|---|
+| GET | `/painel/etiquetas` | últimas etiquetas, impressoras e `produtos` com `validade_horas` |
+| POST | `/painel/etiquetas` | `{produto_id? \| insumo_id? \| nome?, preparado_em?, validade_horas?, conservacao?, lote?, copias, impressora_id?, no_navegador}`. Com `no_navegador` a etiqueta já nasce impressa (a tela imprime) |
+| POST | `/painel/etiquetas/{id}/reimprimir` | volta para a fila do agente |
+| GET | `/impressao/etiquetas` | (agente) etiquetas pendentes desta impressora |
+| POST | `/impressao/etiquetas/confirmar` | (agente) `{etiquetas: [ids]}` |
+
+### Validade e lotes no estoque
+
+A entrada de estoque (e a compra) aceita `validade` e `lote` por item: com
+validade, nasce um lote. Baixa por venda, perda e contagem consome primeiro o
+lote que vence antes. O saldo do insumo continua sendo a soma do estoque.
+
+| Método | Rota | |
+|---|---|---|
+| GET | `/admin/estoque/validades` | `{aviso_validade_dias, lotes}`: lotes vencidos ou que vencem dentro do aviso |
+| PUT | `/admin/estoque/validades/config` | `{aviso_validade_dias}` (padrão 3) |
+| GET | `/admin/estoque/insumos/{id}/lotes` | lotes com saldo do insumo |
+| POST | `/admin/estoque/lotes/{id}/descartar` | joga fora o que sobrou do lote (vira perda) |
+
+Uma vez por dia o worker manda a lista pelo Telegram, se a loja ligou
+`avisar_validade`.
+
+### Vale-presente
+
+Venda online em `/v/<slug>`: o comprador escolhe o valor, paga por Pix e recebe
+o link `/vale/<token>` com o código (`XXXX-XXXX-XXXX`) para mandar a quem vai
+ganhar. Com PSP, o vale ativa sozinho quando o Pix é confirmado (webhook ou
+conciliação, nunca pelo navegador); com Pix estático, a loja confirma no admin.
+O caixa também vende no balcão. O código paga a conta toda ou em parte, e o que
+sobra fica no vale. Estornar o pagamento devolve o saldo.
+
+| Método | Rota | |
+|---|---|---|
+| GET/PUT | `/admin/vales/config` | `ativo`, `valores` sugeridos, `valor_min`, `valor_max`, `validade_meses` |
+| GET/POST | `/admin/vales` | lista; venda no balcão `{valor, forma_pagamento, comprador_nome, ...}` (dinheiro entra na gaveta) |
+| GET | `/admin/vales/{id}/movimentos` | extrato do vale |
+| POST | `/admin/vales/{id}/confirmar` | confirma o Pix estático |
+| POST | `/admin/vales/{id}/cancelar` | `{motivo}`; o saldo deixa de valer. Pix online pago e nunca usado é devolvido pelo PSP |
+| GET/POST | `/publico/lojas/{slug}/vales` | dados da tela; compra `{valor, comprador_nome, comprador_telefone, presenteado_nome?, mensagem?}` devolve o Pix e o `token` |
+| GET | `/publico/vales/{token}` | situação, saldo e o código (só depois de pago) |
+| GET | `/caixa/vales/{codigo}` | saldo antes de usar |
+| POST | `/caixa/sessoes/{id}/vale` | `{codigo, valor?}` (sem valor, usa o que der); devolve `valor` e `saldo_restante` |
+
+O pagamento entra com o método `vale_presente` (na NFC-e, tPag 05). O worker
+concilia os Pix pendentes e expira vales vencidos.
+
+### Comissão por garçom
+
+`comissao_pct` em `/admin/config` é o percentual padrão; cada usuário pode ter o
+seu em `comissao_percentual` (`/admin/usuarios`, vazio usa o padrão). O
+relatório ganha `comissoes`: por garçom, contas fechadas, consumo (sem a taxa
+de serviço), percentual e comissão, também em CSV. A gorjeta (`garcons`) segue à
+parte.
+
+### Consulta pelo Telegram
+
+O dono cria um bot no @BotFather e cola o token em `/admin/integracoes/telegram`.
+
+| Método | Rota | |
+|---|---|---|
+| GET/PUT | `/admin/integracoes/telegram` | `provedor` (desligado, fake, api), `token` (cifrado; vazio mantém), `autorizados` (ids de chat), `avisar_validade` |
+| POST | `/admin/integracoes/telegram/testar` | confere o token (`getMe`) |
+| POST | `/admin/integracoes/telegram/simular` | (provedor fake) `{chat_id, texto}` devolve a resposta que o bot daria |
+
+Comandos: `/vendas` (hoje), `/caixa` (turnos abertos), `/estoque` (abaixo do
+mínimo e validades), `/id` e `/ajuda`. Só os ids autorizados recebem dados; para
+os outros o bot só diz o id, para o dono autorizar. O bot só lê, nunca muda
+nada. O worker busca mensagens com `getUpdates` a cada 5 segundos, sem webhook.
+
+### Rastreio da entrega
+
+Ao passar um pedido para o entregador (`POST /caixa/entregas`), nascem dois
+links, que o caixa copia: `/acompanhar/<token>` para o cliente e
+`/entregador/<token>` para o motoboy. Reatribuir gera um novo link de
+entregador e invalida o anterior.
+
+| Método | Rota | |
+|---|---|---|
+| GET | `/publico/rastreio/{token}` | status, horários e, a caminho, a última posição (se tiver menos de 10 minutos) |
+| GET | `/publico/entregador/{token}` | endereço, itens, valor a cobrar |
+| POST | `/publico/entregador/{token}/saiu` | marca que saiu (com WhatsApp ligado, o cliente recebe o link) |
+| POST | `/publico/entregador/{token}/entregue` | marca entregue |
+| POST | `/publico/entregador/{token}/posicao` | `{lat, lng, precisao_m?}`; só enquanto a entrega anda |
+
+Só a última posição fica guardada, e é apagada ao entregar ou cancelar. A tela
+do cliente pela mesa (`/m/<qr>`) também mostra `rastreio_url`.
+
+### Rappi, 99Food e aiqfome
+
+No mesmo molde do iFood: o worker busca pedidos novos a cada 30 segundos, cria
+o pedido no ponto do app (vai para a cozinha e para a TV), confirma no app com
+`confirmar_auto` e avisa "pronto" quando a cozinha marca. O pagamento entra
+como `app_delivery` (pago no app, fora da gaveta; na NFC-e, tPag 99). Os
+relatórios mostram a origem de cada app.
+
+| Método | Rota | |
+|---|---|---|
+| GET | `/admin/integracoes/delivery` | config dos três apps |
+| PUT | `/admin/integracoes/delivery/{app}` | `app`: `rappi`, `99food` ou `aiqfome`; `{provedor, loja_externa, client_id, client_secret, confirmar_auto}` |
+| GET | `/admin/integracoes/delivery/pedidos` | últimos pedidos recebidos |
+| POST | `/admin/integracoes/delivery/{app}/simular` | (provedor fake) cria um pedido de teste |
+
+Os contratos do provedor `api` (rotas, campos e autenticação) foram escritos a
+partir de documentação pública e de suposições, e nunca foram testados contra
+os apps: precisam de conta de parceiro e ajuste antes de usar em produção.
+
 ## Isolamento entre lojas
 
 1. **Aplicação:** rotas de loja usam a dependência `db_loja`, que pega o
