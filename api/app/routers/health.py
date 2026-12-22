@@ -1,4 +1,4 @@
-"""Healthcheck: verifica banco e Redis."""
+"""Healthcheck: verifica banco e Redis e informa a versão (commit) no ar."""
 
 import logging
 
@@ -34,6 +34,11 @@ async def health(db: AsyncSession = Depends(get_db)) -> JSONResponse:
     ok = all(v == "ok" for v in checks.values())
     s = get_settings()
     return JSONResponse(
-        {"status": "ok" if ok else "degradado", "produto": s.product_name, "checks": checks},
+        {
+            "status": "ok" if ok else "degradado",
+            "produto": s.product_name,
+            "versao": s.app_versao,
+            "checks": checks,
+        },
         status_code=200 if ok else 503,
     )

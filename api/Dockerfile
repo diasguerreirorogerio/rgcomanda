@@ -16,6 +16,12 @@ RUN pip install --no-deps . \
     && mkdir -p /data/uploads && chown rgcomanda /data/uploads \
     && chmod +x scripts/*.sh
 
+# Versão (commit) desta build, passada pelo scripts/atualizar.sh e mostrada em
+# /api/health: a cada atualização a imagem muda e o container é recriado.
+ARG VERSAO=dev
+ENV APP_VERSAO=$VERSAO
+LABEL org.opencontainers.image.revision="$VERSAO"
+
 USER rgcomanda
 EXPOSE 8000
 

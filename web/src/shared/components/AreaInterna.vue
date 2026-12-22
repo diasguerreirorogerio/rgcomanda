@@ -15,6 +15,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '@/shared/auth'
 import { BRAND } from '@/shared/brand'
 import { NOME_PERFIL } from '@/shared/perfis'
+import { textoVersao } from '@/shared/versao'
 import RodapeMarca from './RodapeMarca.vue'
 
 defineProps<{ titulo: string; lateral?: boolean; cartao?: boolean; largo?: boolean }>()
@@ -88,7 +89,7 @@ async function sair() {
         <slot />
       </main>
     </div>
-    <RodapeMarca />
+    <RodapeMarca :versao="textoVersao()" />
   </div>
 </template>
 

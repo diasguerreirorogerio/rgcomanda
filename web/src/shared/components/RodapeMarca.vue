@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { RODAPE } from '@/shared/brand'
 
-defineProps<{ discreto?: boolean }>()
+defineProps<{ discreto?: boolean; versao?: string }>()
 </script>
 
 <template>
-  <footer class="rodape" :class="{ discreto }">{{ RODAPE }}</footer>
+  <footer class="rodape" :class="{ discreto }">
+    {{ RODAPE }}<span v-if="versao" class="versao"> · {{ versao }}</span>
+  </footer>
 </template>
 
 <style scoped>
@@ -17,6 +19,9 @@ defineProps<{ discreto?: boolean }>()
   color: var(--cor-texto-suave);
 }
 .discreto {
+  font-size: 0.75rem;
+}
+.versao {
   font-size: 0.75rem;
 }
 </style>
