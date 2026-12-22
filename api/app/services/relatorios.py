@@ -46,6 +46,12 @@ class Periodo:
             self.ate + timedelta(days=1), time.min, ZoneInfo(self.fuso)
         ).astimezone(UTC)
 
+    @property
+    def anterior(self) -> "Periodo":
+        """O período de mesma duração que termina na véspera deste."""
+        dias = (self.ate - self.de).days + 1
+        return Periodo(self.de - timedelta(days=dias), self.de - timedelta(days=1), self.fuso)
+
 
 def periodo(de: date | None, ate: date | None, fuso: str) -> Periodo:
     hoje = datetime.now(ZoneInfo(fuso)).date()

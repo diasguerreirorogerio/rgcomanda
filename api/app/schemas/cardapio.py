@@ -52,6 +52,20 @@ def _alergenos(v: list[str] | None) -> list[str] | None:
     return [a for a in ALERGENOS if a in set(v)]
 
 
+def _observacoes(v: list[str] | None) -> list[str] | None:
+    """Sem espaços sobrando, vazios nem repetidos (o texto cabe na observação do item)."""
+    if v is None:
+        return None
+    vistos: dict[str, str] = {}
+    for t in v:
+        t = " ".join(t.split())
+        if len(t) > 40:
+            raise ValueError("cada observação rápida tem até 40 caracteres")
+        if t:
+            vistos.setdefault(t.lower(), t)
+    return list(vistos.values())
+
+
 _HORA = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
@@ -151,9 +165,12 @@ class ProdutoCriar(BaseModel):
     fiscal: ProdutoFiscal | None = None
     alergenos: list[Alergeno] = Field(default_factory=list, max_length=20)
     validade_horas: int | None = Field(default=None, ge=1, le=24 * 90)
+    limite_dia: int | None = Field(default=None, ge=1, le=99999)
+    observacoes_rapidas: list[str] = Field(default_factory=list, max_length=8)
 
     _limpar = field_validator("descricao", "codigo")(_limpar)
     _ordenar = field_validator("alergenos")(_alergenos)
+    _rapidas = field_validator("observacoes_rapidas")(_observacoes)
 
 
 class ProdutoAtualizar(BaseModel):
@@ -169,9 +186,12 @@ class ProdutoAtualizar(BaseModel):
     fiscal: ProdutoFiscal | None = None
     alergenos: list[Alergeno] | None = Field(default=None, max_length=20)
     validade_horas: int | None = Field(default=None, ge=1, le=24 * 90)
+    limite_dia: int | None = Field(default=None, ge=1, le=99999)
+    observacoes_rapidas: list[str] | None = Field(default=None, max_length=8)
 
     _limpar = field_validator("descricao", "codigo")(_limpar)
     _ordenar = field_validator("alergenos")(_alergenos)
+    _rapidas = field_validator("observacoes_rapidas")(_observacoes)
 
 
 class ProdutoSaida(_Base):
@@ -191,6 +211,8 @@ class ProdutoSaida(_Base):
     fiscal: dict[str, Any] | None = None
     alergenos: list[str] = []
     validade_horas: int | None = None
+    limite_dia: int | None = None
+    observacoes_rapidas: list[str] = []
     # Esgotado só por hoje: quando volta sozinho.
     volta_em: datetime | None = None
 

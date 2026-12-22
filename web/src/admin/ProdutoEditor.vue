@@ -40,13 +40,20 @@ const form = reactive({
   destaque: false,
   alergenos: [] as string[],
   validade_horas: '' as number | '',
+  limite_dia: '' as number | '',
+  observacoes: '',
 })
 const gruposEscolhidos = ref<string[]>([])
 const sugestoesEscolhidas = ref<string[]>([])
 const candidatosSugestao = computed(() => props.produtos.filter((p) => p.id !== produto.value?.id))
 
 function mensagem(e: unknown) {
-  if (e instanceof ErroApi && e.codigo === 'validacao') return 'Confira os campos destacados.'
+  if (e instanceof ErroApi && e.codigo === 'validacao') {
+    const campos = (e.detalhes?.campos ?? []) as { campo: string }[]
+    if (campos.some((c) => c.campo.includes('observacoes_rapidas')))
+      return 'Observações rápidas: use até 8, com até 40 letras cada.'
+    return 'Confira os campos destacados.'
+  }
   return e instanceof ErroApi ? e.message : 'Algo deu errado. Tente novamente.'
 }
 
@@ -64,6 +71,8 @@ function preencher(p: ProdutoDetalhe) {
     destaque: p.destaque,
     alergenos: [...(p.alergenos ?? [])],
     validade_horas: p.validade_horas ?? '',
+    limite_dia: p.limite_dia ?? '',
+    observacoes: (p.observacoes_rapidas ?? []).join(', '),
   })
   gruposEscolhidos.value = [...p.grupo_ids]
   sugestoesEscolhidas.value = [...p.sugestao_ids]
@@ -91,12 +100,15 @@ async function salvar() {
   }
   salvando.value = true
   try {
+    const { observacoes, ...campos } = form
     const corpo = {
-      ...form,
+      ...campos,
       preco,
       descricao: form.descricao.trim() || null,
       codigo: form.codigo.trim() || null,
       validade_horas: form.validade_horas || null,
+      limite_dia: form.limite_dia || null,
+      observacoes_rapidas: observacoes.split(',').map((o) => o.trim()).filter(Boolean),
     }
     let p = produto.value
       ? await api<ProdutoDetalhe>(`/admin/produtos/${produto.value.id}`, {
@@ -243,6 +255,15 @@ async function excluir() {
         <label>
           Validade depois de pronto, em horas (para a etiqueta de produção)
           <input v-model.number="form.validade_horas" type="number" min="1" max="2160" placeholder="Ex.: 72" />
+        </label>
+
+        <label>
+          Limite por dia (vazio: sem limite)
+          <input v-model.number="form.limite_dia" type="number" min="1" max="99999" name="limite" placeholder="Ex.: 30" />
+        </label>
+        <label>
+          Observações rápidas, separadas por vírgula (até 8)
+          <input v-model="form.observacoes" name="observacoes" maxlength="400" placeholder="Ex.: sem cebola, bem passado" />
         </label>
 
         <fieldset v-if="grupos.length">

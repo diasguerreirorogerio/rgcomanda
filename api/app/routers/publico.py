@@ -31,7 +31,17 @@ from app.ratelimit import limitar
 from app.redis import get_redis
 from app.schemas.comum import Dinheiro
 from app.schemas.pedido import PedidoCriado, PedidoEntrada
-from app.services import avaliacoes, cartao, fidelidade, online, operacao, pix, promocoes
+from app.services import (
+    avaliacoes,
+    cartao,
+    fidelidade,
+    horarios,
+    limites,
+    online,
+    operacao,
+    pix,
+    promocoes,
+)
 from app.services.cardapio import aplicar_horario, config_idiomas, obter_estrutura, traduzir
 from app.services.chamados import criar_chamado
 from app.services.eventos import assinatura, para_cliente, proxima, publicar, registrar
@@ -86,7 +96,7 @@ async def cardapio_da_loja(
     if loja is None:
         raise ErroApi("loja_nao_encontrada", "Loja não encontrada.", 404)
     await ativar_loja(db, loja.id)
-    estrutura = await obter_estrutura(db, loja)
+    estrutura = await limites.aplicar_no_cardapio(db, loja, await obter_estrutura(db, loja))
     return resposta_com_etag(
         request, traduzir(aplicar_horario(estrutura, datetime.now(UTC)), idioma)
     )
@@ -162,6 +172,7 @@ def _loja_publica(loja: Loja, ponto: PontoAtendimento | None = None) -> dict[str
     cfg = config_da_loja(loja)
     extra: dict[str, Any] = {}
     pausa = operacao.pausa_ate(loja)
+    abre = horarios.proxima_abertura(loja)
     if ponto is not None and ponto.tipo == "online":
         extra["online"] = online.publico(loja)
     return {
@@ -172,6 +183,9 @@ def _loja_publica(loja: Loja, ponto: PontoAtendimento | None = None) -> dict[str
         "cor_primaria": loja.cor_primaria,
         "mensagem_boas_vindas": cfg.get("mensagem_boas_vindas") or None,
         "aberta": loja_aberta(loja) and not loja.bloqueio,
+        # Fechada: quando abre de novo e, em feriado ou dia especial, o motivo.
+        "abre_em": abre.isoformat() if abre else None,
+        "aviso_dia": horarios.aviso_do_dia(loja),
         # Cozinha cheia: a equipe segurou os pedidos do cliente até esta hora.
         "pausada_ate": pausa.isoformat() if pausa else None,
         # Mensalidade em atraso: o cardápio aparece, mas sem pedidos pelo QR.
@@ -244,7 +258,7 @@ async def cardapio_do_qr(
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     loja, _ = await _resolver_qr(db, qr_token)
-    estrutura = await obter_estrutura(db, loja)
+    estrutura = await limites.aplicar_no_cardapio(db, loja, await obter_estrutura(db, loja))
     return resposta_com_etag(
         request, traduzir(aplicar_horario(estrutura, datetime.now(UTC)), idioma)
     )

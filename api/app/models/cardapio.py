@@ -105,6 +105,12 @@ class Produto(IdMixin, LojaMixin, TimestampMixin, Base):
     )
     # Etiqueta de produção: validade depois de pronto, em horas (vazio: sem sugestão).
     validade_horas: Mapped[int | None] = mapped_column(Integer)
+    # Quanto dá para vender por dia (vazio: sem limite).
+    limite_dia: Mapped[int | None] = mapped_column(Integer)
+    # Botões de observação no pedido ("sem cebola").
+    observacoes_rapidas: Mapped[list[str]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb"), default=list
+    )
 
 
 class GrupoAdicional(IdMixin, LojaMixin, TimestampMixin, Base):

@@ -13,7 +13,7 @@ import hashlib
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -45,7 +45,7 @@ from app.schemas.pedido import (
     SessaoSaida,
     item_saida,
 )
-from app.services import combos, estoque, rodizio
+from app.services import combos, estoque, limites, rodizio
 from app.services.cardapio import dentro_do_horario
 from app.services.chamados import tipos_abertos
 from app.services.eventos import publicar, registrar
@@ -291,6 +291,59 @@ def _linhas_estoque(itens: list[_ItemValidado], novos: list[PedidoItem]) -> list
     return linhas
 
 
+async def _conferir_limites(
+    db: AsyncSession, loja: Loja, itens: list[_ItemValidado], dia: date
+) -> None:
+    """Quantidade limitada por dia. Chamar depois de `_proximo_numero`: o contador
+    do dia fica travado até o commit, então dois pedidos não levam a última unidade."""
+    pedidas: dict[uuid.UUID, Decimal] = defaultdict(lambda: Decimal("0"))
+    primeiro: dict[uuid.UUID, int] = {}
+    for n, i in enumerate(itens):
+        pedidas[i.produto.id] += i.quantidade
+        primeiro.setdefault(i.produto.id, n)
+        for c in i.componentes:
+            pid = uuid.UUID(c["produto_id"])
+            pedidas[pid] += i.quantidade * Decimal(c["quantidade"])
+            primeiro.setdefault(pid, n)
+    limitados = {
+        pid: (nome, limite)
+        for pid, nome, limite in await db.execute(
+            select(Produto.id, Produto.nome, Produto.limite_dia).where(
+                Produto.loja_id == loja.id,
+                Produto.id.in_(pedidas),
+                Produto.limite_dia.is_not(None),
+            )
+        )
+    }
+    if not limitados:
+        return
+    feitos = await limites.vendidos(db, loja.id, dia, set(limitados))
+    erros = []
+    for pid, (nome, limite) in limitados.items():
+        restam = max(Decimal("0"), Decimal(limite) - feitos[pid])
+        if pedidas[pid] <= restam:
+            continue
+        n = primeiro[pid]
+        sobra = limites.texto(restam).replace(".", ",")
+        erros.append(
+            {
+                "indice": n,
+                "produto_id": str(itens[n].produto.id),
+                "erro": "limite_do_dia",
+                "mensagem": f"{nome}: acabou por hoje."
+                if restam <= 0
+                else f"{nome}: hoje só dá para pedir mais {sobra}.",
+            }
+        )
+    if erros:
+        raise ErroApi(
+            "itens_invalidos",
+            "Alguns itens do pedido precisam de ajuste.",
+            409,
+            {"itens": sorted(erros, key=lambda e: e["indice"])},
+        )
+
+
 async def _proximo_numero(db: AsyncSession, loja: Loja, agora_utc: datetime):  # type: ignore[no-untyped-def]
     """Número sequencial por loja e dia (no fuso da loja), atômico."""
     data_ref = agora_utc.astimezone(ZoneInfo(loja.fuso)).date()
@@ -418,6 +471,7 @@ async def criar_pedido(
         # Quem lança primeiro na mesa passa a ser o garçom dela (gorjeta).
         sessao.garcom_id = criado_por
     data_ref, numero = await _proximo_numero(db, loja, agora_utc)
+    await _conferir_limites(db, loja, itens, data_ref)
     pedido = Pedido(
         loja_id=loja.id,
         sessao_id=sessao.id,

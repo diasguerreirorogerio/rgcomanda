@@ -34,3 +34,30 @@ export function formatarHora(iso: string | Date, fuso: string = FUSO_PADRAO): st
     minute: '2-digit',
   }).format(d)
 }
+
+/** "hoje às 18:00", "amanhã às 07:00" ou "sex., 26/12, às 07:00". */
+export function quandoAbre(
+  iso: string,
+  fuso: string = FUSO_PADRAO,
+  agora: Date = new Date(),
+): string {
+  const dia = (d: Date) =>
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: fuso,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(d)
+  const abre = new Date(iso)
+  const dias = Math.round((Date.parse(dia(abre)) - Date.parse(dia(agora))) / 86_400_000)
+  const hora = formatarHora(abre, fuso)
+  if (dias === 0) return `hoje às ${hora}`
+  if (dias === 1) return `amanhã às ${hora}`
+  const data = new Intl.DateTimeFormat('pt-BR', {
+    timeZone: fuso,
+    weekday: 'short',
+    day: '2-digit',
+    month: '2-digit',
+  }).format(abre)
+  return `${data}, às ${hora}`
+}

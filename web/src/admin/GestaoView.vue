@@ -2,6 +2,7 @@
 /** Gestão: margem, previsão de produção, conferência de cartões, rodízios e ponto. */
 import { ref } from 'vue'
 import MargemCard from './gestao/MargemCard.vue'
+import ResultadoCard from './gestao/ResultadoCard.vue'
 import PrevisaoCard from './gestao/PrevisaoCard.vue'
 import ConferenciaCard from './gestao/ConferenciaCard.vue'
 import RodiziosCard from './gestao/RodiziosCard.vue'
@@ -9,6 +10,7 @@ import PontoEquipeCard from './gestao/PontoEquipeCard.vue'
 
 const ABAS = [
   { id: 'margem', nome: 'Custo e margem' },
+  { id: 'resultado', nome: 'Resultado' },
   { id: 'previsao', nome: 'Previsão de produção' },
   { id: 'conferencia', nome: 'Cartões e repasses' },
   { id: 'rodizios', nome: 'Rodízios' },
@@ -34,6 +36,7 @@ const aba = ref<Aba>('margem')
     </button>
   </div>
   <MargemCard v-if="aba === 'margem'" />
+  <ResultadoCard v-else-if="aba === 'resultado'" />
   <PrevisaoCard v-else-if="aba === 'previsao'" />
   <ConferenciaCard v-else-if="aba === 'conferencia'" />
   <RodiziosCard v-else-if="aba === 'rodizios'" />
@@ -41,4 +44,15 @@ const aba = ref<Aba>('margem')
 </template>
 
 <style scoped>
+:deep(.filtro) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+:deep(td.num),
+:deep(th.num) {
+  text-align: right;
+}
 </style>
