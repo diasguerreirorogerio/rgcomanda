@@ -305,7 +305,7 @@ onMounted(carregarBase)
 <template>
   <section class="admin-cartoes">
     <h2>Compras</h2>
-    <nav class="abas" aria-label="Partes de compras">
+    <nav class="abas abas-pagina" aria-label="Partes de compras">
       <button type="button" :class="{ ativa: aba === 'compra' }" @click="trocar('compra')">Registrar compra</button>
       <button type="button" :class="{ ativa: aba === 'xml' }" @click="trocar('xml')">Importar XML</button>
       <button type="button" :class="{ ativa: aba === 'contas' }" @click="trocar('contas')">Contas a pagar</button>
@@ -525,19 +525,6 @@ onMounted(carregarBase)
 </template>
 
 <style scoped>
-.abas {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
-}
-.abas button {
-  min-height: var(--toque-min);
-}
-.abas .ativa {
-  font-weight: 600;
-  background: var(--cor-fundo-suave);
-}
 .totais {
   display: flex;
   flex-wrap: wrap;

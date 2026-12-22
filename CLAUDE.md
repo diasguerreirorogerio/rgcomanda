@@ -20,6 +20,7 @@ O **RG Comanda** é um sistema **independente** de comanda digital e autoatendim
 - Painel, atendente, caixa, admin e plataforma usam a marca RG Comanda no cabeçalho.
 - Nome do PWA instalado: "RG Comanda" (atendente, caixa e painel); nome curto "RG Comanda".
 - Centralizar nome, cores e logo do produto em `web/src/shared/brand.ts` e `api/app/config.py` (`PRODUCT_NAME`, `COMPANY_NAME`), sem texto fixo espalhado pelo código.
+- Layout das áreas internas (admin, caixa, atendente, cozinha, plataforma, entrar e senhas) igual ao painel do RG Connect: moldura em `web/src/shared/components/AreaInterna.vue` (cabeçalho branco, menu lateral agrupado no admin, abas sublinhadas nas outras áreas, conteúdo em cartões brancos sobre fundo cinza) e estilos em `.area-interna` no `web/src/shared/estilo.css`, com tema escuro automático. O cardápio do cliente fica fora desse estilo e segue a cor da loja.
 
 O cliente escaneia um QR Code na mesa ou no balcão, abre o cardápio no navegador **sem instalar nada e sem criar conta**, monta o pedido, envia e, opcionalmente, paga por Pix. O pedido aparece em tempo real no painel da cozinha e na tela do atendente. O caixa fecha a conta com pagamento em Pix, dinheiro ou cartão.
 

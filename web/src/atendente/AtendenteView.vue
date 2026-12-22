@@ -134,21 +134,6 @@ onBeforeUnmount(() => {
   border-radius: var(--raio);
   padding: 0.5rem 0.75rem;
 }
-.aba {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  min-height: var(--toque-min);
-  padding: 0 1rem;
-  border-radius: var(--raio);
-  text-decoration: none;
-  color: var(--cor-texto);
-}
-.ativa {
-  background: var(--cor-fundo-suave);
-  font-weight: 600;
-  color: var(--cor-primaria-escura);
-}
 .selo {
   background: var(--cor-erro);
   color: #fff;

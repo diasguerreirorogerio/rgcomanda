@@ -279,9 +279,12 @@ onMounted(carregar)
 <style scoped>
 .cardapio {
   display: grid;
-  grid-template-columns: minmax(220px, 320px) 1fr;
-  gap: 1.5rem;
+  grid-template-columns: minmax(200px, 260px) 1fr;
+  gap: 1.25rem;
   align-items: start;
+}
+.cardapio > * {
+  min-width: 0;
 }
 @media (max-width: 760px) {
   .cardapio {
@@ -298,10 +301,12 @@ h3 {
   text-align: left;
   border: none;
   background: transparent;
+  color: var(--cor-texto);
+  font-weight: 400;
   padding: 0.25rem 0.5rem;
 }
 .categoria.ativa {
-  background: var(--cor-fundo-suave);
+  background: color-mix(in srgb, var(--cor-primaria) 14%, transparent);
   font-weight: 600;
   color: var(--cor-primaria-escura);
 }

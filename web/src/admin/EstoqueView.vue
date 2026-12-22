@@ -324,7 +324,7 @@ onMounted(carregar)
       📦 Estoque baixo: {{ baixos.map((i) => `${i.nome} (${br(i.saldo)})`).join(', ') }}
     </p>
 
-    <nav class="abas" aria-label="Seções do estoque">
+    <nav class="abas abas-pagina" aria-label="Seções do estoque">
       <button type="button" :class="{ ativa: aba === 'insumos' }" @click="aba = 'insumos'">
         Insumos
       </button>
@@ -563,15 +563,6 @@ onMounted(carregar)
 </template>
 
 <style scoped>
-.abas {
-  display: flex;
-  gap: 0.5rem;
-  margin: 1rem 0;
-}
-.abas button.ativa {
-  border-color: var(--cor-primaria);
-  font-weight: 600;
-}
 label {
   display: flex;
   flex-direction: column;

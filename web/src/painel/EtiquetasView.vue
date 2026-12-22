@@ -110,7 +110,7 @@ onMounted(carregar)
 </script>
 
 <template>
-  <AreaInterna titulo="Etiquetas">
+  <AreaInterna titulo="Etiquetas" cartao>
     <section class="tela-etiquetas">
       <form class="campos" @submit.prevent="criar">
         <label>

@@ -234,6 +234,7 @@ onMounted(() => {
 <style scoped>
 .entregas {
   margin: 0 0 1rem;
+  background: var(--cor-fundo);
   border: 1px solid var(--cor-borda);
   border-radius: 8px;
   padding: 0.5rem 0.75rem;
@@ -247,6 +248,7 @@ onMounted(() => {
   border: 0;
   padding: 0;
   min-height: var(--toque-min);
+  color: var(--cor-texto);
   cursor: pointer;
 }
 h2 {

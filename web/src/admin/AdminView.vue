@@ -7,8 +7,9 @@ const auth = useAuth()
 </script>
 
 <template>
-  <AreaInterna titulo="Administração">
+  <AreaInterna titulo="Administração" lateral cartao>
     <template #menu>
+      <span class="grupo-menu">Loja</span>
       <RouterLink :to="{ name: 'admin' }" class="aba" exact-active-class="ativa">Início</RouterLink>
       <RouterLink :to="{ name: 'admin-cardapio' }" class="aba" active-class="ativa">
         Cardápio
@@ -22,6 +23,7 @@ const auth = useAuth()
       <RouterLink :to="{ name: 'admin-usuarios' }" class="aba" active-class="ativa">
         Usuários
       </RouterLink>
+      <span class="grupo-menu">Gestão</span>
       <RouterLink :to="{ name: 'admin-relatorios' }" class="aba" active-class="ativa">
         Relatórios
       </RouterLink>
@@ -34,6 +36,7 @@ const auth = useAuth()
       <RouterLink :to="{ name: 'admin-compras' }" class="aba" active-class="ativa">
         Compras
       </RouterLink>
+      <span class="grupo-menu">Clientes e vendas</span>
       <RouterLink :to="{ name: 'admin-fidelidade' }" class="aba" active-class="ativa">
         Fidelidade
       </RouterLink>
@@ -55,6 +58,7 @@ const auth = useAuth()
       <RouterLink :to="{ name: 'admin-online' }" class="aba" active-class="ativa">
         Pedido online
       </RouterLink>
+      <span class="grupo-menu">Sistema</span>
       <RouterLink :to="{ name: 'admin-impressoras' }" class="aba" active-class="ativa">
         Impressoras
       </RouterLink>
@@ -80,19 +84,3 @@ const auth = useAuth()
   </AreaInterna>
 </template>
 
-<style scoped>
-.aba {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--toque-min);
-  padding: 0 1rem;
-  border-radius: var(--raio);
-  text-decoration: none;
-  color: var(--cor-texto);
-}
-.ativa {
-  background: var(--cor-fundo-suave);
-  font-weight: 600;
-  color: var(--cor-primaria-escura);
-}
-</style>

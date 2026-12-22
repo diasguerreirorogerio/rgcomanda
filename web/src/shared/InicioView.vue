@@ -11,6 +11,7 @@ const areas = [
 </script>
 
 <template>
+  <div class="area-interna tela-acesso">
   <main class="inicio">
     <img :src="BRAND.logo" alt="" width="72" height="72" />
     <h1>{{ BRAND.produto }}</h1>
@@ -19,6 +20,7 @@ const areas = [
     </nav>
   </main>
   <RodapeMarca />
+  </div>
 </template>
 
 <style scoped>

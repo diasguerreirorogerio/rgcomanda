@@ -20,7 +20,7 @@ const aba = ref<Aba>('margem')
 
 <template>
   <h2>Gestão</h2>
-  <div class="abas" role="tablist">
+  <div class="abas abas-pagina" role="tablist">
     <button
       v-for="a in ABAS"
       :key="a.id"
@@ -41,14 +41,4 @@ const aba = ref<Aba>('margem')
 </template>
 
 <style scoped>
-.abas {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
-}
-.abas .ativa {
-  background: var(--cor-primaria);
-  color: #fff;
-}
 </style>
