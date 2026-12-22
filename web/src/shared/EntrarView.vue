@@ -91,6 +91,7 @@ function voltar() {
 </script>
 
 <template>
+  <div class="area-interna tela-acesso">
   <main class="entrar">
     <img :src="BRAND.logo" alt="" width="64" height="64" />
     <h1>{{ BRAND.produto }}</h1>
@@ -155,6 +156,7 @@ function voltar() {
     </p>
   </main>
   <RodapeMarca />
+  </div>
 </template>
 
 <style scoped>

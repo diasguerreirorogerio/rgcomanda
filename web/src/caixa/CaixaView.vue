@@ -162,6 +162,15 @@ onBeforeUnmount(() => recarga && clearTimeout(recarga))
   grid-template-columns: minmax(15rem, 20rem) minmax(0, 1fr);
   gap: 1.5rem;
 }
+/* lista de contas e conta escolhida em cartões, como no RG Connect */
+.caixa > aside,
+.caixa > .detalhe {
+  background: var(--cor-fundo);
+  border: 1px solid var(--cor-borda);
+  border-radius: 10px;
+  padding: 16px;
+  align-self: start;
+}
 @media (max-width: 800px) {
   .caixa {
     grid-template-columns: 1fr;

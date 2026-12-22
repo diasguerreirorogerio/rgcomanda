@@ -1,9 +1,14 @@
 /* Seções em cartões das telas de integrações, vendas, avaliações e filiais. */
 .admin-cartoes .cartao {
-  border: 1px solid var(--cor-borda, #e5e7eb);
-  border-radius: var(--raio);
-  padding: 1rem;
-  margin-bottom: 1rem;
+  background: var(--cor-fundo);
+  border: 1px solid var(--cor-borda);
+  border-radius: 10px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+.admin-cartoes .cartao h2,
+.admin-cartoes .cartao h3 {
+  margin-top: 0;
 }
 .admin-cartoes .campos {
   display: grid;
@@ -24,13 +29,13 @@
   color: var(--cor-texto-suave);
 }
 .admin-cartoes .erro {
-  color: #b91c1c;
+  color: var(--cor-erro);
 }
 .admin-cartoes .ok {
-  color: #15803d;
+  color: var(--cor-sucesso);
 }
 .admin-cartoes .token {
-  background: #fef3c7;
+  background: var(--cor-aviso-fundo);
   padding: 0.5rem;
   border-radius: var(--raio);
 }
@@ -40,5 +45,6 @@
 .admin-cartoes button.link {
   background: none;
   border: none;
+  color: var(--cor-primaria);
   text-decoration: underline;
 }

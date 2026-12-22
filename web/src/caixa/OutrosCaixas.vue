@@ -68,6 +68,7 @@ async function fechar(t: Turno): Promise<void> {
 <style scoped>
 .outros {
   margin: 0.5rem 0;
+  background: var(--cor-fundo);
   padding: 0.5rem 0.75rem;
   border: 1px dashed var(--cor-borda);
   border-radius: 8px;

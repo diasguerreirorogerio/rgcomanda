@@ -129,7 +129,7 @@ onMounted(carregar)
 </script>
 
 <template>
-  <AreaInterna titulo="Plataforma">
+  <AreaInterna titulo="Plataforma" cartao>
     <div class="topo">
       <div>
         <h2>Lojas</h2>

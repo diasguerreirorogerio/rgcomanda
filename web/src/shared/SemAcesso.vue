@@ -14,6 +14,7 @@ async function trocarUsuario() {
 </script>
 
 <template>
+  <div class="area-interna tela-acesso">
   <main class="vazio">
     <h1>Sem acesso</h1>
     <p>Seu perfil não tem permissão para abrir esta área.</p>
@@ -23,6 +24,7 @@ async function trocarUsuario() {
     <button type="button" @click="trocarUsuario">Entrar com outro usuário</button>
   </main>
   <RodapeMarca />
+  </div>
 </template>
 
 <style scoped>

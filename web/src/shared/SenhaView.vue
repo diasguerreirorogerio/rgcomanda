@@ -87,6 +87,7 @@ async function enviar() {
 </script>
 
 <template>
+  <div class="area-interna tela-acesso">
   <main class="senha">
     <img :src="BRAND.logo" alt="" width="64" height="64" />
     <h1>{{ titulo }}</h1>
@@ -162,6 +163,7 @@ async function enviar() {
     </form>
   </main>
   <RodapeMarca />
+  </div>
 </template>
 
 <style scoped>

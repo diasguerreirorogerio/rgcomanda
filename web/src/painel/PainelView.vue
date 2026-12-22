@@ -209,7 +209,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <AreaInterna titulo="Cozinha">
+  <AreaInterna titulo="Cozinha" largo>
     <div class="painel">
       <div class="barra">
         <div class="setores" role="group" aria-label="Setor de preparo">
@@ -417,7 +417,8 @@ onBeforeUnmount(() => {
   }
 }
 .coluna {
-  background: var(--cor-fundo-suave);
+  background: var(--cor-fundo);
+  border: 1px solid var(--cor-borda);
   border-radius: var(--raio);
   padding: 0.5rem;
   min-height: 50vh;
@@ -429,7 +430,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
 }
 .contagem {
-  background: var(--cor-fundo);
+  background: var(--cor-fundo-suave);
   border-radius: 999px;
   padding: 0 0.6rem;
   font-size: 0.9375rem;

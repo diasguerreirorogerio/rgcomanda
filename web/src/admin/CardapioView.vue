@@ -283,6 +283,9 @@ onMounted(carregar)
   gap: 1.5rem;
   align-items: start;
 }
+.cardapio > * {
+  min-width: 0;
+}
 @media (max-width: 760px) {
   .cardapio {
     grid-template-columns: 1fr;
@@ -298,10 +301,12 @@ h3 {
   text-align: left;
   border: none;
   background: transparent;
+  color: var(--cor-texto);
+  font-weight: 400;
   padding: 0.25rem 0.5rem;
 }
 .categoria.ativa {
-  background: var(--cor-fundo-suave);
+  background: color-mix(in srgb, var(--cor-primaria) 14%, transparent);
   font-weight: 600;
   color: var(--cor-primaria-escura);
 }

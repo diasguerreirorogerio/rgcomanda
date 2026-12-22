@@ -94,6 +94,215 @@ button:disabled {
   cursor: not-allowed;
 }
 
+/* ---------- Áreas internas e telas de acesso: desenho do painel do RG Connect ----------
+   Vale só dentro de .area-interna (admin, caixa, atendente, cozinha, plataforma,
+   entrar e senhas). O cardápio do cliente fica de fora e segue a cor da loja.
+   As telas ainda podem mudar o que quiserem nos próprios estilos. */
+.area-interna {
+  --raio: 8px;
+  --toque-min: 40px;
+  background: var(--cor-fundo-suave);
+  color: var(--cor-texto);
+  font-size: 15px;
+  line-height: 1.5;
+}
+@media (pointer: coarse) {
+  .area-interna {
+    --toque-min: 44px;
+  }
+}
+/* tema escuro automático, com as cores do tema escuro do RG Connect
+   (segue a configuração do computador ou do celular) */
+@media (prefers-color-scheme: dark) {
+  .area-interna {
+    color-scheme: dark;
+    --cor-primaria: #4c8dff;
+    --cor-primaria-escura: #3a78e8;
+    --cor-primaria-fundo: #12263f;
+    --cor-texto: #e6edf3;
+    --cor-texto-suave: #9aa6b2;
+    --cor-fundo: #171d26;
+    --cor-fundo-suave: #0f141b;
+    --cor-borda: #2a3340;
+    --cor-borda-campo: #6e7681;
+    --cor-sucesso: #3fb950;
+    --cor-sucesso-fundo: #12261e;
+    --cor-erro: #f85149;
+    --cor-erro-fundo: #3c1618;
+    --cor-aviso: #d29922;
+    --cor-aviso-fundo: #3b3000;
+    --cor-aviso-borda: #9e6a03;
+  }
+}
+.area-interna a {
+  color: var(--cor-primaria);
+}
+.area-interna h1 {
+  font-size: 22px;
+  margin: 0 0 12px;
+}
+.area-interna h2 {
+  font-size: 18px;
+  margin: 0 0 10px;
+}
+.area-interna h3 {
+  font-size: 15px;
+  margin: 16px 0 8px;
+}
+/* botões: contorno azul, como os botões secundários do RG Connect */
+.area-interna button,
+.area-interna .botao {
+  padding: 0 12px;
+  border: 1px solid var(--cor-primaria);
+  border-radius: 8px;
+  background: var(--cor-fundo);
+  color: var(--cor-primaria);
+  font-weight: 600;
+  text-decoration: none;
+}
+.area-interna .botao {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.area-interna button:hover:not(:disabled),
+.area-interna .botao:hover {
+  background: color-mix(in srgb, var(--cor-primaria) 10%, var(--cor-fundo));
+}
+.area-interna button.primario,
+.area-interna .botao.primario {
+  background: var(--cor-primaria);
+  border-color: var(--cor-primaria);
+  color: var(--cor-sobre-primaria);
+}
+.area-interna button.primario:hover:not(:disabled),
+.area-interna .botao.primario:hover {
+  background: var(--cor-primaria-escura);
+  border-color: var(--cor-primaria-escura);
+}
+.area-interna button.perigo {
+  border-color: var(--cor-erro);
+  color: var(--cor-erro);
+}
+.area-interna button.perigo:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--cor-erro) 10%, var(--cor-fundo));
+}
+.area-interna button.link {
+  min-height: 0;
+  min-width: 0;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--cor-primaria);
+  font-weight: 500;
+  text-decoration: underline;
+}
+.area-interna button.link:hover:not(:disabled) {
+  background: none;
+}
+.area-interna button.link.perigo {
+  color: var(--cor-erro);
+}
+.area-interna button:disabled {
+  opacity: 0.55;
+}
+/* campos: fundo cinza claro dentro dos cartões brancos */
+.area-interna input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']),
+.area-interna select,
+.area-interna textarea {
+  border-radius: 8px;
+  background: var(--cor-fundo-suave);
+  color: var(--cor-texto);
+  font: inherit;
+}
+.area-interna textarea {
+  padding: 8px 10px;
+  border: 1px solid var(--cor-borda-campo);
+}
+.area-interna input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']):focus,
+.area-interna select:focus,
+.area-interna textarea:focus {
+  background: var(--cor-fundo);
+}
+.area-interna input[type='checkbox'],
+.area-interna input[type='radio'] {
+  accent-color: var(--cor-primaria);
+}
+/* tabelas: cabeçalho pequeno e cinza, linhas separadas por uma borda fina */
+.area-interna table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.area-interna th,
+.area-interna td {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--cor-borda);
+  vertical-align: middle;
+}
+.area-interna th {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cor-texto-suave);
+}
+.area-interna fieldset {
+  border: 1px solid var(--cor-borda);
+  border-radius: 10px;
+}
+/* abas dentro de uma página (estoque, compras, gestão): sublinhadas, como no RG Connect */
+.area-interna .abas-pagina {
+  display: flex;
+  gap: 4px;
+  margin: 12px 0 16px;
+  border-bottom: 1px solid var(--cor-borda);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.area-interna .abas-pagina button {
+  flex-shrink: 0;
+  min-height: var(--toque-min);
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--cor-texto-suave);
+  white-space: nowrap;
+}
+.area-interna .abas-pagina button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--cor-texto);
+}
+.area-interna .abas-pagina button.ativa {
+  color: var(--cor-primaria);
+  border-bottom-color: var(--cor-primaria);
+}
+@media (max-width: 640px) {
+  /* evita o zoom automático do iOS ao tocar num campo */
+  .area-interna input,
+  .area-interna select,
+  .area-interna textarea {
+    font-size: 16px;
+  }
+}
+
+/* telas de acesso (entrar, senha, cadastro): formulário num cartão branco */
+.tela-acesso {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.tela-acesso main > form,
+.tela-acesso main > .ok {
+  width: min(400px, 100%);
+  background: var(--cor-fundo);
+  border: 1px solid var(--cor-borda);
+  border-radius: 10px;
+  padding: 20px 22px;
+}
+.tela-acesso main > h1 {
+  margin: 4px 0 8px;
+}
+
 /* Impressão em 80 mm (conferência de conta, pedido, fechamento de turno):
    só o conteúdo de .impressao, que as telas teleportam para o body. */
 .impressao {

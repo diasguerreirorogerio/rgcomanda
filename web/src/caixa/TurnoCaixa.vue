@@ -227,7 +227,7 @@ const sinal = (v: string | null) => (v && Number(v) > 0 ? `+${formatarReais(v)}`
   border-radius: var(--raio);
   padding: 0.75rem 1rem;
   margin-bottom: 1rem;
-  background: var(--cor-fundo-suave);
+  background: var(--cor-fundo);
 }
 .abrir,
 .info {

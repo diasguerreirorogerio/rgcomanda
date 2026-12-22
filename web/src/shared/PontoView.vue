@@ -55,7 +55,7 @@ onMounted(carregar)
 </script>
 
 <template>
-  <AreaInterna titulo="Ponto">
+  <AreaInterna titulo="Ponto" cartao>
     <section class="ponto">
       <template v-if="situacao">
         <p class="estado">{{ situacao.trabalhando ? 'Você está trabalhando.' : 'Você está fora do turno.' }}</p>

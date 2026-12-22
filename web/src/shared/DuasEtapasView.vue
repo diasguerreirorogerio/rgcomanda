@@ -95,7 +95,7 @@ onMounted(carregar)
 </script>
 
 <template>
-  <AreaInterna titulo="Login em duas etapas">
+  <AreaInterna titulo="Login em duas etapas" cartao>
     <section class="duas-etapas">
       <p v-if="erro" class="erro" role="alert">⚠ {{ erro }}</p>
       <p v-if="ok" class="ok" role="status">✓ {{ ok }}</p>

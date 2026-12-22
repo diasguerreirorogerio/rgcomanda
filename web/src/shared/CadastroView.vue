@@ -92,6 +92,7 @@ onMounted(async () => {
 </script>
 
 <template>
+  <div class="area-interna tela-acesso">
   <main class="cadastro">
     <img :src="BRAND.logo" alt="" width="64" height="64" />
     <h1>Cadastre sua loja</h1>
@@ -171,6 +172,7 @@ onMounted(async () => {
     <RouterLink :to="{ name: 'entrar' }" class="voltar">Já tenho conta: entrar</RouterLink>
   </main>
   <RodapeMarca />
+  </div>
 </template>
 
 <style scoped>
