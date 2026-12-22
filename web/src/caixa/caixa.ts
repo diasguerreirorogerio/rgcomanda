@@ -24,6 +24,8 @@ export interface ResumoTurno {
   estornos_dinheiro?: string
   dinheiro_esperado: string
   estornados: number
+  /** Contagem por nota e moeda, se o operador contou assim. */
+  cedulas?: { valor: string; quantidade: number }[]
 }
 
 export interface Turno {

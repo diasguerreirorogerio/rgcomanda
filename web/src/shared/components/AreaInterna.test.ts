@@ -38,7 +38,7 @@ describe('moldura das áreas internas', () => {
     expect(w.get('header .logo span').text()).toBe('Comanda')
     expect(w.get('header .quem').text()).toContain('Padaria Teste')
     const acoes = w.findAll('header .btn-topo').map((b) => b.text())
-    expect(acoes).toEqual(['Ponto', 'Minha senha', 'Duas etapas', 'Sair'])
+    expect(acoes).toEqual(['Checklist', 'Ponto', 'Minha senha', 'Duas etapas', 'Sair'])
   })
 
   it('admin usa o menu lateral agrupado e o conteúdo num cartão', async () => {

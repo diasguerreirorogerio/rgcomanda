@@ -216,6 +216,10 @@ async def resumo_turno(db: AsyncSession, turno: CaixaTurno) -> dict:
     }
 
 
+# Notas e moedas em circulação.
+CEDULAS = tuple(Decimal(v) for v in "200 100 50 20 10 5 2 1 0.50 0.25 0.10 0.05 0.01".split())
+
+
 async def fechar_turno(
     db: AsyncSession,
     *,
@@ -224,6 +228,7 @@ async def fechar_turno(
     valor_contado: Decimal,
     usuario_id: uuid.UUID,
     fecha_de_outros: bool = False,
+    cedulas: dict[Decimal, int] | None = None,
 ) -> CaixaTurno:
     """Cada operador fecha o próprio caixa; gerente e dono fecham qualquer um
     (ex.: o operador foi embora sem fechar)."""
@@ -242,6 +247,13 @@ async def fechar_turno(
             "Este caixa é de outro operador. Só ele, o gerente ou o dono podem fechá-lo.",
             403,
         )
+    if cedulas:
+        if invalidas := set(cedulas) - set(CEDULAS):
+            raise ErroApi("cedula_invalida", f"Não existe nota ou moeda de {min(invalidas)}.", 422)
+        if sum((v * n for v, n in cedulas.items()), ZERO) != valor_contado:
+            raise ErroApi(
+                "contagem_nao_bate", "A soma das notas e moedas não é o valor contado.", 422
+            )
     resumo = await resumo_turno(db, turno)
     esperado = Decimal(resumo["dinheiro_esperado"])
     turno.status = "fechado"
@@ -249,6 +261,12 @@ async def fechar_turno(
     turno.fechado_por = usuario_id
     turno.valor_contado = valor_contado
     turno.diferenca = arredondar(valor_contado - esperado)
+    if cedulas:
+        resumo["cedulas"] = [
+            {"valor": str(arredondar(v)), "quantidade": n}
+            for v, n in sorted(cedulas.items(), reverse=True)
+            if n
+        ]
     turno.resumo = resumo
     registrar(
         db,

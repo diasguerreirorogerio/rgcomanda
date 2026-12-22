@@ -18,6 +18,7 @@ from app.models.cardapio import (
     ProdutoGrupoAdicional,
     Sugestao,
 )
+from app.models.checklist import ChecklistMarca
 from app.models.estoque import FichaTecnica, Insumo, MovimentoEstoque
 from app.models.evento import Evento
 from app.models.extras import (
@@ -54,6 +55,7 @@ from app.models.rede import Rede
 from app.models.usuario import RefreshToken, SenhaReset, Usuario
 
 __all__ = [
+    "ChecklistMarca",
     "ItemFornecedor",
     "NotaCompra",
     "PontoRegistro",

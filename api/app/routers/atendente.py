@@ -4,6 +4,7 @@ transferência e junção de mesas, chamados."""
 import uuid
 from collections import defaultdict
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header
@@ -33,6 +34,7 @@ from app.tenancy import Principal, db_loja, exigir_perfil
 
 router = APIRouter(prefix="/atendente", tags=["atendente"])
 salao = exigir_perfil(*AREAS["atendente"])
+gerencia = exigir_perfil(*AREAS["admin"])
 
 
 class ChamadoAtualizar(BaseModel):
@@ -477,6 +479,15 @@ async def _pedido(db: AsyncSession, loja_id: uuid.UUID, pedido_id: uuid.UUID) ->
     return pedido
 
 
+async def _item(db: AsyncSession, loja_id: uuid.UUID, item_id: uuid.UUID) -> PedidoItem:
+    item = await db.scalar(
+        select(PedidoItem).where(PedidoItem.loja_id == loja_id, PedidoItem.id == item_id)
+    )
+    if item is None:
+        raise ErroApi("nao_encontrado", "Item não encontrado.", 404)
+    return item
+
+
 @router.post("/pedidos/{pedido_id}/confirmar")
 async def confirmar(
     pedido_id: uuid.UUID, ator: Principal = Depends(salao), db: AsyncSession = Depends(db_loja)
@@ -497,7 +508,7 @@ class Cancelamento(BaseModel):
     def _exigir(cls, v: str) -> str:
         v = " ".join(v.split())
         if len(v) < 3:
-            raise ValueError("Informe o motivo do cancelamento.")
+            raise ValueError("Informe o motivo.")
         return v
 
 
@@ -526,16 +537,44 @@ async def cancelar_item(
     ator: Principal = Depends(salao),
     db: AsyncSession = Depends(db_loja),
 ) -> dict[str, Any]:
-    item = await db.scalar(
-        select(PedidoItem).where(PedidoItem.loja_id == ator.loja_id, PedidoItem.id == item_id)
-    )
-    if item is None:
-        raise ErroApi("nao_encontrado", "Item não encontrado.", 404)
+    item = await _item(db, ator.loja_id, item_id)
     _, sessao = await atendimento.cancelar_item(
         db,
         loja=await _loja(db, ator),
         item=item,
         motivo=entrada.motivo,
+        usuario_id=ator.usuario_id,
+    )
+    return await _sessao_detalhe(db, sessao)
+
+
+@router.post("/itens/{item_id}/cortesia")
+async def dar_cortesia(
+    item_id: uuid.UUID,
+    entrada: Cancelamento,
+    ator: Principal = Depends(gerencia),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    """O item sai de graça (gerente ou dono, com motivo)."""
+    sessao = await atendimento.definir_cortesia(
+        db,
+        loja=await _loja(db, ator),
+        item=await _item(db, ator.loja_id, item_id),
+        motivo=entrada.motivo,
+        usuario_id=ator.usuario_id,
+    )
+    return await _sessao_detalhe(db, sessao)
+
+
+@router.delete("/itens/{item_id}/cortesia")
+async def desfazer_cortesia(
+    item_id: uuid.UUID, ator: Principal = Depends(gerencia), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    sessao = await atendimento.definir_cortesia(
+        db,
+        loja=await _loja(db, ator),
+        item=await _item(db, ator.loja_id, item_id),
+        motivo=None,
         usuario_id=ator.usuario_id,
     )
     return await _sessao_detalhe(db, sessao)
@@ -566,6 +605,8 @@ async def transferir(
 class MoverItens(BaseModel):
     ponto_id: uuid.UUID
     itens: list[uuid.UUID] = Field(min_length=1, max_length=100)
+    # Só parte do item: {"id do item": "1"}. Sem isso, vai inteiro.
+    quantidades: dict[uuid.UUID, Decimal] = Field(default_factory=dict, max_length=100)
 
 
 @router.post("/sessoes/{sessao_id}/mover-itens")
@@ -584,6 +625,7 @@ async def mover_itens(
         sessao=sessao,
         destino=destino,
         item_ids=list(dict.fromkeys(entrada.itens)),
+        quantidades=entrada.quantidades,
         usuario_id=ator.usuario_id,
     )
     return await _sessao_detalhe(db, sessao)

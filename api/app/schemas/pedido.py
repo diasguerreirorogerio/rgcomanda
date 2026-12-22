@@ -101,6 +101,8 @@ class ItemSaida(BaseModel):
     componentes: list[dict[str, Any]] = []
     # Incluso no rodízio da mesa (sai a R$ 0).
     rodizio: bool = False
+    # Cortesia da casa: sai a R$ 0. O motivo é interno, não vai para o cliente.
+    cortesia: bool = False
 
 
 class PedidoSaida(BaseModel):
@@ -167,4 +169,5 @@ def item_saida(item: Any) -> ItemSaida:
         promocao=item.promocao,
         componentes=item.componentes or [],
         rodizio=bool(getattr(item, "rodizio", False)),
+        cortesia=item.cortesia_valor is not None,
     )

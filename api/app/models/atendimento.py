@@ -251,6 +251,13 @@ class PedidoItem(IdMixin, LojaMixin, TimestampMixin, Base):
     # Item incluso no rodízio da mesa (lançado a R$ 0, só cobra adicionais).
     rodizio: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     setor_preparo: Mapped[str] = mapped_column(String(10))
+    # Cortesia da casa: `total` vai a zero e o valor que sairia fica aqui.
+    cortesia_valor: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    cortesia_motivo: Mapped[str | None] = mapped_column(String(200))
+    cortesia_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cortesia_por: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("usuario.id", ondelete="SET NULL")
+    )
     status: Mapped[str] = mapped_column(String(10), server_default="normal", default="normal")
     motivo_cancelamento: Mapped[str | None] = mapped_column(String(200))
     cancelado_por: Mapped[uuid.UUID | None] = mapped_column(

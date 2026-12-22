@@ -15,12 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erros import ErroApi
 from app.models import (
+    Categoria,
     Entrega,
     Entregador,
     Pagamento,
     Pedido,
     PedidoItem,
     PontoAtendimento,
+    Produto,
     Sessao,
     Usuario,
 )
@@ -278,6 +280,95 @@ async def cancelamentos(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> lis
     ]
 
 
+async def cortesias(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]:
+    """O que saiu de graça no período, pelo valor que seria cobrado."""
+    linhas = await db.execute(
+        select(
+            PedidoItem.cortesia_em,
+            Pedido.numero,
+            PedidoItem.nome_snapshot,
+            PedidoItem.quantidade,
+            PedidoItem.cortesia_valor,
+            PedidoItem.cortesia_motivo,
+            Usuario.nome,
+        )
+        .join(Pedido, PedidoItem.pedido_id == Pedido.id)
+        .outerjoin(Usuario, Usuario.id == PedidoItem.cortesia_por)
+        .where(
+            PedidoItem.loja_id == loja_id,
+            PedidoItem.status == "normal",
+            PedidoItem.cortesia_em >= p.inicio,
+            PedidoItem.cortesia_em < p.fim,
+        )
+        .order_by(PedidoItem.cortesia_em.desc())
+        .limit(500)
+    )
+    fuso = ZoneInfo(p.fuso)
+    return [
+        {
+            "quando": quando.astimezone(fuso).isoformat(timespec="minutes"),
+            "pedido": numero,
+            "item": nome,
+            "quantidade": str(q.normalize()),
+            "valor": _dinheiro(v),
+            "motivo": motivo or "",
+            "por": quem or "",
+        }
+        for quando, numero, nome, q, v, motivo, quem in linhas
+    ]
+
+
+async def curva_abc(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]:
+    """Curva ABC pelo faturamento: A são os produtos que somam os primeiros 80%
+    das vendas, B os 15% seguintes e C o resto. Produto do cardápio sem nenhuma
+    venda no período aparece no fim, como C."""
+    vendas = {
+        pid: (Decimal(q), Decimal(t))
+        for pid, q, t in await db.execute(
+            select(
+                PedidoItem.produto_id, func.sum(PedidoItem.quantidade), func.sum(PedidoItem.total)
+            )
+            .join(Pedido, _item_vendido())
+            .where(*_vendas_base(loja_id, p), PedidoItem.produto_id.is_not(None))
+            .group_by(PedidoItem.produto_id)
+        )
+    }
+    produtos_loja = await db.execute(
+        select(Produto.id, Produto.nome, Categoria.nome)
+        .join(
+            Categoria,
+            and_(Categoria.loja_id == Produto.loja_id, Categoria.id == Produto.categoria_id),
+        )
+        .where(Produto.loja_id == loja_id)
+    )
+    zero = (Decimal("0"), Decimal("0"))
+    linhas = sorted(
+        ((nome, cat, *vendas.get(i, zero)) for i, nome, cat in produtos_loja),
+        key=lambda x: (-x[3], x[0]),
+    )
+    total = sum((x[3] for x in linhas), Decimal("0"))
+    saida, antes = [], Decimal("0")
+    for nome, cat, q, t in linhas:
+        # Pelo acumulado ANTES do produto: o que cruza os 80% ainda é A.
+        classe = "C"
+        if t > 0:
+            classe = "A" if antes < total * 80 / 100 else "B" if antes < total * 95 / 100 else "C"
+        antes += t
+        saida.append(
+            {
+                "classe": classe,
+                "produto": nome,
+                "categoria": cat,
+                "quantidade": f"{q.normalize():f}",
+                "total": _dinheiro(t),
+                "participacao_pct": str((t * 100 / total).quantize(Decimal("0.1")))
+                if total
+                else "0.0",
+            }
+        )
+    return saida
+
+
 async def resumo(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> dict:
     vendas = (
         await db.execute(
@@ -471,6 +562,14 @@ RELATORIOS = {
     "cancelamentos": (
         cancelamentos,
         ["quando", "pedido", "item", "quantidade", "valor", "motivo", "por"],
+    ),
+    "cortesias": (
+        cortesias,
+        ["quando", "pedido", "item", "quantidade", "valor", "motivo", "por"],
+    ),
+    "abc": (
+        curva_abc,
+        ["classe", "produto", "categoria", "quantidade", "total", "participacao_pct"],
     ),
     "garcons": (garcons, ["garcom", "contas", "consumo", "taxa_servico"]),
     "comissoes": (comissoes, ["garcom", "contas", "consumo", "percentual", "comissao"]),

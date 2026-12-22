@@ -27,6 +27,8 @@ const router = useRouter()
 const auth = useAuth()
 const garcons = ref<{ id: string; nome: string }[]>([])
 const passaMesa = computed(() => auth.usuario?.perfil !== 'atendente')
+const gerente = computed(() => ['gerente', 'dono'].includes(auth.usuario?.perfil ?? ''))
+const presenteando = ref<ItemPedido | null>(null)
 const minha = computed(() => sessao.value?.garcom?.id === auth.usuario?.id)
 
 const sessao = ref<SessaoDetalhe | null>(null)
@@ -123,6 +125,14 @@ async function cancelar(motivo: string): Promise<void> {
   if (await fazer(() => post(url, { motivo }))) cancelando.value = null
 }
 
+async function darCortesia(motivo: string): Promise<void> {
+  const i = presenteando.value
+  if (i && (await fazer(() => post(`/atendente/itens/${i.id}/cortesia`, { motivo }))))
+    presenteando.value = null
+}
+const desfazerCortesia = (i: ItemPedido) =>
+  fazer(() => api<SessaoDetalhe>(`/atendente/itens/${i.id}/cortesia`, { method: 'DELETE' }))
+
 async function definirGarcom(usuarioId: string | null): Promise<void> {
   await fazer(() =>
     api<SessaoDetalhe>(`/atendente/sessoes/${props.id}/garcom`, {
@@ -190,8 +200,12 @@ async function transferir(pontoId: string): Promise<void> {
     painel.value = null
 }
 
-async function moverItens(pontoId: string, itens: string[]): Promise<void> {
-  const json = { ponto_id: pontoId, itens }
+async function moverItens(
+  pontoId: string,
+  itens: string[],
+  quantidades: Record<string, string>,
+): Promise<void> {
+  const json = { ponto_id: pontoId, itens, quantidades }
   if (await fazer(() => post(`/atendente/sessoes/${props.id}/mover-itens`, json)))
     painel.value = null
 }
@@ -292,7 +306,17 @@ const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${N
               Cancelado<template v-if="i.motivo_cancelamento">: {{ i.motivo_cancelamento }}</template>
             </small>
           </div>
-          <span class="preco">{{ formatarReais(i.total) }}</span>
+          <span class="preco">{{ i.cortesia ? '🎁 Cortesia' : formatarReais(i.total) }}</span>
+          <button
+            v-if="gerente && ativa && i.status !== 'cancelado' && (i.cortesia || Number(i.total) > 0)"
+            type="button"
+            class="cortesia"
+            :aria-label="i.cortesia ? `Voltar a cobrar ${i.nome}` : `Dar ${i.nome} de cortesia`"
+            :disabled="ocupado"
+            @click="i.cortesia ? desfazerCortesia(i) : (presenteando = i)"
+          >
+            {{ i.cortesia ? 'Cobrar' : 'Cortesia' }}
+          </button>
           <button
             v-if="ativa && i.status !== 'cancelado'"
             type="button"
@@ -469,6 +493,16 @@ const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${N
     :ocupado="ocupado"
     @cancelar="cancelando = null"
     @confirmar="cancelar"
+  />
+  <MotivoDialogo
+    v-if="presenteando"
+    :titulo="`Cortesia: ${presenteando.nome}`"
+    texto="O item fica na conta por R$ 0,00. Fica registrado quem deu e o motivo; o cliente não vê o motivo."
+    acao="Dar cortesia"
+    :sugestoes="['Aniversário', 'Demora no pedido', 'Erro da cozinha', 'Cliente especial']"
+    :ocupado="ocupado"
+    @cancelar="presenteando = null"
+    @confirmar="darCortesia"
   />
 </template>
 

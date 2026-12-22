@@ -5,6 +5,7 @@ import { computed, onMounted, ref } from 'vue'
 import { api, apiArquivo, ErroApi } from '@/shared/api'
 import { formatarReais } from '@/shared/formato'
 import { variacao } from './gestao/util'
+import AbcCard, { type LinhaAbc } from './AbcCard.vue'
 import MovimentoCard, { type Movimento } from './MovimentoCard.vue'
 
 interface Linha {
@@ -33,6 +34,8 @@ interface Relatorios {
   origem: { origem: string; nome: string; pedidos: number; total: string }[]
   pagamentos: { metodo: string; nome: string; quantidade: number; total: string }[]
   cancelamentos: Linha[]
+  cortesias?: Linha[]
+  abc?: LinhaAbc[]
   garcons?: { garcom_id: string | null; garcom: string; contas: number; consumo: string; taxa_servico: string }[]
   comissoes?: { garcom_id: string; garcom: string; contas: number; consumo: string; percentual: string; comissao: string }[]
   entregadores?: {
@@ -178,6 +181,11 @@ onMounted(carregar)
       <MovimentoCard :linhas="dados.movimento ?? []" />
     </section>
 
+    <section class="bloco">
+      <header><h3>Curva ABC dos produtos</h3><button type="button" @click="csv('abc')">CSV</button></header>
+      <AbcCard :linhas="dados.abc ?? []" />
+    </section>
+
     <div class="grade">
       <section class="bloco">
         <header><h3>Produtos mais vendidos</h3><button type="button" @click="csv('produtos')">CSV</button></header>
@@ -269,6 +277,22 @@ onMounted(carregar)
         </tbody>
       </table>
       <p v-else class="vazio">Nenhum cancelamento no período.</p>
+    </section>
+
+    <section class="bloco">
+      <header><h3>Cortesias</h3><button type="button" @click="csv('cortesias')">CSV</button></header>
+      <table v-if="dados.cortesias?.length">
+        <thead><tr><th>Quando</th><th>Pedido</th><th>Item</th><th>Motivo</th><th>Por</th><th class="num">Valor</th></tr></thead>
+        <tbody>
+          <tr v-for="(c, i) in dados.cortesias" :key="i">
+            <td>{{ String(c.quando).slice(8, 10) }}/{{ String(c.quando).slice(5, 7) }} {{ String(c.quando).slice(11, 16) }}</td>
+            <td>{{ String(c.pedido).padStart(3, '0') }}</td>
+            <td>{{ c.item }}</td><td>{{ c.motivo }}</td><td>{{ c.por }}</td>
+            <td class="num">{{ formatarReais(String(c.valor)) }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-else class="vazio">Nenhuma cortesia no período.</p>
     </section>
   </template>
 </template>

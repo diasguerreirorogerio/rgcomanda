@@ -127,6 +127,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { perfis: AREAS.painel },
   },
   {
+    path: '/checklist',
+    name: 'checklist',
+    component: () => import('./shared/ChecklistView.vue'),
+    meta: { perfis: AREAS.painel },
+  },
+  {
     path: '/duas-etapas',
     name: 'duas-etapas',
     component: () => import('./shared/DuasEtapasView.vue'),

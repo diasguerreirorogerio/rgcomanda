@@ -5,7 +5,7 @@ import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import and_, func, inspect, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erros import ErroApi
@@ -13,6 +13,7 @@ from app.models import (
     Chamado,
     ImpressaoFeita,
     Loja,
+    MovimentoEstoque,
     Pagamento,
     Pedido,
     PedidoItem,
@@ -20,6 +21,7 @@ from app.models import (
     Sessao,
 )
 from app.models.atendimento import STATUS_SESSAO_ATIVA
+from app.schemas.comum import arredondar
 from app.services import agendamento, estoque
 from app.services.eventos import publicar, registrar
 from app.services.pedido import _proximo_numero, avisar_pedido
@@ -199,6 +201,87 @@ async def cancelar_pedido(
     return pedido, sessao
 
 
+# --- Cortesia ------------------------------------------------------------------------
+
+
+async def definir_cortesia(
+    db: AsyncSession,
+    *,
+    loja: Loja,
+    item: PedidoItem,
+    motivo: str | None,
+    usuario_id: uuid.UUID,
+) -> Sessao:
+    """Com motivo, o item sai de graça (a cozinha e o estoque não mudam); sem
+    motivo, volta a ser cobrado."""
+    pedido = await db.scalar(
+        select(Pedido).where(Pedido.loja_id == loja.id, Pedido.id == item.pedido_id)
+    )
+    # Trava a conta e só depois lê o item: o caixa pode estar recebendo agora.
+    await db.execute(
+        select(Sessao.id)
+        .where(Sessao.loja_id == loja.id, Sessao.id == pedido.sessao_id)
+        .with_for_update()
+    )
+    sessao = await obter_sessao(db, loja.id, pedido.sessao_id)
+    for x in (sessao, pedido, item):
+        await db.refresh(x)
+    exigir_ativa(sessao)
+    if item.status == "cancelado":
+        raise ErroApi("item_ja_cancelado", "Este item foi cancelado.", 409)
+    if pedido.status == "aguardando_pagamento":
+        raise ErroApi("pedido_aguardando", "O cliente está pagando este pedido agora.", 409)
+    if motivo is not None:
+        if item.cortesia_valor is not None:
+            raise ErroApi("ja_cortesia", "Este item já é cortesia.", 409)
+        if item.total <= 0:
+            raise ErroApi("item_sem_valor", "Este item já sai de graça.", 409)
+        valor = item.total
+        item.cortesia_valor, item.cortesia_motivo = valor, motivo
+        item.cortesia_por, item.cortesia_em = usuario_id, datetime.now(UTC)
+        item.total = Decimal("0.00")
+        pedido.total -= valor
+    else:
+        if item.cortesia_valor is None:
+            raise ErroApi("nao_e_cortesia", "Este item não é cortesia.", 409)
+        valor = item.cortesia_valor
+        item.total = valor
+        pedido.total += valor
+        item.cortesia_valor = item.cortesia_motivo = None
+        item.cortesia_por = item.cortesia_em = None
+    sessao.ultimo_movimento_em = datetime.now(UTC)
+    await db.flush()
+    await _recalcular(db, loja, sessao)
+    if sessao.total_pago > sessao.total:
+        raise ErroApi(
+            "pago_maior_que_total",
+            "Já foi pago mais do que o novo total. Estorne um pagamento antes.",
+            409,
+        )
+    registrar(
+        db,
+        loja.id,
+        "item.cortesia" if motivo is not None else "item.cortesia_desfeita",
+        ref_tabela="pedido_item",
+        ref_id=item.id,
+        usuario_id=usuario_id,
+        dados={
+            "pedido_id": str(pedido.id),
+            "item": _descricao([item]),
+            "valor": str(valor),
+            **({"motivo": motivo} if motivo is not None else {}),
+        },
+    )
+    await db.commit()
+    await avisar_pedido(pedido, sessao.ponto_id, "pedido.atualizado")
+    await avisar_sessao(loja.id, sessao, sessao.ponto_id)
+    if sessao.total_pago > 0:
+        from app.services.caixa import fechar_se_paga
+
+        await fechar_se_paga(db, loja, sessao.id)
+    return sessao
+
+
 # --- Transferir e juntar --------------------------------------------------------------
 
 
@@ -267,6 +350,55 @@ def _descricao(itens: list[PedidoItem]) -> str:
     return ", ".join(f"{i.quantidade.normalize():f}× {i.nome_snapshot}" for i in itens)[:300]
 
 
+async def _dividir(db: AsyncSession, item: PedidoItem, quantidade: Decimal) -> PedidoItem:
+    """Tira `quantidade` do item e devolve um item novo, no mesmo pedido, com
+    ela. Valores e baixas de estoque são repartidos: a soma dos dois é a mesma."""
+
+    def parte(valor: Decimal) -> Decimal:
+        return arredondar(valor * quantidade / item.quantidade)
+
+    copiar = {
+        c.key: getattr(item, c.key)
+        for c in inspect(PedidoItem).column_attrs
+        if c.key not in ("id", "atualizado_em")
+    }
+    novo = PedidoItem(**copiar)
+    novo.quantidade = quantidade
+    novo.total = parte(item.total)
+    if item.cortesia_valor is not None:
+        novo.cortesia_valor = parte(item.cortesia_valor)
+        item.cortesia_valor -= novo.cortesia_valor
+    db.add(novo)
+    await db.flush()
+    # Se um dos dois for cancelado depois, só a parte dele volta ao estoque.
+    movimentos = await db.scalars(
+        select(MovimentoEstoque).where(
+            MovimentoEstoque.loja_id == item.loja_id, MovimentoEstoque.pedido_item_id == item.id
+        )
+    )
+    for m in movimentos.all():
+        q = (m.quantidade * quantidade / item.quantidade).quantize(Decimal("0.001"))
+        db.add(
+            MovimentoEstoque(
+                loja_id=m.loja_id,
+                insumo_id=m.insumo_id,
+                tipo=m.tipo,
+                quantidade=q,
+                saldo_apos=m.saldo_apos,
+                motivo=m.motivo,
+                pedido_item_id=novo.id,
+                usuario_id=m.usuario_id,
+                criado_em=m.criado_em,
+            )
+        )
+        m.quantidade -= q
+        m.saldo_apos -= q
+    item.quantidade -= quantidade
+    item.total -= novo.total
+    await db.flush()
+    return novo
+
+
 async def _separar(
     db: AsyncSession, loja: Loja, pedido: Pedido, itens: list[PedidoItem], destino_id: uuid.UUID
 ) -> Pedido:
@@ -320,9 +452,11 @@ async def mover_itens(
     destino: PontoAtendimento,
     item_ids: list[uuid.UUID],
     usuario_id: uuid.UUID,
+    quantidades: dict[uuid.UUID, Decimal] | None = None,
 ) -> Sessao:
     """Passa itens lançados na mesa errada (ou de quem trocou de mesa) para a
-    conta de outra mesa, abrindo a conta se a mesa estiver livre."""
+    conta de outra mesa, abrindo a conta se a mesa estiver livre. `quantidades`
+    leva só uma parte do item (ex.: 1 de 3); sem ela, o item vai inteiro."""
     if sessao.entrega or destino.tipo == "online":
         raise _online_nao_mistura()
     if destino.tipo != "mesa":
@@ -373,6 +507,7 @@ async def mover_itens(
     if len(linhas) != len(set(item_ids)):
         raise ErroApi("nao_encontrado", "Item não encontrado nesta conta.", 404)
     por_pedido: dict[uuid.UUID, tuple[Pedido, list[PedidoItem]]] = {}
+    movidos_itens: list[PedidoItem] = []
     for item, pedido in linhas:
         if item.status == "cancelado":
             raise ErroApi("item_ja_cancelado", "Item cancelado não muda de mesa.", 409)
@@ -382,6 +517,18 @@ async def mover_itens(
             raise ErroApi(
                 "pedido_aguardando", "Confirme o pedido antes de passar itens para outra mesa.", 409
             )
+        qtd = (quantidades or {}).get(item.id, item.quantidade)
+        if qtd != item.quantidade:
+            if item.unidade == "kg":
+                raise ErroApi("item_por_peso", "Item por peso só pode ir inteiro.", 422)
+            if qtd < 1 or qtd > item.quantidade or qtd % 1:
+                raise ErroApi(
+                    "quantidade_invalida",
+                    f"{item.nome_snapshot}: escolha de 1 a {item.quantidade.normalize():f}.",
+                    422,
+                )
+            item = await _dividir(db, item, qtd)
+        movidos_itens.append(item)
         por_pedido.setdefault(pedido.id, (pedido, []))[1].append(item)
 
     movidos = [
@@ -410,7 +557,7 @@ async def mover_itens(
         ref_id=sessao.id,
         usuario_id=usuario_id,
         dados={
-            "item": _descricao([i for i, _ in linhas]),
+            "item": _descricao(movidos_itens),
             "de_mesa": origem.identificador,
             "para_mesa": destino.identificador,
             "destino_id": str(conta.id),

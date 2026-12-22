@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import HojeCard from './HojeCard.vue'
 import RecadoCard from './RecadoCard.vue'
+import ChecklistCard from './ChecklistCard.vue'
 </script>
 
 <template>
   <HojeCard />
   <RecadoCard />
+  <ChecklistCard />
   <h2>Administração da loja</h2>
   <ul class="atalhos">
     <li><RouterLink :to="{ name: 'admin-cardapio' }">Cardápio</RouterLink>: categorias, produtos e fotos.</li>

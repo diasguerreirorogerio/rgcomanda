@@ -4,11 +4,11 @@ mudanças em lote no cardápio."""
 import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, File, Query, Response, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,7 +18,7 @@ from app.models import Loja, Produto
 from app.perfis import AREAS
 from app.schemas.cardapio import ProdutoDetalhe
 from app.services import cardapio_lote as lote
-from app.services import historico, operacao
+from app.services import checklist, historico, operacao
 from app.services.cardapio import invalidar_cache
 from app.services.eventos import registrar
 from app.services.relatorios import Periodo, para_csv, periodo
@@ -114,6 +114,48 @@ async def mudar_recado(
         db, ator.loja_id, entrada.texto.strip(), entrada.dias, ator.usuario_id, ator.nome
     )
     return {"recado": r}
+
+
+# --- Checklist de abertura e fechamento ------------------------------------------------------
+
+Tarefa = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+
+
+class ChecklistEntrada(BaseModel):
+    abertura: list[Tarefa] = Field(default_factory=list, max_length=40)
+    fechamento: list[Tarefa] = Field(default_factory=list, max_length=40)
+
+
+class MarcaEntrada(BaseModel):
+    feito: bool
+
+
+@router_equipe.get("/checklist")
+async def ver_checklist(
+    ator: Principal = Depends(equipe), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    """Tarefas de hoje e quem marcou. O dia vira às 5h da manhã."""
+    return await checklist.situacao(db, await _loja(db, ator))
+
+
+@router_equipe.put("/checklist/{item_id}")
+async def marcar_checklist(
+    item_id: uuid.UUID,
+    entrada: MarcaEntrada,
+    ator: Principal = Depends(equipe),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    return await checklist.marcar(
+        db, await _loja(db, ator), item_id, entrada.feito, ator.usuario_id
+    )
+
+
+@router_admin.put("/checklist")
+async def definir_checklist(
+    entrada: ChecklistEntrada, ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    """Troca as duas listas. Lista vazia tira."""
+    return await checklist.definir(db, ator.loja_id, entrada.model_dump(), ator.usuario_id)
 
 
 # --- Dono: resumo do dia e histórico ----------------------------------------------------------

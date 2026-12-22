@@ -7,9 +7,10 @@
 import { computed, nextTick, ref } from 'vue'
 import { api, ErroApi } from '@/shared/api'
 import { RODAPE } from '@/shared/brand'
-import { paraDecimal } from '@/shared/dinheiro'
+import { paraDecimal, paraTexto } from '@/shared/dinheiro'
 import { formatarDataHora, formatarHora, formatarReais } from '@/shared/formato'
 import { diferenca, type Turno } from './caixa'
+import ContagemCedulas from './ContagemCedulas.vue'
 
 const props = defineProps<{ turno: Turno | null; nomeLoja: string }>()
 const emit = defineEmits<{ mudou: [turno: Turno | null] }>()
@@ -21,6 +22,18 @@ const erro = ref<string | null>(null)
 const ocupado = ref(false)
 const relatorio = ref<Turno | null>(null)
 const imprimindo = ref(false)
+const contando = ref(false)
+const cedulas = ref<Record<string, number>>({})
+
+function contou(total: string, c: Record<string, number>): void {
+  valorTexto.value = paraTexto(total)
+  cedulas.value = c
+}
+function alternarContagem(): void {
+  contando.value = !contando.value
+  valorTexto.value = ''
+  cedulas.value = {}
+}
 
 const valor = computed(() => paraDecimal(valorTexto.value))
 const difPrevia = computed(() =>
@@ -32,6 +45,8 @@ function abrirPainel(p: typeof painel.value): void {
   valorTexto.value = ''
   motivo.value = ''
   erro.value = null
+  contando.value = false
+  cedulas.value = {}
 }
 
 async function enviar(fn: () => Promise<Turno>): Promise<Turno | null> {
@@ -78,7 +93,7 @@ async function fechar(): Promise<void> {
   if (!valor.value) return void (erro.value = 'Informe o dinheiro contado na gaveta.')
   const id = props.turno.id
   const t = await enviar(() =>
-    api<Turno>(`/caixa/turnos/${id}/fechar`, { method: 'POST', json: { valor_contado: valor.value } }),
+    api<Turno>(`/caixa/turnos/${id}/fechar`, { method: 'POST', json: { valor_contado: valor.value, ...(contando.value ? { cedulas: cedulas.value } : {}) } }),
   )
   if (t) {
     painel.value = null
@@ -152,7 +167,14 @@ const sinal = (v: string | null) => (v && Number(v) > 0 ? `+${formatarReais(v)}`
         </template>
         = <strong>{{ formatarReais(turno.resumo.dinheiro_esperado) }}</strong> esperados na gaveta.
       </p>
-      <label>Dinheiro contado <input v-model="valorTexto" inputmode="decimal" name="contado" /></label>
+      <button type="button" :aria-expanded="contando" @click="alternarContagem">
+        {{ contando ? 'Digitar o total' : 'Contar por notas e moedas' }}
+      </button>
+      <ContagemCedulas v-if="contando" @mudou="contou" />
+      <label>
+        Dinheiro contado
+        <input v-model="valorTexto" inputmode="decimal" name="contado" :readonly="contando" />
+      </label>
       <p v-if="difPrevia !== null" :class="['dif', Number(difPrevia) === 0 ? 'ok' : 'alerta']">
         Diferença: {{ sinal(difPrevia) }}
         {{ Number(difPrevia) === 0 ? '(bateu)' : Number(difPrevia) > 0 ? '(sobra)' : '(falta)' }}
@@ -212,6 +234,9 @@ const sinal = (v: string | null) => (v && Number(v) > 0 ? `+${formatarReais(v)}`
         </p>
         <p class="i-linha"><span>Esperado em dinheiro</span><span>{{ formatarReais(relatorio.resumo.dinheiro_esperado) }}</span></p>
         <p class="i-linha"><span>Contado</span><span>{{ formatarReais(relatorio.valor_contado ?? '0') }}</span></p>
+        <p v-for="c in relatorio.resumo.cedulas ?? []" :key="c.valor" class="i-linha">
+          <span>{{ c.quantidade }} × {{ formatarReais(c.valor) }}</span>
+        </p>
         <p class="i-linha"><strong>Diferença</strong><strong>{{ sinal(relatorio.diferenca) }}</strong></p>
         <p v-if="relatorio.resumo.estornados" class="i-linha"><span>Estornos</span><span>{{ relatorio.resumo.estornados }}</span></p>
         <p class="i-aviso">NÃO É DOCUMENTO FISCAL</p>

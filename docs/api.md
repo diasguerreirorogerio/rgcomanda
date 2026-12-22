@@ -1163,7 +1163,7 @@ MTE, exigido para quem é obrigado a ter controle eletrônico de ponto.
   ou superior): passa itens para a conta de outra mesa, abrindo a conta se ela
   estiver livre, e devolve a conta de origem. O pedido inteiro muda com o mesmo
   número; só parte dele vira um pedido novo, na mesma etapa, sem imprimir de novo.
-  A linha vai inteira (não divide a quantidade). Recusa item cancelado, do
+  A linha vai inteira, ou só parte dela com `quantidades` (veja abaixo). Recusa item cancelado, do
   rodízio ou de pedido aguardando confirmação, pedido online, e quando o que sobra
   na conta é menor que o já pago (409 `pago_maior_que_total`). Entra no histórico
   como `item.movido`.
@@ -1178,6 +1178,28 @@ MTE, exigido para quem é obrigado a ter controle eletrônico de ponto.
   `resumo.tempo_medio_mesa_min` (abertura ao fechamento, só mesas).
 - `PUT /api/admin/recado` `{texto, dias}` (gerente, dono; `dias` de 1 a 30, 1 = só
   hoje; texto vazio tira) e `GET /api/painel/recado` (toda a equipe).
+
+## Cortesia, parte do item, contagem de cédulas, checklist e curva ABC
+
+- `POST /api/atendente/itens/{id}/cortesia` `{motivo}` (gerente, dono): o item fica
+  na conta a R$ 0,00. `DELETE` na mesma rota volta a cobrar. Recusa quando o
+  cliente já pagou mais do que o novo total (409 `pago_maior_que_total`). O item
+  traz `cortesia: true` (sem o motivo), fica fora da NFC-e e entra no histórico.
+  Cozinha e estoque não mudam.
+- `POST /api/atendente/sessoes/{id}/mover-itens` aceita
+  `quantidades: {"id do item": "1"}` para passar só parte de um item vendido por
+  unidade. Valor e baixa de estoque são repartidos. Item por peso só vai inteiro
+  (422 `item_por_peso`).
+- `POST /api/caixa/turnos/{id}/fechar` aceita `cedulas: {"50.00": 3, "0.25": 8}`.
+  A soma precisa ser igual a `valor_contado` (422 `contagem_nao_bate`); a contagem
+  fica em `resumo.cedulas`.
+- `GET /api/painel/checklist` e `PUT /api/painel/checklist/{id}` `{feito}` (toda a
+  equipe): tarefas de abertura e fechamento do dia, com quem marcou e a hora. O dia
+  vira às 5h da manhã. `PUT /api/admin/checklist` `{abertura: [], fechamento: []}`
+  (gerente, dono) troca as listas; tarefa com o mesmo texto mantém a marca.
+- `GET /api/admin/relatorios` traz `cortesias` e `abc` (também em CSV). Na curva
+  ABC, a classe A soma os primeiros 80% das vendas, B os 15% seguintes e C o
+  resto, incluindo produto sem venda no período.
 
 ## Isolamento entre lojas
 

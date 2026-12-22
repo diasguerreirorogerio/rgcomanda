@@ -66,6 +66,7 @@ async function sair() {
             >
           </span>
         </span>
+        <RouterLink v-if="auth.usuario.loja" to="/checklist" class="btn-topo">Checklist</RouterLink>
         <RouterLink v-if="auth.usuario.loja" to="/ponto" class="btn-topo">Ponto</RouterLink>
         <RouterLink to="/minha-senha" class="btn-topo">Minha senha</RouterLink>
         <RouterLink
