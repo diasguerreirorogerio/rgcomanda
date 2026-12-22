@@ -176,6 +176,12 @@ def montar_ticket(pedido: dict[str, Any], *, colunas: int = 48, loja: str = "") 
             linha(f"Ref.: {entrega['referencia']}")
     elif entrega.get("modalidade") == "retirada":
         linha(_contato(entrega))
+    if entrega.get("pagar_com"):
+        forma = {"dinheiro": "dinheiro", "cartao": "cartão", "pix": "Pix"}
+        texto = f"Paga em: {forma.get(entrega['pagar_com'], entrega['pagar_com'])}"
+        if entrega.get("troco_para"):
+            texto += f" (troco para R$ {entrega['troco_para']})".replace(".", ",")
+        linha(texto, negrito=True)
     linha("-" * colunas)
     out += AVANCAR + CORTAR
     return bytes(out)

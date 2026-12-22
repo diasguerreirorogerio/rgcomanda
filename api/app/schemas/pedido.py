@@ -37,6 +37,12 @@ class EntregaEntrada(BaseModel):
     referencia: str | None = Field(default=None, max_length=120)
     # Vazio = o quanto antes. Só vale um horário de `GET .../agendamento`.
     agendado_para: AwareDatetime | None = None
+    # Só quando a loja recebe na retirada/entrega.
+    pagar_com: Literal["dinheiro", "cartao", "pix"] | None = None
+    # Dinheiro: nota que o cliente vai dar (vazio = não precisa de troco).
+    troco_para: Decimal | None = Field(
+        default=None, gt=0, le=Decimal("9999.99"), max_digits=6, decimal_places=2
+    )
 
     @field_validator("nome", "endereco", "complemento", "bairro", "referencia")
     @classmethod

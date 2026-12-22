@@ -89,6 +89,8 @@ class ConfigLoja(BaseModel):
     horarios_extras: list[HorarioDisponivel] = Field(default_factory=list, max_length=14)
     dias_especiais: list[DiaEspecial] = Field(default_factory=list, max_length=100)
     mensagem_boas_vindas: str = Field(default="", max_length=280)
+    wifi_nome: str = Field(default="", max_length=32)
+    wifi_senha: str = Field(default="", max_length=63)
     comissao_pct: Dinheiro = Field(default=Decimal("0"), ge=Decimal("0"), le=Decimal("50"))
     # Couvert artístico e consumação mínima, por pessoa, só em mesa (0 = sem).
     couvert_valor: Dinheiro = Field(default=Decimal("0"), ge=Decimal("0"), le=Decimal("999"))

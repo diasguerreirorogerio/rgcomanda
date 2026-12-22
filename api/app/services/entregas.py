@@ -52,6 +52,7 @@ def saida_entregador(e: Entregador) -> dict[str, Any]:
 
 def _resumo_sessao(s: Sessao) -> dict[str, Any]:
     entrega = online.resumo(s.entrega) or {}
+    pendente = max(ZERO, s.total - s.total_pago)
     return {
         "id": str(s.id),
         "status": s.status,
@@ -64,7 +65,8 @@ def _resumo_sessao(s: Sessao) -> dict[str, Any]:
         "referencia": entrega.get("referencia"),
         "total": str(s.total),
         "taxa_entrega": str(s.taxa_entrega),
-        "pendente": str(max(ZERO, s.total - s.total_pago)),
+        "pendente": str(pendente),
+        **online.pagamento_combinado(entrega, pendente),
     }
 
 

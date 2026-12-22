@@ -1157,6 +1157,28 @@ MTE, exigido para quem é obrigado a ter controle eletrônico de ponto.
   `POST /auth/aparelhos/encerrar-outros` encerra os demais. O token curto já
   emitido vale até vencer (30 min).
 
+## Passar itens, troco, Wi-Fi, movimento e recado
+
+- `POST /atendente/sessoes/{id}/mover-itens` `{ponto_id, itens: [id]}` (atendente
+  ou superior): passa itens para a conta de outra mesa, abrindo a conta se ela
+  estiver livre, e devolve a conta de origem. O pedido inteiro muda com o mesmo
+  número; só parte dele vira um pedido novo, na mesma etapa, sem imprimir de novo.
+  A linha vai inteira (não divide a quantidade). Recusa item cancelado, do
+  rodízio ou de pedido aguardando confirmação, pedido online, e quando o que sobra
+  na conta é menor que o já pago (409 `pago_maior_que_total`). Entra no histórico
+  como `item.movido`.
+- Pedido online com `pagamento: "na_entrega"`: `entrega.pagar_com`
+  (`dinheiro`, `cartao` ou `pix`) e `entrega.troco_para` (só em dinheiro), ambos
+  opcionais. Troco para menos que o total devolve 422 `troco_insuficiente`. As
+  telas de entrega e do entregador trazem `troco`, o valor a levar.
+- `PUT /api/admin/config` aceita `wifi_nome` e `wifi_senha`. `GET /publico/{qr}`
+  traz `loja.wifi` no QR de mesa, balcão e totem, nunca no link de pedido online.
+- `GET /api/admin/relatorios` traz `movimento` (pedidos por dia da semana e hora,
+  com `media` pelas vezes que o dia caiu no período; também em CSV) e
+  `resumo.tempo_medio_mesa_min` (abertura ao fechamento, só mesas).
+- `PUT /api/admin/recado` `{texto, dias}` (gerente, dono; `dias` de 1 a 30, 1 = só
+  hoje; texto vazio tira) e `GET /api/painel/recado` (toda a equipe).
+
 ## Isolamento entre lojas
 
 1. **Aplicação:** rotas de loja usam a dependência `db_loja`, que pega o

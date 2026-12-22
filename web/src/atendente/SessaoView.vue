@@ -11,6 +11,7 @@ import { useAuth } from '@/shared/auth'
 import { formatarHora, formatarReais } from '@/shared/formato'
 import type { ItemPedido, Pedido } from '@/cliente/tipos'
 import MotivoDialogo from './MotivoDialogo.vue'
+import MoverItens from './MoverItens.vue'
 import EntregaInfo from '@/shared/EntregaInfo.vue'
 import {
   ROTULO_STATUS_PEDIDO,
@@ -35,7 +36,7 @@ const ocupado = ref(false)
 const cancelando = ref<{ tipo: 'item'; item: ItemPedido } | { tipo: 'pedido'; pedido: Pedido } | null>(
   null,
 )
-const painel = ref<'transferir' | 'juntar' | 'dados' | 'rodizio' | null>(null)
+const painel = ref<'transferir' | 'juntar' | 'mover' | 'dados' | 'rodizio' | null>(null)
 const juntarSel = ref<string[]>([])
 const pessoas = ref<number | null>(null)
 const nome = ref('')
@@ -186,6 +187,12 @@ async function salvarRodizio(tirar = false): Promise<void> {
 
 async function transferir(pontoId: string): Promise<void> {
   if (await fazer(() => post(`/atendente/sessoes/${props.id}/transferir`, { ponto_id: pontoId })))
+    painel.value = null
+}
+
+async function moverItens(pontoId: string, itens: string[]): Promise<void> {
+  const json = { ponto_id: pontoId, itens }
+  if (await fazer(() => post(`/atendente/sessoes/${props.id}/mover-itens`, json)))
     painel.value = null
 }
 
@@ -380,6 +387,14 @@ const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${N
       >
         Juntar mesas
       </button>
+      <button
+        v-if="!sessao.entrega"
+        type="button"
+        :aria-expanded="painel === 'mover'"
+        @click="painel = painel === 'mover' ? null : 'mover'"
+      >
+        Passar itens
+      </button>
     </div>
 
     <form v-if="painel === 'dados'" class="painel" @submit.prevent="salvarDados">
@@ -420,6 +435,16 @@ const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${N
           {{ m.identificador }}
         </button>
       </div>
+    </section>
+
+    <section v-if="painel === 'mover'" class="painel" aria-label="Passar itens para outra mesa">
+      <MoverItens
+        :pedidos="sessao.pedidos"
+        :mesas="salao.mesas"
+        :ponto-id="sessao.ponto.id"
+        :ocupado="ocupado"
+        @mover="moverItens"
+      />
     </section>
 
     <section v-if="painel === 'juntar'" class="painel" aria-label="Juntar mesas">

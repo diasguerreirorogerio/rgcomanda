@@ -194,6 +194,52 @@ async def definir_pausa(
     return ate
 
 
+# --- Recado para a equipe ------------------------------------------------------------------
+
+
+def recado(loja: Loja) -> dict[str, Any] | None:
+    """Recado em vigor (vale até o fim do dia `ate`, no fuso da loja)."""
+    r = (loja.config or {}).get("recado") or {}
+    if not r.get("texto"):
+        return None
+    hoje = datetime.now(ZoneInfo(loja.fuso)).date().isoformat()
+    return r if r["ate"] >= hoje else None
+
+
+async def definir_recado(
+    db: AsyncSession, loja_id: uuid.UUID, texto: str, dias: int, usuario_id: uuid.UUID, nome: str
+) -> dict[str, Any] | None:
+    """Texto vazio tira o recado. `dias=1` vale só hoje."""
+    loja = await db.scalar(
+        select(Loja)
+        .where(Loja.id == loja_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    novo: dict[str, Any] = {}
+    if texto:
+        hoje = datetime.now(ZoneInfo(loja.fuso)).date()
+        novo = {
+            "id": str(uuid.uuid4()),
+            "texto": texto,
+            "ate": (hoje + timedelta(days=dias - 1)).isoformat(),
+            "por": nome,
+            "em": datetime.now(UTC).isoformat(),
+        }
+    loja.config = {**(loja.config or {}), "recado": novo}
+    registrar(
+        db,
+        loja_id,
+        "loja.recado",
+        ref_tabela="loja",
+        ref_id=loja_id,
+        usuario_id=usuario_id,
+        dados={"recado": texto or "(retirado)"},
+    )
+    await db.commit()
+    return recado(loja)
+
+
 # --- Tempo de preparo estimado -----------------------------------------------------------
 
 AMOSTRA_MINIMA = 5

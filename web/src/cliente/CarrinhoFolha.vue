@@ -2,6 +2,7 @@
 /** Revisão do carrinho e envio. Erros por item vindos do servidor ficam em destaque. */
 import { computed, reactive, ref, watch } from 'vue'
 import { formatarReais } from '@/shared/formato'
+import { paraDecimal } from '@/shared/dinheiro'
 import { useCarrinho } from './carrinho'
 import { deCentavos, formatarQuantidade, paraCentavos } from './centavos'
 import HorarioPedido from './HorarioPedido.vue'
@@ -43,7 +44,9 @@ const form = reactive({
   complemento: salvo.complemento ?? '',
   bairro: salvo.bairro ?? '',
   referencia: salvo.referencia ?? '',
+  pagar_com: (salvo.pagar_com ?? '') as '' | NonNullable<DadosEntrega['pagar_com']>,
 })
+const troco = ref('')
 if (props.online && !props.online[form.modalidade]) {
   form.modalidade = props.online.retirada ? 'retirada' : 'entrega'
 }
@@ -67,6 +70,12 @@ const abaixoDoMinimo = computed(() => paraCentavos(carrinho.total) < minimoCenta
 const totalComEntrega = computed(() =>
   deCentavos(paraCentavos(carrinho.total) + taxaCentavos.value),
 )
+const pagaNaHora = computed(() => props.online?.pagamento === 'na_entrega')
+const trocoDecimal = computed(() =>
+  pagaNaHora.value && form.pagar_com === 'dinheiro' && troco.value.trim()
+    ? paraDecimal(troco.value)
+    : null,
+)
 /** null = o quanto antes; '' = escolheu marcar e falta a hora. */
 const horario = ref<string | null>(null)
 const digitos = computed(() => form.telefone.replace(/\D/g, ''))
@@ -80,6 +89,11 @@ const faltando = computed<string | null>(() => {
     if (form.endereco.trim().length < 3) return 'Informe o endereço.'
   }
   if (horario.value === '') return 'Escolha o horário.'
+  if (pagaNaHora.value && form.pagar_com === 'dinheiro' && troco.value.trim()) {
+    // Com cupom o total ainda pode cair: quem confere o valor é o servidor.
+    if (trocoDecimal.value === null || Number(trocoDecimal.value) <= 0)
+      return 'Informe o troco só com números, ex.: 50,00.'
+  }
   return null
 })
 const prazo = computed(() =>
@@ -105,6 +119,8 @@ function enviar(): void {
     })
   }
   if (horario.value) entrega.agendado_para = horario.value
+  if (pagaNaHora.value && form.pagar_com) entrega.pagar_com = form.pagar_com
+  if (trocoDecimal.value) entrega.troco_para = trocoDecimal.value
   emit('enviar', entrega)
 }
 </script>
@@ -245,6 +261,27 @@ function enviar(): void {
                     : 'Você paga ao retirar.'
               }}
             </p>
+            <template v-if="pagaNaHora">
+              <label class="campo">
+                <span>Como vai pagar? (opcional)</span>
+                <select v-model="form.pagar_com" name="pagar-com">
+                  <option value="">Decido na hora</option>
+                  <option value="dinheiro">Dinheiro</option>
+                  <option value="cartao">Cartão</option>
+                  <option value="pix">Pix</option>
+                </select>
+              </label>
+              <label v-if="form.pagar_com === 'dinheiro'" class="campo">
+                <span>Troco para quanto? (vazio = não precisa)</span>
+                <input
+                  v-model="troco"
+                  name="troco"
+                  inputmode="decimal"
+                  maxlength="8"
+                  placeholder="Ex.: 50,00"
+                />
+              </label>
+            </template>
           </fieldset>
           <label v-else class="campo">
             <span>Seu nome {{ pedeNome ? '(para chamarmos você)' : '(opcional)' }}</span>

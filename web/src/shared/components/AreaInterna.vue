@@ -16,6 +16,7 @@ import { useAuth } from '@/shared/auth'
 import { BRAND } from '@/shared/brand'
 import { NOME_PERFIL } from '@/shared/perfis'
 import { textoVersao } from '@/shared/versao'
+import RecadoEquipe from '@/shared/RecadoEquipe.vue'
 import RodapeMarca from './RodapeMarca.vue'
 
 defineProps<{ titulo: string; lateral?: boolean; cartao?: boolean; largo?: boolean }>()
@@ -76,6 +77,8 @@ async function sair() {
         <button type="button" class="btn-topo" @click="sair">Sair</button>
       </div>
     </header>
+
+    <RecadoEquipe v-if="auth.usuario?.loja" />
 
     <nav v-if="$slots.menu && !lateral" ref="menu" class="abas" aria-label="Seções">
       <slot name="menu" />
