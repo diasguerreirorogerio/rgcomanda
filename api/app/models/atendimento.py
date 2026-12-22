@@ -18,6 +18,7 @@ from sqlalchemy import (
     PrimaryKeyConstraint,
     String,
     UniqueConstraint,
+    cast,
     func,
     text,
 )
@@ -63,6 +64,8 @@ class PontoAtendimento(IdMixin, LojaMixin, TimestampMixin, Base):
     # Único em toda a plataforma: é ele que leva o cliente à loja certa.
     qr_token: Mapped[str] = mapped_column(String(64), unique=True)
     ativo: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
+    # Parte da casa: "Salão", "Varanda". O atendente filtra as mesas por ele.
+    ambiente: Mapped[str | None] = mapped_column(String(40))
 
 
 class Sessao(IdMixin, LojaMixin, TimestampMixin, Base):
@@ -166,6 +169,10 @@ class ContadorPedido(Base):
     )
     data_ref: Mapped[date] = mapped_column(Date)
     ultimo: Mapped[int] = mapped_column(Integer)
+
+
+# Coluna calculada: quando um pedido agendado entra na fila (NULL = pedido normal).
+PREPARAR_EM = cast(Sessao.entrega["preparar_em"].astext, DateTime(timezone=True))
 
 
 class Pedido(IdMixin, LojaMixin, TimestampMixin, Base):

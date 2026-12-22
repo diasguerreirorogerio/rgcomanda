@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /** Revisão do carrinho e envio. Erros por item vindos do servidor ficam em destaque. */
-import { computed, reactive, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { formatarReais } from '@/shared/formato'
 import { useCarrinho } from './carrinho'
 import { deCentavos, formatarQuantidade, paraCentavos } from './centavos'
+import HorarioPedido from './HorarioPedido.vue'
 import type { ConfigOnline, DadosEntrega } from './tipos'
 
 const props = defineProps<{
@@ -14,6 +15,10 @@ const props = defineProps<{
   pedeNome: boolean
   /** Pedido online: retirada ou entrega, com os dados de contato. */
   online?: ConfigOnline | null
+  token?: string
+  /** Loja fechada ou cozinha pausada: só dá para pedir com hora marcada. */
+  soAgendado?: boolean
+  fuso?: string
 }>()
 const emit = defineEmits<{ fechar: []; enviar: [entrega: DadosEntrega | null] }>()
 const carrinho = useCarrinho()
@@ -62,6 +67,8 @@ const abaixoDoMinimo = computed(() => paraCentavos(carrinho.total) < minimoCenta
 const totalComEntrega = computed(() =>
   deCentavos(paraCentavos(carrinho.total) + taxaCentavos.value),
 )
+/** null = o quanto antes; '' = escolheu marcar e falta a hora. */
+const horario = ref<string | null>(null)
 const digitos = computed(() => form.telefone.replace(/\D/g, ''))
 const faltando = computed<string | null>(() => {
   if (!props.online) return null
@@ -72,6 +79,7 @@ const faltando = computed<string | null>(() => {
     if (!form.bairro) return 'Escolha o bairro.'
     if (form.endereco.trim().length < 3) return 'Informe o endereço.'
   }
+  if (horario.value === '') return 'Escolha o horário.'
   return null
 })
 const prazo = computed(() =>
@@ -96,6 +104,7 @@ function enviar(): void {
       referencia: form.referencia.trim() || null,
     })
   }
+  if (horario.value) entrega.agendado_para = horario.value
   emit('enviar', entrega)
 }
 </script>
@@ -170,7 +179,15 @@ function enviar(): void {
                 🛵 Receber em casa
               </label>
             </div>
-            <p class="nota">Fica pronto em cerca de {{ prazo }} min.</p>
+            <HorarioPedido
+              v-if="online.agendamento && token"
+              v-model="horario"
+              :token="token"
+              :modalidade="form.modalidade"
+              :so-agendado="!!soAgendado"
+              :fuso="fuso"
+            />
+            <p v-if="horario === null" class="nota">Fica pronto em cerca de {{ prazo }} min.</p>
             <label class="campo">
               <span>Seu nome</span>
               <input v-model="form.nome" maxlength="60" autocomplete="name" required />

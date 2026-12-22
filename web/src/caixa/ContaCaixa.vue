@@ -353,6 +353,20 @@ async function fechar(): Promise<void> {
   if (c) emit('fechada', c)
 }
 
+/** Conta fechada por engano: gerente reabre, com motivo. */
+const reabrindo = ref(false)
+const motivoReabrir = ref('')
+async function reabrir(): Promise<void> {
+  const motivo = motivoReabrir.value.trim()
+  if (motivo.length < 3) return
+  const c = await fazer(() => api<Conta>(`${base.value}/reabrir`, { method: 'POST', json: { motivo } }))
+  if (c) {
+    reabrindo.value = false
+    motivoReabrir.value = ''
+    emit('atualizada', c)
+  }
+}
+
 async function imprimir(): Promise<void> {
   imprimindo.value = true
   await nextTick()
@@ -560,6 +574,20 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
           >
             {{ conta.nfce ? 'Tentar emitir de novo' : 'Emitir NFC-e' }}
           </button>
+        </section>
+
+        <section v-if="gerente && conta.status === 'fechada'" class="reabrir">
+          <button v-if="!reabrindo" type="button" @click="reabrindo = true">Reabrir conta</button>
+          <form v-else class="estorno" @submit.prevent="reabrir">
+            <label>
+              Por que reabrir? Os pagamentos continuam lançados.
+              <input v-model="motivoReabrir" name="motivo-reabrir" maxlength="200" required />
+            </label>
+            <button type="button" @click="reabrindo = false">Voltar</button>
+            <button type="submit" class="primario" :disabled="ocupado || motivoReabrir.trim().length < 3">
+              Reabrir
+            </button>
+          </form>
         </section>
 
         <h3 v-if="conta.pagamentos.length">Pagamentos</h3>

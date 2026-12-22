@@ -192,6 +192,8 @@ class ConfigOnline(BaseModel):
     tempo_entrega_min: int = Field(default=50, ge=1, le=480)
     pagamento: Literal["pix", "na_entrega"] = "pix"
     cartao: bool = False
+    agendamento: bool = False
+    agendamento_dias: int = Field(default=2, ge=0, le=14)
 
     @field_validator("bairros")
     @classmethod

@@ -10,11 +10,12 @@ from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, extract, func, select
+from sqlalchemy import and_, exists, extract, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erros import ErroApi
 from app.models import Entrega, Entregador, Pagamento, Pedido, PedidoItem, Sessao, Usuario
+from app.models.atendimento import PREPARAR_EM
 from app.schemas.comum import arredondar
 
 MAX_DIAS = 366
@@ -258,6 +259,8 @@ async def resumo(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> dict:
             *_vendas_base(loja_id, p),
             Pedido.pronto_em.is_not(None),
             Pedido.preparo_em.is_not(None),
+            # Agendado espera de propósito: não conta como demora da cozinha.
+            ~exists().where(Sessao.id == Pedido.sessao_id, PREPARAR_EM.is_not(None)),
         )
     )
     cancelados = (

@@ -21,6 +21,7 @@ ROTULOS = {
     "item.cancelado": "Item cancelado",
     "sessao.aberta": "Conta aberta",
     "sessao.fechada": "Conta fechada",
+    "sessao.reaberta": "Conta reaberta",
     "sessao.transferida": "Mesa transferida",
     "sessao.juntada": "Mesas juntadas",
     "sessao.taxa": "Taxa de serviço alterada",
@@ -85,6 +86,7 @@ ROTULOS = {
 IMPORTANTES = (
     "pedido.cancelado",
     "item.cancelado",
+    "sessao.reaberta",
     "sessao.desconto",
     "sessao.taxa",
     "sessao.couvert",

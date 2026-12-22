@@ -170,6 +170,8 @@ export interface ConfigOnline {
   tempo_entrega_min: number
   /** 'pix': paga ao pedir; 'na_entrega': paga ao retirar ou receber. */
   pagamento: 'pix' | 'na_entrega'
+  /** Aceita pedido com dia e hora marcados. */
+  agendamento?: boolean
   aceita_pix?: boolean
   aceita_cartao?: boolean
 }
@@ -182,6 +184,8 @@ export interface DadosEntrega {
   complemento?: string | null
   bairro?: string | null
   referencia?: string | null
+  /** Dia e hora marcados (ISO); vazio = o quanto antes. */
+  agendado_para?: string | null
 }
 
 export interface PedidoCriado {

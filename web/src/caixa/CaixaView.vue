@@ -10,6 +10,7 @@ import AreaInterna from '@/shared/components/AreaInterna.vue'
 import { formatarHora, formatarReais } from '@/shared/formato'
 import { useTempoReal } from '@/shared/tempoReal'
 import ContaCaixa from './ContaCaixa.vue'
+import ContasFechadas from './ContasFechadas.vue'
 import EntregasCaixa from './EntregasCaixa.vue'
 import OutrosCaixas from './OutrosCaixas.vue'
 import TurnoCaixa from './TurnoCaixa.vue'
@@ -135,6 +136,7 @@ onBeforeUnmount(() => recarga && clearTimeout(recarga))
             </button>
           </li>
         </ul>
+        <ContasFechadas @abrir="abrir" />
       </aside>
 
       <section class="detalhe" aria-label="Conta escolhida">

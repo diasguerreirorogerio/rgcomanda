@@ -81,7 +81,12 @@ async def _montar(
                 "nome_cliente": s.nome_cliente,
                 # Pedido online: a cozinha só precisa saber se é entrega ou retirada.
                 "entrega": (
-                    {"modalidade": s.entrega.get("modalidade"), "bairro": s.entrega.get("bairro")}
+                    {
+                        k: s.entrega.get(k)
+                        # Agendado: fica fora da fila até a hora de preparar.
+                        for k in ("modalidade", "bairro", "agendado_para", "preparar_em")
+                        if k in ("modalidade", "bairro") or s.entrega.get(k)
+                    }
                     if s.entrega
                     else None
                 ),

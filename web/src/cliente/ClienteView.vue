@@ -88,7 +88,10 @@ const pausadaAte = computed(() => {
   const ate = info.value?.loja.pausada_ate
   return ate && new Date(ate).getTime() > agora.value ? ate : null
 })
-const podePedir = computed(() => !!info.value?.loja.aberta && !pausadaAte.value)
+const abertaAgora = computed(() => !!info.value?.loja.aberta && !pausadaAte.value)
+/** Pedido online com hora marcada vale também com a loja fechada ou pausada. */
+const agendavel = computed(() => !!online.value?.agendamento && !info.value?.loja.indisponivel)
+const podePedir = computed(() => abertaAgora.value || agendavel.value)
 const tempoPreparo = computed(() => info.value?.loja.tempo_preparo_min ?? null)
 
 const estiloLoja = computed(() => {
@@ -129,7 +132,12 @@ function alternarFiltro(f: Filtro): void {
 }
 
 function podePedirProduto(p: Produto): boolean {
-  return podePedir.value && p.disponivel && !!categoriaDoProduto.value.get(p.id)?.disponivel_agora
+  return (
+    podePedir.value &&
+    p.disponivel &&
+    // Agendando, vale o horário marcado: quem confere é o servidor.
+    (agendavel.value || !!categoriaDoProduto.value.get(p.id)?.disponivel_agora)
+  )
 }
 
 const sugestoesDoAberto = computed(() =>
@@ -694,8 +702,9 @@ onBeforeUnmount(() => {
       </p>
       <p v-else-if="!info.loja.aberta" class="aviso-fechada" role="status">
         A loja está fechada agora<template v-if="info.loja.aviso_dia"> ({{ info.loja.aviso_dia }})</template>.
-        Você pode ver o cardápio, mas os pedidos voltam
-        {{ info.loja.abre_em ? quandoAbre(info.loja.abre_em, cardapio?.loja.fuso) : 'no horário de atendimento' }}.
+        <template v-if="agendavel">Você já pode deixar seu pedido com horário marcado.</template>
+        <template v-else>Você pode ver o cardápio, mas os pedidos voltam
+        {{ info.loja.abre_em ? quandoAbre(info.loja.abre_em, cardapio?.loja.fuso) : 'no horário de atendimento' }}.</template>
       </p>
       <p v-else-if="pausadaAte" class="aviso-fechada" role="status">
         A cozinha está com muitos pedidos. Você pode ver o cardápio e pedir a partir das
@@ -1050,6 +1059,9 @@ onBeforeUnmount(() => {
         :erros-itens="errosItens"
         :pede-nome="!ehMesa"
         :online="online"
+        :token="token"
+        :so-agendado="!abertaAgora"
+        :fuso="cardapio?.loja.fuso"
         @fechar="carrinhoAberto = false"
         @enviar="enviar"
       />
@@ -1083,6 +1095,9 @@ onBeforeUnmount(() => {
             {{ online ? 'A loja vai confirmar seu pedido em instantes.' : 'Um atendente vai confirmar seu pedido em instantes.' }}
           </p>
           <p v-else-if="ehMesa">Já está com a equipe. É só aguardar na mesa<template v-if="tempoPreparo">: costuma levar cerca de {{ tempoPreparo }} min</template>.</p>
+          <p v-else-if="sessao?.entrega?.agendado_para">
+            Pedido marcado para {{ quandoAbre(sessao.entrega.agendado_para, cardapio?.loja.fuso) }}.
+          </p>
           <p v-else-if="sessao?.entrega?.modalidade === 'entrega'">
             Já está com a equipe. Previsão de entrega: cerca de
             {{ online?.tempo_entrega_min }} min.

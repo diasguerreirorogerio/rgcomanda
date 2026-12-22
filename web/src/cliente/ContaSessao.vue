@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Pedidos já enviados neste ponto e o total da conta. */
-import { formatarHora, formatarReais } from '@/shared/formato'
+import { formatarHora, formatarReais, quandoAbre } from '@/shared/formato'
 import { deCentavos, formatarQuantidade, paraCentavos } from './centavos'
 import { STATUS_PEDIDO, type Pedido, type Sessao } from './tipos'
 
@@ -23,6 +23,9 @@ const emit = defineEmits<{ atualizar: []; repetir: [p: Pedido] }>()
         · {{ sessao.entrega.bairro }}
       </template>
       <template v-else>🛍 Retirada no balcão · {{ sessao.entrega.nome }}</template>
+      <template v-if="sessao.entrega.agendado_para">
+        <br />🕒 Marcado para {{ quandoAbre(sessao.entrega.agendado_para, fuso) }}
+      </template>
     </p>
     <ol class="pedidos">
       <li v-for="p in sessao.pedidos" :key="p.id" class="pedido">

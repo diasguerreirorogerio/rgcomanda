@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.erros import ErroApi
 from app.models import Chamado, Loja, Pagamento, Pedido, PedidoItem, PontoAtendimento, Sessao
 from app.models.atendimento import STATUS_SESSAO_ATIVA
-from app.services import estoque
+from app.services import agendamento, estoque
 from app.services.eventos import publicar, registrar
 from app.services.pedido import avisar_pedido
 from app.services.sessao import recalcular_sessao, sessao_ativa_do_ponto
@@ -71,7 +71,10 @@ async def confirmar_pedido(
     itens = [i for i in await _itens(db, pedido) if i.status == "normal"]
     from app.services.pedido import liberar
 
-    liberar(pedido, loja, [i.setor_preparo for i in itens], agora)
+    sessao = await obter_sessao(db, loja.id, pedido.sessao_id)
+    liberar(
+        pedido, loja, [i.setor_preparo for i in itens], agora, agendado=agendamento.agendado(sessao)
+    )
     pedido.confirmado_em = agora
     registrar(
         db,
@@ -82,7 +85,6 @@ async def confirmar_pedido(
         usuario_id=usuario_id,
         dados={"status": pedido.status},
     )
-    sessao = await obter_sessao(db, loja.id, pedido.sessao_id)
     if sessao.garcom_id is None:
         sessao.garcom_id = usuario_id
     await db.commit()

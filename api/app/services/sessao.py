@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erros import ErroApi
 from app.models import Loja, Pedido, PedidoItem, PontoAtendimento, Sessao
-from app.models.atendimento import STATUS_SESSAO_ATIVA
+from app.models.atendimento import PREPARAR_EM, STATUS_SESSAO_ATIVA
 from app.models.loja import CONFIG_PADRAO
 from app.schemas.comum import arredondar
 from app.services import horarios
@@ -169,6 +169,8 @@ async def expirar_sessoes_inativas(db: AsyncSession, loja: Loja, agora: datetime
             tem_pedido_valido,
             Sessao.total > Sessao.total_pago,
             Sessao.alerta_inatividade_em.is_(None),
+            # Pedido agendado não está parado antes da hora marcada.
+            func.coalesce(PREPARAR_EM, limite) <= limite,
         )
         .values(alerta_inatividade_em=agora)
         .execution_options(synchronize_session=False)

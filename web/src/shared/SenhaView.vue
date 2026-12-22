@@ -9,6 +9,7 @@ import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, ErroApi } from './api'
 import { ler } from './armazenamento'
+import AparelhosCard from './AparelhosCard.vue'
 import { useAuth } from './auth'
 import { BRAND } from './brand'
 import RodapeMarca from './components/RodapeMarca.vue'
@@ -161,6 +162,7 @@ async function enviar() {
       </button>
       <RouterLink :to="voltar" class="voltar">Voltar</RouterLink>
     </form>
+    <AparelhosCard v-if="modo === 'trocar'" />
   </main>
   <RodapeMarca />
   </div>

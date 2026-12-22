@@ -4,7 +4,7 @@ import uuid
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +17,7 @@ from app.routers.auth import _gravar_cookie as gravar_cookie_refresh
 from app.schemas.auth import TokenSaida
 from app.services import auth as servico_auth
 from app.services import rede as svc
+from app.services.aparelhos import descrever
 from app.tenancy import Principal, exigir_perfil
 
 router_admin = APIRouter(prefix="/admin/rede", tags=["admin: filiais"])
@@ -52,6 +53,7 @@ async def relatorio_da_rede(
 @router_admin.post("/entrar/{loja_id}", response_model=TokenSaida)
 async def entrar_na_filial(
     loja_id: uuid.UUID,
+    request: Request,
     response: Response,
     ator: Principal = Depends(dono),
     db: AsyncSession = Depends(get_db),
@@ -78,7 +80,13 @@ async def entrar_na_filial(
             "Você não tem acesso de dono nesta loja com o mesmo e-mail.",
             403,
         )
-    saida, refresh = await servico_auth._emitir(db, usuario, alvo, familia=uuid.uuid4())
+    saida, refresh = await servico_auth._emitir(
+        db,
+        usuario,
+        alvo,
+        familia=uuid.uuid4(),
+        aparelho=descrever(request.headers.get("user-agent")),
+    )
     await db.commit()
     gravar_cookie_refresh(response, refresh)
     return saida

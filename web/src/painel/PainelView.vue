@@ -4,12 +4,12 @@
  * alerta de tempo, som em pedido novo, tela cheia, reconexão automática e
  * impressão do pedido (80 mm).
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, ErroApi } from '@/shared/api'
 import { gravar, ler } from '@/shared/armazenamento'
 import { useAuth } from '@/shared/auth'
 import AreaInterna from '@/shared/components/AreaInterna.vue'
-import { formatarHora } from '@/shared/formato'
+import { formatarHora, quandoAbre } from '@/shared/formato'
 import { useTempoReal, type AvisoEquipe } from '@/shared/tempoReal'
 import PausaPedidos from './PausaPedidos.vue'
 import {
@@ -18,8 +18,10 @@ import {
   AVANCO,
   bipe,
   COLUNAS,
+  esperaHora,
   formatarQtd,
   minutosDesde,
+  naFilaDesde,
   NOME_SETOR,
   textoTempo,
   VOLTA,
@@ -49,16 +51,41 @@ const somAtivo = ref(false)
 const impressaoAuto = ref(ler(CHAVE_IMPRESSAO) === '1')
 const CHAVE_RESUMO = 'rgc:painel:a-preparar'
 const verResumo = ref(ler(CHAVE_RESUMO) === '1')
-const resumo = computed(() => aPreparar(pedidos.value))
+const resumo = computed(() => aPreparar(naFila.value))
 const pausadaAte = ref<string | null>(null)
 const filaImpressao: PedidoPainel[] = []
 const vistos = new Set<string>()
 
 const podeEntregar = computed(() => auth.usuario?.perfil !== 'cozinha')
 
-const porColuna = computed(() =>
-  Object.fromEntries(COLUNAS.map((c) => [c.status, pedidos.value.filter((p) => p.status === c.status)])),
+const agendados = computed(() =>
+  pedidos.value
+    .filter((p) => esperaHora(p, agora.value))
+    .sort((a, b) => a.entrega!.preparar_em!.localeCompare(b.entrega!.preparar_em!)),
 )
+const naFila = computed(() => pedidos.value.filter((p) => !esperaHora(p, agora.value)))
+const porColuna = computed(() =>
+  Object.fromEntries(COLUNAS.map((c) => [c.status, naFila.value.filter((p) => p.status === c.status)])),
+)
+
+/** Chegou a hora de um agendado: destaca, toca e imprime como um pedido novo. */
+watch(
+  () => new Set(agendados.value.map((p) => p.id)),
+  (agoraEsperam, antes) => {
+    for (const p of naFila.value) {
+      if (!antes.has(p.id) || agoraEsperam.has(p.id) || p.status !== 'recebido') continue
+      destacar(p)
+      if (somAtivo.value && audio) bipe(audio)
+      void imprimirFila()
+    }
+  },
+)
+
+function destacar(p: PedidoPainel): void {
+  novos.value.add(p.id)
+  setTimeout(() => novos.value.delete(p.id), 8000)
+  if (impressaoAuto.value) filaImpressao.push(p)
+}
 
 async function carregar(): Promise<void> {
   try {
@@ -66,11 +93,8 @@ async function carregar(): Promise<void> {
     const r = await api<RespostaPainel>(`/painel/pedidos${q}`)
     const primeira = vistos.size === 0 && carregando.value
     for (const p of r.pedidos) {
-      if (!vistos.has(p.id) && !primeira && p.status === 'recebido') {
-        novos.value.add(p.id)
-        setTimeout(() => novos.value.delete(p.id), 8000)
-        if (impressaoAuto.value) filaImpressao.push(p)
-      }
+      const novo = !vistos.has(p.id) && !primeira && p.status === 'recebido'
+      if (novo && !esperaHora(p, Date.now())) destacar(p)
       vistos.add(p.id)
     }
     pedidos.value = r.pedidos
@@ -280,6 +304,22 @@ onBeforeUnmount(() => {
         </ul>
       </section>
 
+      <section v-if="agendados.length" class="resumo agendados" aria-labelledby="t-agendados">
+        <h2 id="t-agendados">🕒 Agendados <span class="contagem">{{ agendados.length }}</span></h2>
+        <ul>
+          <li v-for="p in agendados" :key="p.id">
+            <strong>#{{ String(p.numero).padStart(3, '0') }} · {{ quandoAbre(p.entrega!.agendado_para!) }}</strong>
+            <span>
+              {{ p.itens.map((i) => `${formatarQtd(i)} ${i.nome}`).join(', ') }}
+            </span>
+            <span class="quando">Entra na fila {{ quandoAbre(p.entrega!.preparar_em!) }}</span>
+            <button type="button" :disabled="ocupado.has(p.id)" @click="mudar(p, 'em_preparo')">
+              Começar agora
+            </button>
+          </li>
+        </ul>
+      </section>
+
       <div class="colunas">
         <section v-for="c in COLUNAS" :key="c.status" class="coluna" :aria-labelledby="`col-${c.status}`">
           <h2 :id="`col-${c.status}`">
@@ -298,12 +338,13 @@ onBeforeUnmount(() => {
               <span class="numero">#{{ String(p.numero).padStart(3, '0') }}</span>
             </header>
             <p class="tempo">
-              <span>{{ formatarHora(p.criado_em) }} · {{ textoTempo(minutosDesde(p.criado_em, agora)) }}</span>
+              <span>{{ formatarHora(p.criado_em) }} · {{ textoTempo(minutosDesde(naFilaDesde(p), agora)) }}</span>
               <strong v-if="alerta(p) !== 'normal'" class="selo">⏱ {{ ROTULO_ALERTA[alerta(p)] }}</strong>
             </p>
             <p v-if="p.entrega" class="cliente">
               {{ p.entrega.modalidade === 'entrega' ? '🛵 Entrega' : '🛍 Retirada' }}
               <template v-if="p.entrega.bairro"> · {{ p.entrega.bairro }}</template>
+              <strong v-if="p.entrega.agendado_para"> · 🕒 {{ quandoAbre(p.entrega.agendado_para) }}</strong>
             </p>
             <p v-if="p.nome_cliente" class="cliente">{{ p.nome_cliente }}</p>
             <ul class="itens">
@@ -374,6 +415,7 @@ onBeforeUnmount(() => {
         <p>Pedido #{{ String(imprimindo.numero).padStart(3, '0') }} · {{ formatarHora(imprimindo.criado_em) }}</p>
         <p v-if="imprimindo.entrega" class="i-grande">
           {{ imprimindo.entrega.modalidade === 'entrega' ? 'ENTREGA' : 'RETIRADA' }}
+          <template v-if="imprimindo.entrega.agendado_para">{{ quandoAbre(imprimindo.entrega.agendado_para) }}</template>
         </p>
         <p v-if="imprimindo.nome_cliente">{{ imprimindo.nome_cliente }}</p>
         <hr />
@@ -581,6 +623,9 @@ onBeforeUnmount(() => {
   border-radius: 6px;
   padding: 0.125rem 0.375rem;
   margin-top: 0.125rem;
+}
+.quando {
+  color: var(--cor-texto-suave);
 }
 .obs.pedido {
   margin: 0 0 0.5rem;

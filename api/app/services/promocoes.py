@@ -229,6 +229,18 @@ async def contar_uso(db: AsyncSession, sessao: Sessao) -> None:
     )
 
 
+async def desfazer_uso(db: AsyncSession, sessao: Sessao) -> None:
+    """Conta reaberta: o cupom volta a contar só quando ela fechar de novo."""
+    if sessao.cupom_id is None or sessao.cupom_desconto <= 0:
+        return
+    await db.execute(
+        update(Cupom)
+        .where(Cupom.loja_id == sessao.loja_id, Cupom.id == sessao.cupom_id, Cupom.usos > 0)
+        .values(usos=Cupom.usos - 1)
+        .execution_options(synchronize_session=False)
+    )
+
+
 async def aplicar_cupom_na_conta(
     db: AsyncSession,
     *,

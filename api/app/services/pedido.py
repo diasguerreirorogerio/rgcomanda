@@ -89,7 +89,11 @@ def validar_idempotency_key(chave: str | None) -> str:
 
 
 async def _validar_itens(
-    db: AsyncSession, loja: Loja, entrada: PedidoEntrada, agora_utc: datetime
+    db: AsyncSession,
+    loja: Loja,
+    entrada: PedidoEntrada,
+    agora_utc: datetime,
+    servir_em: datetime,
 ) -> list[_ItemValidado]:
     produto_ids = {i.produto_id for i in entrada.itens}
     produtos = {
@@ -136,7 +140,7 @@ async def _validar_itens(
         )
     }
 
-    agora_loja = agora_utc.astimezone(ZoneInfo(loja.fuso))
+    servir_loja = servir_em.astimezone(ZoneInfo(loja.fuso))
     promos = await promocoes_ativas(db, loja.id)
     partes_combo = await combos.componentes(db, loja.id, produto_ids)
     validados: list[_ItemValidado] = []
@@ -164,7 +168,7 @@ async def _validar_itens(
         if not produto.disponivel:
             erro(indice, produto.id, "produto_indisponivel", f"{produto.nome} está esgotado.")
             continue
-        if not dentro_do_horario(categoria.horario_disponivel, agora_loja):
+        if not dentro_do_horario(categoria.horario_disponivel, servir_loja):
             h = categoria.horario_disponivel or {}
             erro(
                 indice,
@@ -359,13 +363,16 @@ async def _proximo_numero(db: AsyncSession, loja: Loja, agora_utc: datetime):  #
     return data_ref, (await db.execute(stmt)).scalar_one()
 
 
-def liberar(pedido: Pedido, loja: Loja, setores: list[str], agora: datetime) -> None:
+def liberar(
+    pedido: Pedido, loja: Loja, setores: list[str], agora: datetime, *, agendado: bool = False
+) -> None:
     """Status de um pedido que vai para a produção.
 
     Sem nada a preparar (ex.: bebida em lata) ele pula a cozinha: fica
     "pronto" para o salão levar, ou já "entregue" se a loja ligou
-    `sem_preparo_ja_entregue` (balcão em que o item sai na hora)."""
-    if setores and all(s == "nenhum" for s in setores):
+    `sem_preparo_ja_entregue` (balcão em que o item sai na hora). Pedido
+    agendado não fica pronto antes da hora: espera como recebido."""
+    if not agendado and setores and all(s == "nenhum" for s in setores):
         if config_da_loja(loja).get("sem_preparo_ja_entregue"):
             pedido.status = "entregue"
             pedido.pronto_em = pedido.entregue_em = agora
@@ -454,7 +461,10 @@ async def criar_pedido(
     if existente is not None:
         return await _devolver_existente(db, existente, ponto)
 
-    itens = await _validar_itens(db, loja, entrada, agora_utc)
+    marcado = entrada.entrega.agendado_para if entrada.entrega else None
+    # Item com horário (ex.: café da manhã): vale a hora marcada, não a de agora.
+    servir_em = marcado if ponto.tipo == "online" and marcado else agora_utc
+    itens = await _validar_itens(db, loja, entrada, agora_utc, servir_em)
     entrega, taxa_entrega = None, None
     if ponto.tipo == "online" and origem == "online":
         entrega, taxa_entrega = validar_entrega(
