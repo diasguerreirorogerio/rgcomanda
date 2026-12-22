@@ -1,6 +1,9 @@
 # RG Comanda: ambiente completo (api, worker, web, postgres, redis).
 # Uso: cp .env.example .env && docker compose up --build
 # Front em http://localhost:8080, API em http://localhost:8080/api (docs em /api/docs).
+# Na VPS, atualize com `sudo scripts/atualizar.sh`: ele passa a versão (commit)
+# em RGCOMANDA_VERSAO, o que força refazer as imagens e permite conferir o que
+# ficou no ar (/version.json e /api/health).
 
 x-api-env: &api-env
   env_file: .env
@@ -38,7 +41,10 @@ services:
     restart: unless-stopped
 
   api:
-    build: ./api
+    build: &api-build
+      context: ./api
+      args:
+        VERSAO: ${RGCOMANDA_VERSAO:-dev}
     <<: *api-env
     volumes:
       - uploads:/data/uploads
@@ -53,7 +59,7 @@ services:
     restart: unless-stopped
 
   worker:
-    build: ./api
+    build: *api-build
     <<: *api-env
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-rgcomanda}:${POSTGRES_PASSWORD:-rgcomanda}@postgres:5432/${POSTGRES_DB:-rgcomanda}
@@ -65,7 +71,10 @@ services:
     restart: unless-stopped
 
   web:
-    build: ./web
+    build:
+      context: ./web
+      args:
+        VERSAO: ${RGCOMANDA_VERSAO:-dev}
     ports:
       - "${WEB_PORT:-8080}:80"
     depends_on:

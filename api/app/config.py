@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     app_env: Literal["dev", "test", "prod"] = "dev"
+    # Commit da build (vem da imagem Docker, ver scripts/atualizar.sh).
+    app_versao: str = "dev"
     product_name: str = PRODUCT_NAME
     company_name: str = COMPANY_NAME
     public_base_url: str = "http://localhost:5173"

@@ -50,3 +50,39 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+
+  # Constrói a imagem do web como a VPS faz e confere o que o Nginx serve:
+  # a versão nova em /version.json mesmo reaproveitando o cache, e os
+  # cabeçalhos que impedem o navegador de guardar a tela antiga.
+  imagem-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build e conferência da versão e do cache
+        run: |
+          set -euo pipefail
+          conferir() {
+            local versao="$1"
+            docker build -q --build-arg VERSAO="$versao" -t rgcomanda-web web >/dev/null
+            docker rm -f web >/dev/null 2>&1 || true
+            # nginx.conf aponta /api para o host "api": aqui ele só precisa existir.
+            docker run -d --name web --add-host api:127.0.0.1 -p 8080:80 rgcomanda-web >/dev/null
+            for _ in $(seq 30); do curl -fs localhost:8080/version.json >/dev/null && break; sleep 1; done
+            curl -fsS localhost:8080/version.json | tee /dev/stderr | grep -q "\"versao\":\"$versao\""
+            docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' rgcomanda-web | grep -qx "$versao"
+          }
+          cabecalho() { curl -fsSI "localhost:8080$1" | tr -d '\r' | grep -i '^cache-control:' | grep -qi "$2"; }
+
+          conferir "${GITHUB_SHA::7}"
+          cabecalho / 'no-cache'
+          cabecalho /index.html 'no-cache'
+          cabecalho /atendente 'no-cache'
+          cabecalho /sw.js 'no-cache'
+          cabecalho /manifest.webmanifest 'no-cache'
+          cabecalho /version.json 'no-store'
+          asset="$(curl -fsS localhost:8080/ | grep -o '/assets/[^"]*\.js' | head -n1)"
+          cabecalho "$asset" 'immutable'
+
+          # Segunda build com outra versão, com o cache da primeira: a versão
+          # servida tem que ser a nova (é o que travou a VPS no PR #18).
+          conferir "outra-versao"

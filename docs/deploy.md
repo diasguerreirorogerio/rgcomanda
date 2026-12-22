@@ -231,12 +231,36 @@ Para sair do `sslip.io` e usar, por exemplo, `app.rgcomanda.com.br`:
 
 ```bash
 cd /opt/rgcomanda
-sudo scripts/backup.sh
-sudo git pull
-sudo docker compose up -d --build
+sudo scripts/atualizar.sh
 ```
 
-As migrations do banco rodam sozinhas quando a API sobe.
+O script faz tudo em ordem e para com uma mensagem clara se algo der errado:
+
+1. confere que o modo produção está ligado (`COMPOSE_FILE` no `.env`) e que
+   ninguém alterou arquivos do projeto na VPS;
+2. faz o backup (`scripts/backup.sh`);
+3. baixa o código novo (`git pull`);
+4. reconstrói a API, o worker e a tela marcando a versão (o commit) nas
+   imagens. Como a versão muda a cada atualização, a tela é sempre refeita e
+   não sai do cache de uma build antiga;
+5. sobe tudo (as migrations do banco rodam sozinhas quando a API sobe);
+6. confere a versão que está no ar na tela (`/version.json`), na API
+   (`/api/health`) e no worker. Se alguma continuar antiga, reconstrói sem
+   cache e confere de novo.
+
+No fim aparece `Pronto: versão abc1234 no ar.`. A mesma versão aparece no
+rodapé das telas internas (admin, caixa, atendente), então dá para conferir no
+próprio celular. O app aberto no celular ou no computador procura a versão nova
+sozinho ao voltar para ele e recarrega.
+
+Para ver a versão no ar a qualquer momento:
+
+```bash
+curl https://SEU-DOMINIO/version.json
+```
+
+> Não atualize só com `docker compose up -d --build`: funciona, mas não marca
+> a versão nem confere se a tela nova ficou no ar.
 
 ## 9. Pix com a Efí
 
@@ -254,6 +278,8 @@ Mesmo sem webhook, um job confere as cobranças pendentes a cada 2 minutos.
 
 | O quê | Comando |
 |---|---|
+| Atualizar | `sudo scripts/atualizar.sh` |
+| Versão no ar | `curl https://SEU-DOMINIO/version.json` |
 | Ver estado dos serviços | `sudo docker compose ps` |
 | Logs da API | `sudo docker compose logs -f --tail 100 api` |
 | Reiniciar tudo | `sudo docker compose restart` |
