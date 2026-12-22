@@ -1,11 +1,22 @@
 <script setup lang="ts">
-/** Pede o motivo de um cancelamento (obrigatório, regra 6.2). */
+/** Pede o motivo de um cancelamento ou cortesia (obrigatório, regra 6.2). */
 import { computed, nextTick, onMounted, ref } from 'vue'
 
-defineProps<{ titulo: string; texto?: string; acao: string; ocupado: boolean }>()
+withDefaults(
+  defineProps<{
+    titulo: string
+    texto?: string
+    acao: string
+    ocupado: boolean
+    sugestoes?: string[]
+  }>(),
+  {
+    texto: undefined,
+    sugestoes: () => ['Cliente desistiu', 'Lançado errado', 'Produto acabou', 'Pedido falso'],
+  },
+)
 const emit = defineEmits<{ cancelar: []; confirmar: [motivo: string] }>()
 
-const SUGESTOES = ['Cliente desistiu', 'Lançado errado', 'Produto acabou', 'Pedido falso']
 const motivo = ref('')
 const campo = ref<HTMLTextAreaElement | null>(null)
 const valido = computed(() => motivo.value.trim().length >= 3)
@@ -23,7 +34,7 @@ onMounted(() => nextTick(() => campo.value?.focus()))
       <h2>{{ titulo }}</h2>
       <p v-if="texto">{{ texto }}</p>
       <div class="sugestoes">
-        <button v-for="s in SUGESTOES" :key="s" type="button" @click="motivo = s">{{ s }}</button>
+        <button v-for="s in sugestoes" :key="s" type="button" @click="motivo = s">{{ s }}</button>
       </div>
       <label>
         Motivo

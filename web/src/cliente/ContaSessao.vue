@@ -39,7 +39,7 @@ const emit = defineEmits<{ atualizar: []; repetir: [p: Pedido] }>()
             {{ formatarQuantidade(i.quantidade, i.unidade) }}× {{ i.nome }}
             <small v-if="i.adicionais.length">({{ i.adicionais.map((a) => a.nome).join(', ') }})</small>
             <small v-if="i.observacao">· {{ i.observacao }}</small>
-            <span class="valor">{{ i.rodizio && Number(i.total) === 0 ? 'Rodízio' : formatarReais(i.total) }}</span>
+            <span class="valor">{{ i.cortesia ? 'Cortesia' : i.rodizio && Number(i.total) === 0 ? 'Rodízio' : formatarReais(i.total) }}</span>
           </li>
         </ul>
         <button

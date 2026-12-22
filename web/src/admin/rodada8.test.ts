@@ -60,7 +60,7 @@ describe('passar itens para outra mesa', () => {
     await w.get('select').setValue('m2')
     expect(w.get('button').text()).toBe('Passar 1 item')
     await w.get('form').trigger('submit')
-    expect(w.emitted('mover')).toEqual([['m2', ['b']]])
+    expect(w.emitted('mover')).toEqual([['m2', ['b'], {}]])
   })
 })
 

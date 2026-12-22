@@ -416,6 +416,7 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
                   {{ qtd(i.quantidade, i.unidade) }} {{ i.nome }}
                   <small v-if="i.adicionais.length"> + {{ i.adicionais.map((a) => a.nome).join(', ') }}</small>
                   <small v-if="i.status === 'cancelado'"> (cancelado)</small>
+                  <small v-else-if="i.cortesia"> (cortesia)</small>
                 </td>
                 <td class="num">{{ formatarReais(i.total) }}</td>
               </tr>
@@ -776,7 +777,7 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
         <p v-if="conta.nome_cliente">{{ conta.nome_cliente }}</p>
         <hr />
         <p v-for="i in itens" :key="i.id" class="i-linha">
-          <span>{{ qtd(i.quantidade, i.unidade) }} {{ i.nome }}</span><span>{{ formatarReais(i.total) }}</span>
+          <span>{{ qtd(i.quantidade, i.unidade) }} {{ i.nome }}</span><span>{{ i.cortesia ? 'Cortesia' : formatarReais(i.total) }}</span>
         </p>
         <hr />
         <p class="i-linha"><span>Subtotal</span><span>{{ formatarReais(conta.subtotal) }}</span></p>

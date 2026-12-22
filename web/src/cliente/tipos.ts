@@ -63,6 +63,8 @@ export interface ItemPedido {
   motivo_cancelamento?: string | null
   /** Incluso no rodízio da mesa (sai a R$ 0). */
   rodizio?: boolean
+  /** Cortesia da casa (sai a R$ 0). */
+  cortesia?: boolean
 }
 
 export interface Pedido {

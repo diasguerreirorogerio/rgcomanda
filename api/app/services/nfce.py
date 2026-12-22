@@ -116,6 +116,8 @@ async def _itens(db: AsyncSession, sessao: Sessao) -> list[tuple[PedidoItem, Pro
             Pedido.sessao_id == sessao.id,
             Pedido.status != "cancelado",
             PedidoItem.status == "normal",
+            # Cortesia não é venda: fica fora da nota (item a zero é recusado).
+            PedidoItem.cortesia_valor.is_(None),
         )
         .order_by(Pedido.criado_em, PedidoItem.criado_em)
     )

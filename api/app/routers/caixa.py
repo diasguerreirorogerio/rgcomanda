@@ -4,7 +4,7 @@ taxa, desconto e fechamento (regra 6.3)."""
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field, field_validator
@@ -164,6 +164,10 @@ async def abrir_turno(
 
 class FecharTurno(BaseModel):
     valor_contado: Dinheiro
+    # Contagem por nota e moeda: {"50.00": 3, "0.25": 8}. Opcional.
+    cedulas: dict[Decimal, Annotated[int, Field(ge=0, le=9999)]] | None = Field(
+        default=None, max_length=20
+    )
 
 
 @router.post("/turnos/{turno_id}/fechar")
@@ -178,6 +182,7 @@ async def fechar_turno(
         loja_id=ator.loja_id,
         turno_id=turno_id,
         valor_contado=entrada.valor_contado,
+        cedulas=entrada.cedulas,
         usuario_id=ator.usuario_id,
         fecha_de_outros=ator.perfil in no_minimo("gerente"),
     )
