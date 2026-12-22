@@ -4,6 +4,7 @@ import { onMounted, ref } from 'vue'
 import { api, ErroApi } from '@/shared/api'
 import { formatarDataHora, formatarReais } from '@/shared/formato'
 import AniversarioCard from './AniversarioCard.vue'
+import { baixarCsv } from './gestao/util'
 
 interface Config {
   ativo: boolean
@@ -19,6 +20,18 @@ interface Cliente {
   saldo: string
   consentido_em: string
   ultimo_credito_em: string | null
+  visitas: number
+  gasto: string
+  ultima_visita_em: string | null
+}
+type Filtro = 'todos' | 'frequentes' | 'sumidos'
+const FILTROS: Record<Filtro, { rotulo: string; ajuda: string }> = {
+  todos: { rotulo: 'Todos', ajuda: '' },
+  frequentes: { rotulo: 'Frequentes', ajuda: '3 visitas ou mais nos últimos 90 dias.' },
+  sumidos: {
+    rotulo: 'Sumidos',
+    ajuda: 'Já vieram 2 vezes ou mais e não voltam há 30 dias. Quem mais gastou aparece primeiro.',
+  },
 }
 
 const cfg = ref<Config | null>(null)
@@ -39,10 +52,28 @@ function telefone(t: string): string {
   return t.length === 11 ? `(${t.slice(0, 2)}) ${t.slice(2, 7)}-${t.slice(7)}` : t
 }
 
+const filtro = ref<Filtro>('todos')
+function consulta(): string {
+  const q = new URLSearchParams()
+  if (busca.value.trim()) q.set('busca', busca.value.trim())
+  if (filtro.value !== 'todos') q.set('filtro', filtro.value)
+  return q.size ? `?${q}` : ''
+}
+function filtrar(f: Filtro): void {
+  filtro.value = f
+  void carregarClientes()
+}
+async function exportar(): Promise<void> {
+  try {
+    await baixarCsv(`/admin/fidelidade/clientes.csv${consulta()}`, `clientes-${filtro.value}.csv`)
+  } catch (e) {
+    erro.value = msg(e)
+  }
+}
+
 async function carregarClientes(): Promise<void> {
   try {
-    const q = busca.value.trim() ? `?busca=${encodeURIComponent(busca.value.trim())}` : ''
-    clientes.value = await api<Cliente[]>(`/admin/fidelidade/clientes${q}`)
+    clientes.value = await api<Cliente[]>(`/admin/fidelidade/clientes${consulta()}`)
   } catch (e) {
     erro.value = msg(e)
   }
@@ -149,15 +180,33 @@ onMounted(carregar)
         aria-label="Buscar cliente"
       />
       <button type="submit">Buscar</button>
+      <button type="button" :disabled="!clientes.length" @click="exportar">Baixar CSV</button>
     </form>
-    <p v-if="!clientes.length" class="dica">Nenhum cliente cadastrado.</p>
+    <div class="filtros" role="group" aria-label="Filtrar clientes">
+      <button
+        v-for="(f, k) in FILTROS"
+        :key="k"
+        type="button"
+        :aria-pressed="filtro === k"
+        :class="{ primario: filtro === k }"
+        @click="filtrar(k)"
+      >
+        {{ f.rotulo }}
+      </button>
+    </div>
+    <p v-if="FILTROS[filtro].ajuda" class="dica">{{ FILTROS[filtro].ajuda }}</p>
+    <p v-if="!clientes.length" class="dica">
+      {{ filtro === 'todos' ? 'Nenhum cliente cadastrado.' : 'Nenhum cliente neste filtro.' }}
+    </p>
     <table v-else class="tabela">
       <thead>
         <tr>
           <th>Celular</th>
           <th>Nome</th>
           <th>Saldo</th>
-          <th>Última compra</th>
+          <th>Visitas</th>
+          <th>Total gasto</th>
+          <th>Última visita</th>
           <th><span class="sr">Ações</span></th>
         </tr>
       </thead>
@@ -166,7 +215,9 @@ onMounted(carregar)
           <td>{{ telefone(c.telefone) }}</td>
           <td>{{ c.nome ?? '—' }}</td>
           <td>{{ formatarReais(c.saldo) }}</td>
-          <td>{{ c.ultimo_credito_em ? formatarDataHora(c.ultimo_credito_em) : '—' }}</td>
+          <td>{{ c.visitas }}</td>
+          <td>{{ formatarReais(c.gasto) }}</td>
+          <td>{{ c.ultima_visita_em ? formatarDataHora(c.ultima_visita_em) : '—' }}</td>
           <td>
             <button type="button" @click="excluir(c)">Apagar cadastro</button>
           </td>
@@ -207,6 +258,11 @@ label {
   display: flex;
   gap: 0.5rem;
   margin: 0.5rem 0 1rem;
+}
+.filtros {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
 }
 .tabela {
   width: 100%;

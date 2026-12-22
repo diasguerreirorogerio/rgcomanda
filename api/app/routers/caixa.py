@@ -677,6 +677,24 @@ async def fechar_sessao(
     return await _conta(db, sessao)
 
 
+@router.post("/sessoes/{sessao_id}/reabrir")
+async def reabrir_sessao(
+    sessao_id: uuid.UUID,
+    entrada: Estorno,
+    ator: Principal = Depends(gerente),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    """Conta fechada por engano (gerente, com motivo)."""
+    sessao = await svc.reabrir_sessao(
+        db,
+        loja=await _loja(db, ator),
+        sessao_id=sessao_id,
+        motivo=entrada.motivo,
+        usuario_id=ator.usuario_id,
+    )
+    return await _conta(db, sessao)
+
+
 @router.post("/sessoes/{sessao_id}/nfce")
 async def emitir_nfce(
     sessao_id: uuid.UUID, ator: Principal = Depends(operador), db: AsyncSession = Depends(db_loja)

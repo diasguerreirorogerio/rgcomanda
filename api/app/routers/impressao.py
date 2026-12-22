@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, delete, select
+from sqlalchemy import and_, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,6 +31,7 @@ from app.models import (
     PontoAtendimento,
     Sessao,
 )
+from app.models.atendimento import PREPARAR_EM
 from app.perfis import AREAS
 from app.ratelimit import limitar
 from app.tenancy import Principal, ativar_loja, db_loja, exigir_perfil
@@ -211,6 +212,13 @@ async def _agente(
     return impressora, loja, db
 
 
+def _entrega(entrega: dict[str, Any] | None, fuso: ZoneInfo) -> dict[str, Any] | None:
+    if not entrega or not entrega.get("agendado_para"):
+        return entrega
+    hora = datetime.fromisoformat(entrega["agendado_para"]).astimezone(fuso)
+    return {**entrega, "agendado_texto": hora.strftime("%d/%m %H:%M")}
+
+
 class Confirmacao(BaseModel):
     pedidos: list[uuid.UUID] = Field(max_length=200)
     agente: dict[str, str] | None = None
@@ -243,7 +251,9 @@ async def pendentes(
             .where(
                 Pedido.loja_id == loja.id,
                 Pedido.status.in_(EM_PRODUCAO),
-                Pedido.atualizado_em >= corte,
+                # Agendado só sai no papel na hora de preparar.
+                func.coalesce(PREPARAR_EM, agora) <= agora,
+                func.greatest(Pedido.atualizado_em, PREPARAR_EM) >= corte,
                 Pedido.id.not_in(ja),
             )
             .order_by(Pedido.criado_em)
@@ -280,7 +290,7 @@ async def pendentes(
                 "tipo_ponto": ponto.tipo,
                 "origem": p.origem,
                 "nome_cliente": s.nome_cliente,
-                "entrega": s.entrega,
+                "entrega": _entrega(s.entrega, fuso),
                 "observacao": p.observacao,
                 "itens": [
                     {

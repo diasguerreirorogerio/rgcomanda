@@ -96,9 +96,11 @@ describe('telas de senha', () => {
       perfil: 'caixa',
       loja: null,
     }
-    const fetch = vi
-      .fn()
-      .mockResolvedValue(resposta({ access_token: 'novo', expira_em: '', usuario }))
+    const fetch = vi.fn(async (url: string, _init?: RequestInit) =>
+      resposta(
+        url === '/api/auth/aparelhos' ? [] : { access_token: 'novo', expira_em: '', usuario },
+      ),
+    )
     vi.stubGlobal('fetch', fetch)
     const auth = useAuth()
     auth.token = 'velho'
@@ -109,9 +111,8 @@ describe('telas de senha', () => {
     await w.get('input[name=confirmar]').setValue('senha-nova-1')
     await w.get('form').trigger('submit')
     await flushPromises()
-    const [url, init] = fetch.mock.calls[0]
-    expect(url).toBe('/api/auth/senha')
-    expect(JSON.parse(init.body)).toEqual({
+    const [, init] = fetch.mock.calls.find(([url]) => url === '/api/auth/senha')!
+    expect(JSON.parse(init!.body as string)).toEqual({
       senha_atual: 'senha-velha',
       nova_senha: 'senha-nova-1',
     })

@@ -32,6 +32,8 @@ export interface Mesa {
   id: string
   tipo: 'mesa' | 'balcao' | 'totem' | 'online'
   identificador: string
+  /** Parte da casa ("Varanda"); vazio = sem ambiente. */
+  ambiente?: string | null
   situacao: Situacao
   sessoes: SessaoResumo[]
   reserva?: { id: string; nome: string; pessoas: number; inicio: string; status: string } | null

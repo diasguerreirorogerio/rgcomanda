@@ -36,7 +36,13 @@ def _agora() -> datetime:
     return datetime.now(UTC)
 
 
-async def _emitir(db: AsyncSession, usuario: Usuario, loja: Loja | None, familia: uuid.UUID):
+async def _emitir(
+    db: AsyncSession,
+    usuario: Usuario,
+    loja: Loja | None,
+    familia: uuid.UUID,
+    aparelho: str | None = None,
+):
     """Cria access token + novo refresh token na família informada."""
     access, expira = criar_access_token(usuario.id, usuario.loja_id, usuario.perfil)
     refresh, refresh_hash = gerar_refresh_token()
@@ -46,6 +52,7 @@ async def _emitir(db: AsyncSession, usuario: Usuario, loja: Loja | None, familia
             familia=familia,
             token_hash=refresh_hash,
             expira_em=_agora() + timedelta(days=get_settings().jwt_refresh_dias),
+            aparelho=aparelho,
         )
     )
     saida = TokenSaida(
@@ -71,7 +78,11 @@ class Desafio2fa:
 
 
 async def login(
-    db: AsyncSession, loja_slug: str | None, email: str, senha: str
+    db: AsyncSession,
+    loja_slug: str | None,
+    email: str,
+    senha: str,
+    aparelho: str | None = None,
 ) -> tuple[TokenSaida, str] | Desafio2fa:
     email = email.strip().lower()
     loja: Loja | None = None
@@ -108,12 +119,14 @@ async def login(
         return Desafio2fa(token, _agora() + timedelta(seconds=dois_fatores.DESAFIO_S))
 
     usuario.ultimo_login = _agora()
-    saida, refresh = await _emitir(db, usuario, loja, familia=uuid.uuid4())
+    saida, refresh = await _emitir(db, usuario, loja, familia=uuid.uuid4(), aparelho=aparelho)
     await db.commit()
     return saida, refresh
 
 
-async def concluir_2fa(db: AsyncSession, desafio: str, codigo: str) -> tuple[TokenSaida, str]:
+async def concluir_2fa(
+    db: AsyncSession, desafio: str, codigo: str, aparelho: str | None = None
+) -> tuple[TokenSaida, str]:
     """Segunda etapa do login: o código do app (ou um de recuperação)."""
     dados = await dois_fatores.ler_desafio(desafio)
     linha = (
@@ -138,7 +151,7 @@ async def concluir_2fa(db: AsyncSession, desafio: str, codigo: str) -> tuple[Tok
         raise
     await dois_fatores.encerrar_desafio(desafio)
     usuario.ultimo_login = _agora()
-    saida, refresh = await _emitir(db, usuario, loja, familia=uuid.uuid4())
+    saida, refresh = await _emitir(db, usuario, loja, familia=uuid.uuid4(), aparelho=aparelho)
     await db.commit()
     return saida, refresh
 
@@ -178,7 +191,7 @@ async def renovar(db: AsyncSession, refresh: str | None) -> tuple[TokenSaida, st
         raise _SESSAO_EXPIRADA
 
     atual.usado_em = _agora()
-    saida, novo = await _emitir(db, usuario, loja, familia=atual.familia)
+    saida, novo = await _emitir(db, usuario, loja, familia=atual.familia, aparelho=atual.aparelho)
     await db.commit()
     return saida, novo
 
@@ -240,7 +253,11 @@ async def _buscar_usuario(
 
 
 async def trocar_senha(
-    db: AsyncSession, usuario_id: uuid.UUID, atual: str, nova: str
+    db: AsyncSession,
+    usuario_id: uuid.UUID,
+    atual: str,
+    nova: str,
+    aparelho: str | None = None,
 ) -> tuple[TokenSaida, str]:
     """O próprio usuário troca a senha. Derruba as outras sessões abertas e
     devolve uma sessão nova para este aparelho continuar logado."""
@@ -261,7 +278,7 @@ async def trocar_senha(
     _recusar_exemplo(nova)
     usuario.senha_hash = hash_senha(nova)
     await revogar_sessoes_do_usuario(db, usuario.id)
-    saida, refresh = await _emitir(db, usuario, loja, familia=uuid.uuid4())
+    saida, refresh = await _emitir(db, usuario, loja, familia=uuid.uuid4(), aparelho=aparelho)
     await db.commit()
     return saida, refresh
 

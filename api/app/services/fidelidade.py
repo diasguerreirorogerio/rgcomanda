@@ -219,6 +219,29 @@ async def _pagar_indicacao(db: AsyncSession, loja: Loja, sessao: Sessao) -> Deci
     return bonus
 
 
+async def desfazer_credito(db: AsyncSession, loja: Loja, sessao: Sessao) -> None:
+    """Conta reaberta: tira o cashback ganho nela. Um novo fechamento credita de novo."""
+    credito = await db.scalar(
+        select(MovimentoFidelidade).where(
+            MovimentoFidelidade.loja_id == loja.id,
+            MovimentoFidelidade.sessao_id == sessao.id,
+            MovimentoFidelidade.tipo == "credito",
+        )
+    )
+    if credito is None:
+        return
+    c = await _cliente(db, loja.id, credito.cliente_id, travar=True)
+    if c is not None:
+        if c.saldo < credito.valor:
+            raise ErroApi(
+                "cashback_usado",
+                "O cliente já usou o cashback desta conta. Lance a diferença em uma conta nova.",
+                409,
+            )
+        db.add(_mov(c, "estorno", -credito.valor, sessao.id))
+    credito.sessao_id = None  # libera o crédito único por conta
+
+
 async def creditar(db: AsyncSession, loja: Loja, sessao: Sessao) -> Decimal:
     """No fechamento da conta. Uma vez por conta (índice único)."""
     if not sessao.cliente_fidelidade_id or not ativa(loja):

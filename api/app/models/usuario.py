@@ -75,6 +75,8 @@ class RefreshToken(IdMixin, Base):
     expira_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     usado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revogado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Navegador e sistema do login ("Chrome · Android"), para a lista de aparelhos.
+    aparelho: Mapped[str | None] = mapped_column(String(60))
 
 
 class SenhaReset(IdMixin, Base):

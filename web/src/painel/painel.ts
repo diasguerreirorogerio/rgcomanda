@@ -18,13 +18,31 @@ export interface PedidoPainel {
   ponto: { tipo: string; identificador: string }
   nome_cliente: string | null
   /** Pedido online: entrega ou retirada (a cozinha só vê o bairro). */
-  entrega?: { modalidade: 'entrega' | 'retirada'; bairro: string | null } | null
+  entrega?: {
+    modalidade: 'entrega' | 'retirada'
+    bairro: string | null
+    /** Pedido com hora marcada: entra na fila em `preparar_em`. */
+    agendado_para?: string | null
+    preparar_em?: string | null
+  } | null
   observacao: string | null
   criado_em: string
   preparo_em: string | null
   pronto_em: string | null
   setores: string[]
   itens: ItemPainel[]
+}
+
+/** Agendado que ainda não chegou na hora de preparar (e ninguém começou). */
+export function esperaHora(p: PedidoPainel, agora: number): boolean {
+  const em = p.entrega?.preparar_em
+  return p.status === 'recebido' && !!em && new Date(em).getTime() > agora
+}
+
+/** Desde quando o pedido está na fila: o agendado só conta da hora de preparar. */
+export function naFilaDesde(p: PedidoPainel): string {
+  const em = p.entrega?.preparar_em
+  return em && new Date(em).getTime() > new Date(p.criado_em).getTime() ? em : p.criado_em
 }
 
 export interface RespostaPainel {
@@ -110,7 +128,7 @@ export function alertaDoPedido(
   vermelhoMin: number,
 ): Alerta {
   if (p.status === 'pronto') return 'normal'
-  const min = minutosDesde(p.criado_em, agora)
+  const min = minutosDesde(naFilaDesde(p), agora)
   if (min >= vermelhoMin) return 'atrasado'
   if (min >= amareloMin) return 'atencao'
   return 'normal'

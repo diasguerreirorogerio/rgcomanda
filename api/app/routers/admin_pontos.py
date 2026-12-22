@@ -108,7 +108,11 @@ async def criar_lote(
         raise ErroApi("limite_pontos", f"Limite de {MAX_PONTOS} pontos por loja.", 409)
     pontos = [
         PontoAtendimento(
-            loja_id=ator.loja_id, tipo=dados.tipo, identificador=n, qr_token=gerar_qr_token()
+            loja_id=ator.loja_id,
+            tipo=dados.tipo,
+            identificador=n,
+            qr_token=gerar_qr_token(),
+            ambiente=dados.ambiente,
         )
         for n in novos
     ]
@@ -126,7 +130,7 @@ async def atualizar(
 ) -> PontoSaida:
     p = await _obter(db, ponto_id, ator.loja_id)
     for campo, valor in dados.model_dump(exclude_unset=True).items():
-        if valor is not None:
+        if valor is not None or campo == "ambiente":
             setattr(p, campo, valor)
     try:
         await db.commit()

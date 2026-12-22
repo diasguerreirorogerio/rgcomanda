@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Dados do pedido online (retirada ou entrega) para a equipe. */
 import type { DadosEntrega } from '@/cliente/tipos'
+import { quandoAbre } from './formato'
 
 defineProps<{ entrega: DadosEntrega; compacto?: boolean }>()
 
@@ -18,6 +19,9 @@ function telefone(t: string): string {
       {{ entrega.modalidade === 'entrega' ? '🛵 Entrega' : '🛍 Retirada' }}
       · {{ entrega.nome }}
     </strong>
+    <span v-if="entrega.agendado_para" class="hora">
+      🕒 Marcado para {{ quandoAbre(entrega.agendado_para) }}
+    </span>
     <template v-if="!compacto">
       <span v-if="entrega.telefone">
         📞
@@ -44,6 +48,9 @@ function telefone(t: string): string {
   border-left: 4px solid var(--cor-primaria);
   padding: 0.25rem 0.5rem;
   margin: 0.25rem 0;
+}
+.hora {
+  font-weight: 600;
 }
 .entrega-info.retirada {
   border-left-color: var(--cor-sucesso);

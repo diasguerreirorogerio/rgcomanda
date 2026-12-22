@@ -1,5 +1,6 @@
 """Autenticação: login, refresh rotativo em cookie httpOnly e logout."""
 
+import uuid
 from typing import Any
 
 from fastapi import APIRouter, Cookie, Depends, Request, Response
@@ -24,8 +25,8 @@ from app.schemas.auth import (
     TrocarSenhaEntrada,
 )
 from app.security import verificar_senha
+from app.services import aparelhos, dois_fatores, qrcodes
 from app.services import auth as servico
-from app.services import dois_fatores, qrcodes
 from app.services.eventos import registrar
 from app.tenancy import Principal, principal_atual
 
@@ -52,6 +53,10 @@ def _apagar_cookie(resp: Response) -> None:
     resp.delete_cookie(COOKIE_REFRESH, path=COOKIE_PATH, httponly=True, samesite="strict")
 
 
+def _aparelho(request: Request) -> str | None:
+    return aparelhos.descrever(request.headers.get("user-agent"))
+
+
 def _ip(request: Request) -> str:
     return request.client.host if request.client else "desconhecido"
 
@@ -66,7 +71,7 @@ async def login(
     """Com a verificação em duas etapas ligada, a senha certa devolve
     `precisa_2fa` e um `desafio`; o login termina em `/auth/login/2fa`."""
     await limitar(f"login:ip:{_ip(request)}", limite=5)
-    resultado = await servico.login(db, dados.loja, dados.email, dados.senha)
+    resultado = await servico.login(db, dados.loja, dados.email, dados.senha, _aparelho(request))
     if isinstance(resultado, servico.Desafio2fa):
         return Desafio2faSaida(desafio=resultado.token, expira_em=resultado.expira_em)
     saida, refresh = resultado
@@ -82,7 +87,7 @@ async def login_2fa(
     db: AsyncSession = Depends(get_db),
 ) -> TokenSaida:
     await limitar(f"login2fa:ip:{_ip(request)}", limite=10)
-    saida, refresh = await servico.concluir_2fa(db, dados.desafio, dados.codigo)
+    saida, refresh = await servico.concluir_2fa(db, dados.desafio, dados.codigo, _aparelho(request))
     _gravar_cookie(response, refresh)
     return saida
 
@@ -238,6 +243,38 @@ async def logout(
     return response
 
 
+# --- Aparelhos conectados ----------------------------------------------------------------
+
+
+@router.get("/aparelhos")
+async def listar_aparelhos(
+    rgc_refresh: str | None = Cookie(default=None),
+    principal: Principal = Depends(principal_atual),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """Onde a conta do próprio usuário está aberta (navegador e sistema)."""
+    return await aparelhos.listar(db, principal.usuario_id, rgc_refresh)
+
+
+@router.post("/aparelhos/encerrar-outros")
+async def encerrar_outros_aparelhos(
+    rgc_refresh: str | None = Cookie(default=None),
+    principal: Principal = Depends(principal_atual),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, int]:
+    return {"encerrados": await aparelhos.encerrar_outros(db, principal.usuario_id, rgc_refresh)}
+
+
+@router.delete("/aparelhos/{aparelho_id}", status_code=204)
+async def encerrar_aparelho(
+    aparelho_id: uuid.UUID,
+    principal: Principal = Depends(principal_atual),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """O acesso cai quando o token curto daquele aparelho vencer (até 30 min)."""
+    await aparelhos.encerrar(db, principal.usuario_id, aparelho_id)
+
+
 @router.get("/me")
 async def me(principal: Principal = Depends(principal_atual)) -> dict:
     return {
@@ -261,7 +298,7 @@ async def trocar_senha(
     abertas com a senha antiga caem."""
     await limitar(f"senha:usuario:{principal.usuario_id}", limite=5)
     saida, refresh = await servico.trocar_senha(
-        db, principal.usuario_id, dados.senha_atual, dados.nova_senha
+        db, principal.usuario_id, dados.senha_atual, dados.nova_senha, _aparelho(request)
     )
     _gravar_cookie(response, refresh)
     return saida

@@ -1,21 +1,23 @@
 """Admin: programa de fidelidade com cashback (dono, gerente)."""
 
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erros import ErroApi
-from app.models import ClienteFidelidade, Loja, MovimentoFidelidade
+from app.models import ClienteFidelidade, Loja, MovimentoFidelidade, Sessao
 from app.perfis import AREAS
 from app.schemas.comum import Dinheiro
 from app.services import aniversario, fidelidade
 from app.services.eventos import registrar
+from app.services.relatorios import para_csv
 from app.tenancy import Principal, db_loja, exigir_perfil
 
 router = APIRouter(prefix="/admin/fidelidade", tags=["admin: fidelidade"])
@@ -80,14 +82,46 @@ def _cliente_saida(c: ClienteFidelidade) -> dict[str, Any]:
     }
 
 
-@router.get("/clientes")
-async def listar_clientes(
-    busca: str = Query(default="", max_length=60),
-    limite: int = Query(default=100, ge=1, le=500),
-    ator: Principal = Depends(admin),
-    db: AsyncSession = Depends(db_loja),
+MAX_CSV = 5000
+FREQUENTE_VISITAS = 3
+FREQUENTE_DIAS = 90
+SUMIDO_VISITAS = 2
+SUMIDO_DIAS = 30
+Filtro = Literal["todos", "frequentes", "sumidos"]
+
+
+async def _clientes(
+    db: AsyncSession, loja_id: uuid.UUID, busca: str, filtro: Filtro, limite: int
 ) -> list[dict[str, Any]]:
-    q = select(ClienteFidelidade).where(ClienteFidelidade.loja_id == ator.loja_id)
+    """Clientes com visitas (contas fechadas), gasto e última visita.
+
+    Frequentes: 3 ou mais visitas nos últimos 90 dias, quem mais vem primeiro.
+    Sumidos: já vieram 2 vezes ou mais e não voltam há 30 dias, quem mais gastou
+    primeiro (são os que mais vale a pena chamar de volta)."""
+    agora = datetime.now(UTC)
+    recente = Sessao.fechada_em >= agora - timedelta(days=FREQUENTE_DIAS)
+    v = (
+        select(
+            Sessao.cliente_fidelidade_id.label("cliente_id"),
+            func.count().label("visitas"),
+            func.count().filter(recente).label("recentes"),
+            func.sum(Sessao.total).label("gasto"),
+            func.max(Sessao.fechada_em).label("ultima"),
+        )
+        .where(
+            Sessao.loja_id == loja_id,
+            Sessao.status == "fechada",
+            Sessao.total > 0,
+            Sessao.cliente_fidelidade_id.is_not(None),
+        )
+        .group_by(Sessao.cliente_fidelidade_id)
+        .subquery()
+    )
+    q = (
+        select(ClienteFidelidade, v.c.visitas, v.c.gasto, v.c.ultima)
+        .outerjoin(v, v.c.cliente_id == ClienteFidelidade.id)
+        .where(ClienteFidelidade.loja_id == loja_id)
+    )
     termo = busca.strip()
     if termo:
         digitos = "".join(ch for ch in termo if ch.isdigit())
@@ -95,8 +129,64 @@ async def listar_clientes(
         if digitos:
             filtros.append(ClienteFidelidade.telefone.contains(digitos))
         q = q.where(or_(*filtros))
+    if filtro == "frequentes":
+        q = q.where(v.c.recentes >= FREQUENTE_VISITAS).order_by(v.c.recentes.desc())
+    elif filtro == "sumidos":
+        q = q.where(
+            v.c.visitas >= SUMIDO_VISITAS, v.c.ultima < agora - timedelta(days=SUMIDO_DIAS)
+        ).order_by(v.c.gasto.desc())
     q = q.order_by(ClienteFidelidade.saldo.desc(), ClienteFidelidade.criado_em.desc()).limit(limite)
-    return [_cliente_saida(c) for c in await db.scalars(q)]
+    return [
+        {
+            **_cliente_saida(c),
+            "visitas": visitas or 0,
+            "gasto": str(gasto or Decimal("0.00")),
+            "ultima_visita_em": ultima.isoformat() if ultima else None,
+        }
+        for c, visitas, gasto, ultima in (await db.execute(q)).all()
+    ]
+
+
+@router.get("/clientes")
+async def listar_clientes(
+    busca: str = Query(default="", max_length=60),
+    filtro: Filtro = Query(default="todos"),
+    limite: int = Query(default=100, ge=1, le=500),
+    ator: Principal = Depends(admin),
+    db: AsyncSession = Depends(db_loja),
+) -> list[dict[str, Any]]:
+    return await _clientes(db, ator.loja_id, busca, filtro, limite)
+
+
+@router.get("/clientes.csv")
+async def clientes_csv(
+    busca: str = Query(default="", max_length=60),
+    filtro: Filtro = Query(default="todos"),
+    ator: Principal = Depends(admin),
+    db: AsyncSession = Depends(db_loja),
+) -> Response:
+    fuso = ZoneInfo((await _loja(db, ator)).fuso)
+    linhas = [
+        {
+            "celular": c["telefone"],
+            "nome": c["nome"],
+            "visitas": c["visitas"],
+            "gasto": c["gasto"],
+            "saldo_cashback": c["saldo"],
+            "ultima_visita": datetime.fromisoformat(c["ultima_visita_em"])
+            .astimezone(fuso)
+            .strftime("%d/%m/%Y")
+            if c["ultima_visita_em"]
+            else None,
+        }
+        for c in await _clientes(db, ator.loja_id, busca, filtro, MAX_CSV)
+    ]
+    colunas = ["celular", "nome", "visitas", "gasto", "saldo_cashback", "ultima_visita"]
+    return Response(
+        para_csv(linhas, colunas),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="clientes.csv"'},
+    )
 
 
 class ClienteEdicao(BaseModel):

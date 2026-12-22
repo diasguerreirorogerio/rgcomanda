@@ -145,6 +145,8 @@ def montar_ticket(pedido: dict[str, Any], *, colunas: int = 48, loja: str = "") 
         linha("ENTREGA", alto=True, negrito=True)
     elif entrega.get("modalidade") == "retirada":
         linha("RETIRADA", alto=True, negrito=True)
+    if entrega.get("agendado_texto"):
+        linha(f"PARA {entrega['agendado_texto']}", alto=True, negrito=True)
     linha(pedido["ponto"], alto=True, negrito=True)
     linha(f"Pedido #{pedido['numero']:03d} · {pedido['hora']}", negrito=True)
     if pedido.get("nome_cliente"):

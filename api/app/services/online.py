@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erros import ErroApi
 from app.models import Loja, PontoAtendimento
+from app.services import agendamento
 from app.services.qrcodes import gerar_qr_token
 
 PADRAO: dict[str, Any] = {
@@ -31,6 +32,9 @@ PADRAO: dict[str, Any] = {
     "pagamento": "pix",
     # Aceitar cartão online ao pedir (precisa do cartão configurado na loja).
     "cartao": False,
+    # Cliente escolhe dia e hora (de 30 em 30 min), até N dias à frente (0 = só hoje).
+    "agendamento": False,
+    "agendamento_dias": 2,
 }
 
 IDENTIFICADOR = "Pedido online"
@@ -57,6 +61,7 @@ def publico(loja: Loja) -> dict[str, Any]:
         "tempo_retirada_min": c["tempo_retirada_min"],
         "tempo_entrega_min": c["tempo_entrega_min"],
         "pagamento": c["pagamento"],
+        "agendamento": bool(c["agendamento"]),
         **formas_antecipadas(loja),
     }
 
@@ -118,6 +123,8 @@ def validar_entrega(loja: Loja, entrega: Any, subtotal: Decimal) -> tuple[dict[s
             "bairro": bairro["nome"],
             "referencia": entrega.referencia,
         }
+    if entrega.agendado_para is not None:
+        dados |= agendamento.validar(loja, entrega.modalidade, entrega.agendado_para)
     return dados, taxa
 
 

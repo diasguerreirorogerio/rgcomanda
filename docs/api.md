@@ -1130,6 +1130,33 @@ MTE, exigido para quem é obrigado a ter controle eletrônico de ponto.
   pagar com vencimento no período. Nota de compra de insumos não entra nas
   contas, porque já está no CMV. É uma estimativa gerencial.
 
+## Pedido agendado, ambientes, reabrir conta, clientes e aparelhos
+
+- `PUT /api/admin/online` aceita `agendamento` e `agendamento_dias` (0 a 14; 0 =
+  só hoje). `GET /publico/{qr}/agendamento?modalidade=retirada|entrega` devolve
+  `[{data, horarios: [ISO]}]`, de 30 em 30 min, só com a loja aberta na hora
+  marcada e na hora de começar o preparo. Em `POST /publico/{qr}/pedidos`,
+  `entrega.agendado_para` recebe um desses horários (senão, 409
+  `horario_indisponivel`) e vale também com a loja fechada ou pausada. A conta
+  guarda `agendado_para` e `preparar_em`; até `preparar_em` o painel mostra o
+  pedido em “Agendados” e a impressora térmica não o recebe. O estoque e o
+  limite por dia contam no dia em que o pedido foi feito, e o preço é o da hora
+  do envio.
+- `ambiente` (até 40 caracteres) em `/admin/pontos`, no lote e em
+  `GET /atendente/mesas`. Texto vazio tira o ambiente.
+- `POST /caixa/sessoes/{id}/reabrir` `{motivo}` (gerente, dono): só conta fechada
+  no expediente do caixa aberto agora, com a mesa livre e sem NFC-e enviada.
+  Pagamentos ficam; cashback e uso do cupom são desfeitos e voltam no novo
+  fechamento. Se o cliente já gastou o cashback, 409 `cashback_usado`. Entra no
+  histórico como `sessao.reaberta`.
+- `GET /admin/fidelidade/clientes` traz `visitas`, `gasto` e `ultima_visita_em`, e
+  aceita `filtro=frequentes` (3 ou mais visitas em 90 dias) ou `sumidos` (2 ou
+  mais visitas, nenhuma há 30 dias). `GET .../clientes.csv` exporta a lista.
+- `GET /auth/aparelhos` lista os acessos do próprio usuário (navegador e sistema,
+  sem IP). `DELETE /auth/aparelhos/{id}` encerra um e
+  `POST /auth/aparelhos/encerrar-outros` encerra os demais. O token curto já
+  emitido vale até vencer (30 min).
+
 ## Isolamento entre lojas
 
 1. **Aplicação:** rotas de loja usam a dependência `db_loja`, que pega o

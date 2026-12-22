@@ -238,6 +238,30 @@ async def enfileirar(
     return doc
 
 
+async def desistir_da_sessao(db: AsyncSession, loja: Loja, sessao: Sessao) -> None:
+    """Conta reaberta: a nota que ainda não foi enviada sai da fila. Se já foi
+    (ou pode ter ido) ao emissor, a conta não reabre."""
+    doc = await db.scalar(
+        select(DocumentoFiscal)
+        .where(
+            DocumentoFiscal.loja_id == loja.id,
+            DocumentoFiscal.sessao_id == sessao.id,
+            DocumentoFiscal.status.in_(ATIVAS),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if doc is None:
+        return
+    if doc.status == "autorizada" or doc.tentativas > 0:
+        raise ErroApi(
+            "nota_emitida",
+            "A NFC-e desta conta já foi enviada. Cancele a nota em Fiscal antes de reabrir.",
+            409,
+        )
+    await db.delete(doc)
+
+
 def _aplicar(doc: DocumentoFiscal, r: ResultadoFiscal) -> None:
     doc.externo_id = r.externo_id or doc.externo_id
     for campo in ("numero", "serie", "chave", "protocolo", "url_danfe"):

@@ -4,7 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 Quantidade = Annotated[Decimal, Field(gt=0, le=999, max_digits=7, decimal_places=3)]
 
@@ -35,6 +35,8 @@ class EntregaEntrada(BaseModel):
     complemento: str | None = Field(default=None, max_length=80)
     bairro: str | None = Field(default=None, max_length=60)
     referencia: str | None = Field(default=None, max_length=120)
+    # Vazio = o quanto antes. Só vale um horário de `GET .../agendamento`.
+    agendado_para: AwareDatetime | None = None
 
     @field_validator("nome", "endereco", "complemento", "bairro", "referencia")
     @classmethod

@@ -1,7 +1,14 @@
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 TipoPonto = Literal["mesa", "balcao", "totem"]
 
@@ -13,10 +20,18 @@ def _limpar(v: str) -> str:
     return v
 
 
+def _ambiente(v: str | None) -> str | None:
+    return " ".join((v or "").split()) or None
+
+
+Ambiente = Annotated[str | None, Field(max_length=40), AfterValidator(_ambiente)]
+
+
 class PontoCriar(BaseModel):
     tipo: TipoPonto = "mesa"
     identificador: str = Field(min_length=1, max_length=40)
     ativo: bool = True
+    ambiente: Ambiente = None
 
     @field_validator("identificador")
     @classmethod
@@ -28,6 +43,7 @@ class PontoAtualizar(BaseModel):
     tipo: TipoPonto | None = None
     identificador: str | None = Field(default=None, min_length=1, max_length=40)
     ativo: bool | None = None
+    ambiente: Ambiente = None  # vazio tira a mesa do ambiente
 
     @field_validator("identificador")
     @classmethod
@@ -42,6 +58,7 @@ class PontoLote(BaseModel):
     prefixo: str = Field(default="Mesa", min_length=1, max_length=30)
     inicio: int = Field(ge=0, le=9999)
     fim: int = Field(ge=0, le=9999)
+    ambiente: Ambiente = None
 
     @model_validator(mode="after")
     def _faixa(self) -> "PontoLote":
@@ -65,4 +82,5 @@ class PontoSaida(BaseModel):
     identificador: str
     qr_token: str
     ativo: bool
+    ambiente: str | None = None
     url: str = ""

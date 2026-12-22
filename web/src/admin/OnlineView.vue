@@ -18,6 +18,8 @@ interface ConfigOnline {
   tempo_entrega_min: number
   pagamento: 'pix' | 'na_entrega'
   cartao: boolean
+  agendamento: boolean
+  agendamento_dias: number
   link?: string
   pix_ativo?: boolean
   cartao_ativo?: boolean
@@ -181,6 +183,22 @@ onMounted(carregar)
         Nem o Pix (Configurações e Pix) nem o cartão online (Integrações) estão prontos. Sem eles,
         os pedidos online esperam a confirmação da loja.
       </p>
+
+      <label class="marca">
+        <input v-model="cfg.agendamento" type="checkbox" name="agendamento" />
+        Aceitar pedido com dia e hora marcados
+      </label>
+      <template v-if="cfg.agendamento">
+        <label class="dias">
+          Até quantos dias à frente (0 = só para hoje)
+          <input v-model.number="cfg.agendamento_dias" type="number" min="0" max="14" />
+        </label>
+        <p class="dica">
+          O cliente escolhe de 30 em 30 minutos, dentro do horário da loja, e pode pedir mesmo com a
+          loja fechada. Na cozinha, o pedido fica em “Agendados” e entra na fila sozinho na hora de
+          preparar.
+        </p>
+      </template>
 
       <fieldset v-if="cfg.entrega">
         <legend>Bairros atendidos e taxa de entrega</legend>

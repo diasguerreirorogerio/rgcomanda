@@ -32,6 +32,7 @@ from app.redis import get_redis
 from app.schemas.comum import Dinheiro
 from app.schemas.pedido import PedidoCriado, PedidoEntrada
 from app.services import (
+    agendamento,
     avaliacoes,
     cartao,
     fidelidade,
@@ -282,6 +283,22 @@ async def sessao_do_qr(
     return corpo
 
 
+@router.get("/{qr_token}/agendamento")
+async def horarios_para_agendar(
+    qr_token: str,
+    modalidade: Literal["retirada", "entrega"] = Query(),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """Dias e horários em que o pedido online pode ser marcado."""
+    loja, ponto = await _resolver_qr(db, qr_token)
+    if ponto.tipo != "online" or loja.bloqueio:
+        return []
+    return [
+        {"data": dia.isoformat(), "horarios": [h.isoformat() for h in vagas]}
+        for dia, vagas in agendamento.horarios(loja, modalidade)
+    ]
+
+
 @router.post("/{qr_token}/pedidos", response_model=PedidoCriado)
 async def enviar_pedido(
     qr_token: str,
@@ -292,7 +309,13 @@ async def enviar_pedido(
 ) -> JSONResponse:
     chave = validar_idempotency_key(idempotency_key)
     loja, ponto = await _resolver_qr(db, qr_token)
-    if (not loja_aberta(loja) or loja.bloqueio) and await pedido_por_chave(
+    # Agendado não depende de a loja estar aberta agora: `criar_pedido` confere a hora marcada.
+    marcado = (
+        ponto.tipo == "online"
+        and entrada.entrega is not None
+        and entrada.entrega.agendado_para is not None
+    )
+    if ((not marcado and not loja_aberta(loja)) or loja.bloqueio) and await pedido_por_chave(
         db, loja.id, chave
     ) is None:
         if loja.bloqueio:
@@ -304,7 +327,7 @@ async def enviar_pedido(
         raise ErroApi(
             "loja_fechada", "A loja está fechada agora. Volte no horário de atendimento.", 409
         )
-    pausa = operacao.pausa_ate(loja)
+    pausa = None if marcado else operacao.pausa_ate(loja)
     if pausa and await pedido_por_chave(db, loja.id, chave) is None:
         hora = pausa.astimezone(ZoneInfo(loja.fuso)).strftime("%H:%M")
         raise ErroApi(

@@ -22,6 +22,7 @@ from app.models import (
     Pagamento,
     Pedido,
     PedidoItem,
+    PontoAtendimento,
     Sessao,
 )
 from app.models.atendimento import STATUS_SESSAO_ATIVA
@@ -29,7 +30,7 @@ from app.schemas.comum import arredondar
 from app.services.atendimento import avisar_sessao, exigir_ativa
 from app.services.eventos import publicar, registrar
 from app.services.pagamento.base import ErroPsp
-from app.services.sessao import config_da_loja, recalcular_sessao
+from app.services.sessao import config_da_loja, recalcular_sessao, sessao_ativa_do_ponto
 
 ZERO = Decimal("0.00")
 # Métodos registrados no balcão (Pix online do cliente entra na Fase 8).
@@ -858,3 +859,66 @@ async def _fechar(
 
     await mesa_liberada(db, loja.id, sessao.ponto_id)
     await db.commit()
+
+
+async def reabrir_sessao(
+    db: AsyncSession, *, loja: Loja, sessao_id: uuid.UUID, motivo: str, usuario_id: uuid.UUID
+) -> Sessao:
+    """Conta fechada por engano volta a ficar aberta, com os pagamentos como estão.
+
+    Só no expediente atual (há caixa aberto desde antes do fechamento), com a mesa
+    livre e sem NFC-e enviada. Cashback e uso do cupom são desfeitos e voltam a
+    valer no novo fechamento."""
+    motivo = motivo.strip()
+    if len(motivo) < 3:
+        raise ErroApi("motivo_obrigatorio", "Informe o motivo para reabrir a conta.", 422)
+    ponto_id = await db.scalar(
+        select(Sessao.ponto_id).where(Sessao.loja_id == loja.id, Sessao.id == sessao_id)
+    )
+    # Mesma ordem de trava de um pedido novo: primeiro o ponto, depois a conta.
+    ponto = await db.scalar(
+        select(PontoAtendimento)
+        .where(PontoAtendimento.loja_id == loja.id, PontoAtendimento.id == ponto_id)
+        .with_for_update()
+    )
+    if ponto is None:
+        raise ErroApi("nao_encontrado", "Atendimento não encontrado.", 404)
+    sessao = await _travar_sessao(db, loja.id, sessao_id)
+    if sessao.status != "fechada" or sessao.fechada_em is None:
+        raise ErroApi("conta_nao_fechada", "Esta conta não está fechada.", 409)
+    fechada_em = sessao.fechada_em
+    if not any(t.aberto_em <= fechada_em for t in await turnos_abertos(db, loja.id)):
+        raise ErroApi(
+            "fora_do_turno",
+            "Só dá para reabrir uma conta fechada com o caixa que está aberto agora.",
+            409,
+        )
+    if ponto.tipo == "mesa" and await sessao_ativa_do_ponto(db, ponto) is not None:
+        raise ErroApi(
+            "mesa_ocupada",
+            f"{ponto.identificador} já tem outra conta aberta. Feche essa conta antes.",
+            409,
+        )
+    from app.services.fidelidade import desfazer_credito
+    from app.services.nfce import desistir_da_sessao
+    from app.services.promocoes import desfazer_uso
+
+    await desistir_da_sessao(db, loja, sessao)
+    await desfazer_credito(db, loja, sessao)
+    await desfazer_uso(db, sessao)
+    sessao.status = "aberta"
+    sessao.fechada_em = None
+    sessao.fechada_por = None
+    sessao.ultimo_movimento_em = datetime.now(UTC)
+    registrar(
+        db,
+        loja.id,
+        "sessao.reaberta",
+        ref_tabela="sessao",
+        ref_id=sessao.id,
+        usuario_id=usuario_id,
+        dados={"motivo": motivo, "total": str(sessao.total)},
+    )
+    await db.commit()
+    await avisar_sessao(loja.id, sessao, sessao.ponto_id)
+    return sessao

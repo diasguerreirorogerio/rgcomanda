@@ -9,6 +9,7 @@ interface Ponto {
   identificador: string
   qr_token: string
   ativo: boolean
+  ambiente: string | null
   url: string
 }
 
@@ -20,11 +21,16 @@ const erro = ref<string | null>(null)
 const aviso = ref<string | null>(null)
 const selecionados = ref<Set<string>>(new Set())
 
-const lote = ref({ tipo: 'mesa' as Ponto['tipo'], prefixo: 'Mesa', inicio: 1, fim: 10 })
-const novo = ref({ tipo: 'balcao' as Ponto['tipo'], identificador: '' })
+const lote = ref({ tipo: 'mesa' as Ponto['tipo'], prefixo: 'Mesa', inicio: 1, fim: 10, ambiente: '' })
+const novo = ref({ tipo: 'balcao' as Ponto['tipo'], identificador: '', ambiente: '' })
 const editando = ref<string | null>(null)
 const nomeEdicao = ref('')
 
+const ambientes = computed(() =>
+  [...new Set(pontos.value.map((p) => p.ambiente).filter((a): a is string => !!a))].sort((a, b) =>
+    a.localeCompare(b, 'pt-BR'),
+  ),
+)
 const ativos = computed(() => pontos.value.filter((p) => p.ativo))
 
 function falhou(e: unknown): void {
@@ -155,6 +161,9 @@ onMounted(carregar)
     <p v-if="erro" class="erro" role="alert">⚠ {{ erro }}</p>
     <p v-if="aviso" class="aviso" role="status">{{ aviso }}</p>
 
+    <datalist id="ambientes">
+      <option v-for="a in ambientes" :key="a" :value="a" />
+    </datalist>
     <div class="criar">
       <form class="cartao" @submit.prevent="criarLote">
         <h3>Criar várias</h3>
@@ -170,6 +179,10 @@ onMounted(carregar)
           Até
           <input v-model.number="lote.fim" type="number" min="0" max="9999" required />
         </label>
+        <label>
+          Ambiente (opcional)
+          <input v-model="lote.ambiente" maxlength="40" list="ambientes" placeholder="Ex.: Varanda" />
+        </label>
         <button class="primario" type="submit">Criar</button>
       </form>
       <form class="cartao" @submit.prevent="criarUm">
@@ -183,6 +196,10 @@ onMounted(carregar)
         <label>
           Nome
           <input v-model="novo.identificador" maxlength="40" placeholder="Ex.: Balcão" required />
+        </label>
+        <label>
+          Ambiente (opcional)
+          <input v-model="novo.ambiente" maxlength="40" list="ambientes" />
         </label>
         <button class="primario" type="submit">Criar</button>
       </form>
@@ -209,6 +226,7 @@ onMounted(carregar)
           <th scope="col"><span class="sr">Selecionar</span></th>
           <th scope="col">Ponto</th>
           <th scope="col">Tipo</th>
+          <th scope="col">Ambiente</th>
           <th scope="col">Situação</th>
           <th scope="col">Ações</th>
         </tr>
@@ -244,6 +262,17 @@ onMounted(carregar)
             </select>
           </td>
           <td>
+            <input
+              class="ambiente"
+              :value="p.ambiente ?? ''"
+              maxlength="40"
+              list="ambientes"
+              placeholder="—"
+              :aria-label="`Ambiente de ${p.identificador}`"
+              @change="alterar(p, { ambiente: ($event.target as HTMLInputElement).value })"
+            />
+          </td>
+          <td>
             <label class="situacao">
               <input
                 type="checkbox"
@@ -268,6 +297,9 @@ onMounted(carregar)
 </template>
 
 <style scoped>
+.ambiente {
+  max-width: 9rem;
+}
 .ajuda {
   color: var(--cor-texto-suave);
 }

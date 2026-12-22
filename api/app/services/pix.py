@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.erros import ErroApi
 from app.models import Loja, Pagamento, Pedido, PedidoItem, Sessao
+from app.services import agendamento
 from app.services.cifra import decifrar
 from app.services.eventos import publicar, registrar
 from app.services.pagamento.base import ErroPsp, PixProvider
@@ -251,7 +252,9 @@ async def _liberar_pedido(
     )
     from app.services.pedido import liberar
 
-    liberar(pedido, loja, setores, agora)
+    sessao = await db.get(Sessao, pedido.sessao_id)
+    marcado = sessao is not None and agendamento.agendado(sessao)
+    liberar(pedido, loja, setores, agora, agendado=marcado)
     pedido.confirmado_em = agora
     return pedido
 

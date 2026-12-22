@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Mapa de mesas: situação, valor e o que pede ação. Toque abre a conta ou lança pedido. */
 import { computed, ref } from 'vue'
+import { gravar, ler } from '@/shared/armazenamento'
 import { formatarHora, formatarReais } from '@/shared/formato'
 import {
   ICONE_SITUACAO,
@@ -14,8 +15,24 @@ import {
 const salao = useSalao()
 const filtro = ref<'todas' | 'ocupadas' | 'livres'>('todas')
 
+const CHAVE_AMBIENTE = 'rgc:atendente:ambiente'
+const ambientes = computed(() =>
+  [...new Set(salao.mesas.filter((m) => m.tipo === 'mesa' && m.ambiente).map((m) => m.ambiente!))].sort(
+    (a, b) => a.localeCompare(b, 'pt-BR'),
+  ),
+)
+/** Fica gravado no aparelho: cada garçom vê a sua parte da casa. */
+const escolhido = ref(ler(CHAVE_AMBIENTE) ?? '')
+const ambiente = computed(() => (ambientes.value.includes(escolhido.value) ? escolhido.value : ''))
+function escolherAmbiente(a: string): void {
+  escolhido.value = a
+  gravar(CHAVE_AMBIENTE, a)
+}
+
 const mesas = computed(() => {
-  const lista = ordenarMesas(salao.mesas.filter((m) => m.tipo === 'mesa'))
+  const lista = ordenarMesas(
+    salao.mesas.filter((m) => m.tipo === 'mesa' && (!ambiente.value || m.ambiente === ambiente.value)),
+  )
   if (filtro.value === 'ocupadas') return lista.filter((m) => m.sessoes.length > 0)
   if (filtro.value === 'livres') return lista.filter((m) => !m.sessoes.length)
   return lista
@@ -54,6 +71,18 @@ function detalhe(m: Mesa): string {
           {{ f === 'todas' ? 'Todas' : f === 'ocupadas' ? 'Ocupadas' : 'Livres' }}
         </button>
       </div>
+    </div>
+    <div v-if="ambientes.length" class="filtros ambientes" role="group" aria-label="Ambiente">
+      <button type="button" :aria-pressed="!ambiente" @click="escolherAmbiente('')">Casa toda</button>
+      <button
+        v-for="a in ambientes"
+        :key="a"
+        type="button"
+        :aria-pressed="ambiente === a"
+        @click="escolherAmbiente(a)"
+      >
+        {{ a }}
+      </button>
     </div>
     <p v-if="salao.carregado && !mesas.length" class="vazio">Nenhuma mesa aqui.</p>
     <ul class="grade">
