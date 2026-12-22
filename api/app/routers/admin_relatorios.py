@@ -34,7 +34,11 @@ async def todos(
 ) -> dict[str, Any]:
     """Resumo e todos os relatórios do período (padrão: últimos 30 dias)."""
     p = await _periodo(db, ator, de, ate)
-    corpo: dict[str, Any] = {"resumo": await rel.resumo(db, ator.loja_id, p)}
+    corpo: dict[str, Any] = {
+        "resumo": await rel.resumo(db, ator.loja_id, p),
+        # Mesma quantidade de dias, logo antes, para comparar.
+        "anterior": await rel.resumo(db, ator.loja_id, p.anterior),
+    }
     for nome, (fn, _) in rel.RELATORIOS.items():
         corpo[nome] = await fn(db, ator.loja_id, p)
     return corpo

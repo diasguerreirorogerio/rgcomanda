@@ -4,7 +4,6 @@ import logging
 import secrets
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, case, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,7 +13,7 @@ from app.models import Loja, Pedido, PedidoItem, PontoAtendimento, Sessao
 from app.models.atendimento import STATUS_SESSAO_ATIVA
 from app.models.loja import CONFIG_PADRAO
 from app.schemas.comum import arredondar
-from app.services.cardapio import dentro_do_horario
+from app.services import horarios
 
 log = logging.getLogger(__name__)
 
@@ -26,10 +25,8 @@ def config_da_loja(loja: Loja) -> dict:
 
 
 def loja_aberta(loja: Loja, agora_utc: datetime | None = None) -> bool:
-    """Horário de funcionamento (config `horario_funcionamento`); vazio = sempre aberta."""
-    horario = config_da_loja(loja).get("horario_funcionamento") or None
-    agora = (agora_utc or datetime.now(UTC)).astimezone(ZoneInfo(loja.fuso))
-    return dentro_do_horario(horario, agora)
+    """Horário de funcionamento, horários extras e dias especiais; vazio = sempre aberta."""
+    return horarios.aberta_em(loja, agora_utc or datetime.now(UTC))
 
 
 async def sessao_ativa_do_ponto(db: AsyncSession, ponto: PontoAtendimento) -> Sessao | None:

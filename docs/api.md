@@ -1108,6 +1108,28 @@ MTE, exigido para quem é obrigado a ter controle eletrônico de ponto.
 - Mudança de preço (tela, reajuste ou planilha) e produto excluído entram na
   auditoria: `produto.preco`, `produto.excluido`, `cardapio.importado`.
 
+## Horários especiais, limite por dia e resultado
+
+- `PUT /api/admin/config` aceita `horarios_extras` (até 14 janelas
+  `{inicio, fim, dias}`, somadas a `horario_funcionamento`) e `dias_especiais`
+  (até 100: `{data, fechado, inicio, fim, motivo}`), que valem no lugar do
+  horário normal naquela data. Uma janela que passa da meia-noite pertence ao
+  dia em que começou. Reservas pelo link seguem as mesmas regras.
+- `GET /publico/{qr}`: `loja.abre_em` (próxima abertura, só com a loja fechada)
+  e `loja.aviso_dia` (motivo do dia especial de hoje).
+- Produto: `limite_dia` (1 a 99999; `null` = sem limite) e
+  `observacoes_rapidas` (até 8 textos de 40 caracteres). No cardápio, produto com
+  limite traz `restam`; no zero, vem com `disponivel: false`. Passar do limite
+  devolve 409 `itens_invalidos` com o item `limite_do_dia`. Vale também para o
+  pedido lançado pela equipe. Item cancelado devolve a vaga, e a parte de um
+  combo conta.
+- `GET /api/admin/relatorios` traz `anterior`: o mesmo resumo do período de
+  igual duração que termina na véspera.
+- `GET /api/admin/resultado?de&ate` (gerente, dono): contas fechadas menos taxas
+  de cartão e apps, CMV, taxa de serviço, comissões, entregadores e contas a
+  pagar com vencimento no período. Nota de compra de insumos não entra nas
+  contas, porque já está no CMV. É uma estimativa gerencial.
+
 ## Isolamento entre lojas
 
 1. **Aplicação:** rotas de loja usam a dependência `db_loja`, que pega o

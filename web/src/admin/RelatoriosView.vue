@@ -4,22 +4,26 @@
 import { computed, onMounted, ref } from 'vue'
 import { api, apiArquivo, ErroApi } from '@/shared/api'
 import { formatarReais } from '@/shared/formato'
+import { variacao } from './gestao/util'
 
 interface Linha {
   [k: string]: string | number | null
 }
+interface Resumo {
+  de: string
+  ate: string
+  pedidos: number
+  vendas: string
+  contas_fechadas: number
+  ticket_medio: string
+  tempo_medio_preparo_min: number | null
+  itens_cancelados: number
+  valor_cancelado: string
+}
 interface Relatorios {
-  resumo: {
-    de: string
-    ate: string
-    pedidos: number
-    vendas: string
-    contas_fechadas: number
-    ticket_medio: string
-    tempo_medio_preparo_min: number | null
-    itens_cancelados: number
-    valor_cancelado: string
-  }
+  resumo: Resumo
+  /** Período de mesma duração, logo antes. */
+  anterior?: Resumo
   dias: { dia: string; pedidos: number; total: string }[]
   horas: { hora: number; pedidos: number; total: string }[]
   produtos: { produto: string; quantidade: string; total: string; vezes: number }[]
@@ -96,6 +100,13 @@ const horasAbertas = computed(() => {
   return h.filter((x) => x.hora >= Math.min(...com) && x.hora <= Math.max(...com))
 })
 const alturaHora = computed(() => escala(horasAbertas.value, (h) => h.pedidos))
+/** "▲ 12% ante 01/11 a 30/11", ou vazio quando não há com o que comparar. */
+function comparar(campo: 'vendas' | 'pedidos' | 'ticket_medio'): string {
+  const d = dados.value
+  if (!d?.anterior) return ''
+  const v = variacao(d.resumo[campo], d.anterior[campo])
+  return v ? `${v} ante ${diaCurto(d.anterior.de)} a ${diaCurto(d.anterior.ate)}` : ''
+}
 const diaCurto = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 
 onMounted(carregar)
@@ -118,9 +129,9 @@ onMounted(carregar)
 
   <template v-if="dados">
     <section class="cartoes" aria-label="Resumo">
-      <div><small>Vendas</small><strong data-teste="vendas">{{ formatarReais(dados.resumo.vendas) }}</strong></div>
-      <div><small>Pedidos</small><strong>{{ dados.resumo.pedidos }}</strong></div>
-      <div><small>Ticket médio por conta</small><strong>{{ formatarReais(dados.resumo.ticket_medio) }}</strong><small>{{ dados.resumo.contas_fechadas }} contas fechadas</small></div>
+      <div><small>Vendas</small><strong data-teste="vendas">{{ formatarReais(dados.resumo.vendas) }}</strong><small v-if="comparar('vendas')">{{ comparar('vendas') }}</small></div>
+      <div><small>Pedidos</small><strong>{{ dados.resumo.pedidos }}</strong><small v-if="comparar('pedidos')">{{ comparar('pedidos') }}</small></div>
+      <div><small>Ticket médio por conta</small><strong>{{ formatarReais(dados.resumo.ticket_medio) }}</strong><small v-if="comparar('ticket_medio')">{{ comparar('ticket_medio') }}</small><small>{{ dados.resumo.contas_fechadas }} contas fechadas</small></div>
       <div>
         <small>Tempo médio de preparo</small>
         <strong>{{ dados.resumo.tempo_medio_preparo_min === null ? '—' : `${String(dados.resumo.tempo_medio_preparo_min).replace('.', ',')} min` }}</strong>

@@ -24,7 +24,7 @@ from app.erros import ErroApi
 from app.models import Loja, RepasseRecebido, Rodizio
 from app.perfis import AREAS
 from app.schemas.comum import Dinheiro
-from app.services import conferencia, margem, ponto, previsao, relatorios
+from app.services import conferencia, margem, ponto, previsao, relatorios, resultado
 from app.services import rodizio as svc_rodizio
 from app.services.eventos import registrar
 from app.tenancy import Principal, db_loja, exigir_perfil
@@ -96,6 +96,21 @@ async def margem_csv(
     dados = await margem.relatorio(db, loja.id, p)
     corpo = relatorios.para_csv(dados["itens"], COLUNAS_MARGEM)
     return _csv(corpo, f"rgcomanda-margem-{p.de.isoformat()}-a-{p.ate.isoformat()}.csv")
+
+
+# --- Resultado do período ------------------------------------------------------------------
+
+
+@router.get("/resultado")
+async def ver_resultado(
+    de: date | None = Query(default=None),
+    ate: date | None = Query(default=None),
+    ator: Principal = Depends(admin),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    """Receita menos taxas, CMV, equipe, entregas e contas do período."""
+    loja = await _loja(db, ator)
+    return await resultado.relatorio(db, loja, relatorios.periodo(de, ate, loja.fuso))
 
 
 # --- Previsão de vendas -----------------------------------------------------------------

@@ -29,6 +29,10 @@ export interface Produto {
   sugestoes: string[]
   /** Alérgenos e restrições (ver `shared/alergenos.ts`). */
   alergenos?: string[]
+  /** Quantidade limitada por dia: quanto ainda dá para pedir hoje. */
+  restam?: string
+  /** Botões de observação ("sem cebola"). */
+  observacoes_rapidas?: string[]
 }
 
 export interface Categoria {
@@ -121,6 +125,10 @@ export interface InfoQr {
     cor_primaria: string | null
     mensagem_boas_vindas: string | null
     aberta: boolean
+    /** Fechada: quando abre de novo. */
+    abre_em?: string | null
+    /** Feriado ou dia especial de hoje (ex.: "Natal"). */
+    aviso_dia?: string | null
     /** Cozinha cheia: pedidos do cliente pausados até esta hora. */
     pausada_ate?: string | null
     /** Preparo estimado pelos últimos pedidos (null: não mostrar). */

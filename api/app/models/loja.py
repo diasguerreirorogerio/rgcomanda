@@ -22,6 +22,8 @@ CONFIG_PADRAO: dict[str, Any] = {
     "cozinha_alerta_vermelho_min": 20,
     "sessao_inatividade_horas": 6,
     "horario_funcionamento": {},
+    "horarios_extras": [],
+    "dias_especiais": [],
     "mensagem_boas_vindas": "",
     # Comissão padrão do garçom sobre o consumo das mesas dele (0 = sem comissão).
     "comissao_pct": "0.00",

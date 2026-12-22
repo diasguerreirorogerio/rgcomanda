@@ -113,6 +113,8 @@ async def duplicar(db: AsyncSession, original: Produto) -> Produto:
         traducoes=None,  # a tradução do nome não serviria para a cópia
         alergenos=list(original.alergenos or []),
         validade_horas=original.validade_horas,
+        limite_dia=original.limite_dia,
+        observacoes_rapidas=list(original.observacoes_rapidas or []),
     )
     db.add(copia)
     await db.flush()

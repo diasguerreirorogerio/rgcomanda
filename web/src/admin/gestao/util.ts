@@ -35,6 +35,14 @@ export function pct(v: string | null | undefined): string {
   return v == null ? '—' : `${v.replace('.', ',')}%`
 }
 
+/** Mudança em relação ao período anterior: "▲ 12%", "▼ 5%", "= igual"; null sem base. */
+export function variacao(atual: string | number, anterior: string | number): string | null {
+  const antes = Number(anterior)
+  if (!(antes > 0)) return null
+  const v = Math.round(((Number(atual) - antes) / antes) * 100)
+  return v === 0 ? '= igual' : `${v > 0 ? '▲' : '▼'} ${Math.abs(v)}%`
+}
+
 /** Faixa da margem para a cor da linha (o texto sempre mostra o número). */
 export function faixaMargem(margemPct: string | null): 'boa' | 'media' | 'baixa' | 'sem' {
   if (margemPct == null) return 'sem'

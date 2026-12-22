@@ -40,6 +40,8 @@ export interface Produto {
   codigo: string | null
   alergenos?: string[]
   validade_horas?: number | null
+  limite_dia?: number | null
+  observacoes_rapidas?: string[]
   /** Esgotado só por hoje: volta sozinho nesta hora. */
   volta_em?: string | null
 }

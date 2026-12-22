@@ -6,6 +6,19 @@
 import { computed, onMounted, ref } from 'vue'
 import { api, ErroApi } from '@/shared/api'
 import { paraDecimal, paraTexto } from '@/shared/dinheiro'
+import { isoLocal } from './gestao/util'
+import HorariosEspeciais from './HorariosEspeciais.vue'
+import {
+  DIAS,
+  gravarEspeciais,
+  gravarExtras,
+  lerEspeciais,
+  lerExtras,
+  type DiaEspecial,
+  type DiaEspecialApi,
+  type Horario,
+  type HorarioApi,
+} from './horarios'
 
 interface Config {
   exigir_pagamento_antecipado: boolean
@@ -19,6 +32,8 @@ interface Config {
   cozinha_alerta_vermelho_min: number
   sessao_inatividade_horas: number
   horario_funcionamento: { inicio: string; fim: string; dias?: number[] | null } | null
+  horarios_extras?: HorarioApi[]
+  dias_especiais?: DiaEspecialApi[]
   mensagem_boas_vindas: string
   couvert_valor?: string
   consumacao_minima_valor?: string
@@ -48,8 +63,6 @@ interface Teste {
   qr_base64?: string
 }
 
-const DIAS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']
-
 const cfg = ref<Config | null>(null)
 const pix = ref<ConfigPix | null>(null)
 const erro = ref('')
@@ -63,6 +76,8 @@ const consumacaoTexto = ref('')
 const metaTexto = ref('')
 const temHorario = ref(false)
 const horario = ref({ inicio: '07:00', fim: '22:00', dias: [0, 1, 2, 3, 4, 5, 6] as number[] })
+const extras = ref<Horario[]>([])
+const especiais = ref<DiaEspecial[]>([])
 const segredos = ref<Record<string, string>>({})
 const sandbox = ref(false)
 const teste = ref<Teste | null>(null)
@@ -85,6 +100,8 @@ function aplicar(c: Config): void {
   couvertTexto.value = paraTexto(c.couvert_valor ?? '0')
   consumacaoTexto.value = paraTexto(c.consumacao_minima_valor ?? '0')
   metaTexto.value = paraTexto(c.meta_dia ?? '0')
+  extras.value = lerExtras(c.horarios_extras)
+  especiais.value = lerEspeciais(c.dias_especiais, isoLocal(new Date()))
   temHorario.value = !!c.horario_funcionamento
   if (c.horario_funcionamento) {
     horario.value = {
@@ -136,6 +153,10 @@ async function salvarGeral(): Promise<void> {
     erro.value = 'Meta do dia inválida.'
     return
   }
+  if (temHorario.value && [horario.value, ...extras.value].some((h) => !h.dias.length)) {
+    erro.value = 'Marque pelo menos um dia em cada horário.'
+    return
+  }
   salvando.value = true
   try {
     const { pix_ativo: _, ...resto } = cfg.value
@@ -153,6 +174,8 @@ async function salvarGeral(): Promise<void> {
         horario_funcionamento: temHorario.value
           ? { inicio: horario.value.inicio, fim: horario.value.fim, dias }
           : null,
+        horarios_extras: temHorario.value ? gravarExtras(extras.value) : [],
+        dias_especiais: gravarEspeciais(especiais.value),
       },
     })
     aplicar(r)
@@ -304,6 +327,11 @@ onMounted(carregar)
         </label>
       </fieldset>
     </div>
+    <HorariosEspeciais
+      v-model:extras="extras"
+      v-model:especiais="especiais"
+      :tem-horario="temHorario"
+    />
     <label class="marca">
       <input v-model="cfg.mostrar_tempo_preparo" type="checkbox" name="tempo-preparo" />
       Mostrar ao cliente o tempo de preparo estimado (calculado pelos últimos pedidos marcados como

@@ -5,11 +5,12 @@ resposta: o admin só vê quais campos estão preenchidos.
 """
 
 import secrets
+from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -53,6 +54,27 @@ async def _loja(db: AsyncSession, ator: Principal) -> Loja:
 # --- Configurações gerais --------------------------------------------------------------
 
 
+class DiaEspecial(BaseModel):
+    """Feriado ou data com horário próprio (vale no lugar do horário normal)."""
+
+    data: date
+    fechado: bool = True
+    inicio: str | None = None
+    fim: str | None = None
+    motivo: str = Field(default="", max_length=60)
+
+    @model_validator(mode="after")
+    def _horario(self) -> "DiaEspecial":
+        self.motivo = " ".join(self.motivo.split())
+        if self.fechado:
+            self.inicio = self.fim = None
+        else:
+            if not self.inicio or not self.fim:
+                raise ValueError("informe quando abre e fecha nesse dia")
+            HorarioDisponivel(inicio=self.inicio, fim=self.fim)
+        return self
+
+
 class ConfigLoja(BaseModel):
     exigir_pagamento_antecipado: bool
     aceitar_pagar_no_caixa: bool
@@ -64,6 +86,8 @@ class ConfigLoja(BaseModel):
     cozinha_alerta_vermelho_min: int = Field(ge=1, le=480)
     sessao_inatividade_horas: int = Field(ge=1, le=72)
     horario_funcionamento: HorarioDisponivel | None = None
+    horarios_extras: list[HorarioDisponivel] = Field(default_factory=list, max_length=14)
+    dias_especiais: list[DiaEspecial] = Field(default_factory=list, max_length=100)
     mensagem_boas_vindas: str = Field(default="", max_length=280)
     comissao_pct: Dinheiro = Field(default=Decimal("0"), ge=Decimal("0"), le=Decimal("50"))
     # Couvert artístico e consumação mínima, por pessoa, só em mesa (0 = sem).
@@ -76,6 +100,13 @@ class ConfigLoja(BaseModel):
     # Avaliação no Google: depois de uma nota boa, o cliente vê o link.
     google_avaliacao_url: str = Field(default="", max_length=300)
     google_avaliacao_nota_minima: int = Field(default=5, ge=1, le=5)
+
+    @field_validator("dias_especiais")
+    @classmethod
+    def _datas(cls, v: list[DiaEspecial]) -> list[DiaEspecial]:
+        if len({d.data for d in v}) != len(v):
+            raise ValueError("há duas linhas para a mesma data")
+        return sorted(v, key=lambda d: d.data)
 
     @field_validator("google_avaliacao_url")
     @classmethod

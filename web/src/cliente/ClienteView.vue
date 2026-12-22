@@ -9,7 +9,7 @@ import { gravar, ler } from '@/shared/armazenamento'
 import { paraDecimal } from '@/shared/dinheiro'
 import type { PixInfo } from '@/shared/pix/pix'
 import RodapeMarca from '@/shared/components/RodapeMarca.vue'
-import { formatarHora, formatarReais } from '@/shared/formato'
+import { formatarHora, formatarReais, quandoAbre } from '@/shared/formato'
 import CarrinhoFolha from './CarrinhoFolha.vue'
 import { useCarrinho } from './carrinho'
 import { deCentavos, paraCentavos } from './centavos'
@@ -693,8 +693,9 @@ onBeforeUnmount(() => {
         Os pedidos pelo QR Code estão indisponíveis no momento. Chame o atendente para pedir.
       </p>
       <p v-else-if="!info.loja.aberta" class="aviso-fechada" role="status">
-        A loja está fechada agora. Você pode ver o cardápio, mas os pedidos voltam no horário de
-        atendimento.
+        A loja está fechada agora<template v-if="info.loja.aviso_dia"> ({{ info.loja.aviso_dia }})</template>.
+        Você pode ver o cardápio, mas os pedidos voltam
+        {{ info.loja.abre_em ? quandoAbre(info.loja.abre_em, cardapio?.loja.fuso) : 'no horário de atendimento' }}.
       </p>
       <p v-else-if="pausadaAte" class="aviso-fechada" role="status">
         A cozinha está com muitos pedidos. Você pode ver o cardápio e pedir a partir das
@@ -840,6 +841,9 @@ onBeforeUnmount(() => {
                   <span class="preco">
                     {{ formatarReais(p.preco) }}<span v-if="p.unidade === 'kg'"> / kg</span>
                     <em v-if="!p.disponivel" class="selo">Esgotado</em>
+                    <em v-else-if="p.restam && Number(p.restam) <= 10" class="selo">
+                      Restam {{ p.restam.replace('.', ',') }}
+                    </em>
                   </span>
                 </span>
                 <img

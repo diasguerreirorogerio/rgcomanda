@@ -17,7 +17,7 @@ from app.models import Chamado, Loja, Pedido, PedidoItem, PontoAtendimento, Sess
 from app.models.atendimento import STATUS_SESSAO_ATIVA
 from app.perfis import AREAS
 from app.schemas.pedido import PedidoCriado, PedidoEntrada
-from app.services import atendimento, reservas
+from app.services import atendimento, limites, reservas
 from app.services.cardapio import aplicar_horario, obter_estrutura, traduzir
 from app.services.chamados import atender_chamado
 from app.services.eventos import registrar
@@ -409,7 +409,8 @@ async def cardapio(
 ) -> dict[str, Any]:
     """O mesmo cardápio do cliente (com disponibilidade e horários)."""
     loja = await _loja(db, ator)
-    return traduzir(aplicar_horario(await obter_estrutura(db, loja), datetime.now(UTC)), None)
+    estrutura = await limites.aplicar_no_cardapio(db, loja, await obter_estrutura(db, loja))
+    return traduzir(aplicar_horario(estrutura, datetime.now(UTC)), None)
 
 
 async def _lancar(

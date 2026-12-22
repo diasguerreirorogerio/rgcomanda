@@ -22,6 +22,7 @@ const emit = defineEmits<{
 
 const escolhas = ref<Record<string, string[]>>({})
 const observacao = ref('')
+const rapidas = ref<string[]>([])
 const quantidade = ref(1)
 const pesoTexto = ref('')
 const tentou = ref(false)
@@ -45,6 +46,7 @@ const dialogo = ref<HTMLElement | null>(null)
 function reiniciar(): void {
   escolhas.value = Object.fromEntries(props.produto.grupos.map((g) => [g.id, []]))
   observacao.value = ''
+  rapidas.value = []
   quantidade.value = 1
   pesoTexto.value = ''
   tentou.value = false
@@ -96,6 +98,20 @@ function tocar(grupoId: string, opcaoId: string): void {
   escolhas.value[grupoId] = alternar(g, escolhas.value[grupoId] ?? [], opcaoId)
 }
 
+/** O que a cozinha recebe: os botões marcados e o texto, em até 200 letras. */
+const MAX_OBSERVACAO = 200
+const juntar = (botoes: string[]) =>
+  [...botoes, observacao.value.trim()].filter(Boolean).join(', ')
+const cabe = (o: string) => juntar([...rapidas.value, o]).length <= MAX_OBSERVACAO
+const maxTexto = computed(() => {
+  const n = rapidas.value.join(', ').length
+  return Math.max(0, MAX_OBSERVACAO - (n ? n + 2 : 0))
+})
+function tocarRapida(o: string): void {
+  if (rapidas.value.includes(o)) rapidas.value = rapidas.value.filter((x) => x !== o)
+  else if (cabe(o)) rapidas.value = [...rapidas.value, o]
+}
+
 function confirmar(): void {
   tentou.value = true
   if (!valido.value || !quantidadeTexto.value) {
@@ -103,7 +119,7 @@ function confirmar(): void {
     primeiro?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     return
   }
-  emit('adicionar', quantidadeTexto.value, opcoesEscolhidas.value, observacao.value)
+  emit('adicionar', quantidadeTexto.value, opcoesEscolhidas.value, juntar(rapidas.value))
 }
 
 </script>
@@ -132,6 +148,9 @@ function confirmar(): void {
         </p>
 
         <p v-if="!produto.disponivel" class="aviso">Esgotado no momento.</p>
+        <p v-else-if="produto.restam" class="aviso">
+          Quantidade limitada: restam {{ produto.restam.replace('.', ',') }} hoje.
+        </p>
 
         <template v-if="podePedir && produto.disponivel">
           <fieldset
@@ -166,11 +185,28 @@ function confirmar(): void {
             </label>
           </fieldset>
 
+          <div
+            v-if="produto.observacoes_rapidas?.length"
+            class="rapidas"
+            role="group"
+            aria-label="Observações rápidas"
+          >
+            <button
+              v-for="o in produto.observacoes_rapidas"
+              :key="o"
+              type="button"
+              :aria-pressed="rapidas.includes(o)"
+              :disabled="!rapidas.includes(o) && !cabe(o)"
+              @click="tocarRapida(o)"
+            >
+              {{ rapidas.includes(o) ? '✓ ' : '' }}{{ o }}
+            </button>
+          </div>
           <label class="campo">
             <span>Alguma observação?</span>
             <textarea
               v-model="observacao"
-              maxlength="200"
+              :maxlength="maxTexto"
               rows="2"
               placeholder="Ex.: sem cebola, bem quente"
             />
@@ -357,6 +393,25 @@ legend {
 }
 .extra {
   color: var(--cor-texto-suave);
+}
+.rapidas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+.rapidas button {
+  min-height: 44px;
+  padding: 0 0.875rem;
+  border: 1px solid var(--cor-borda);
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.rapidas button[aria-pressed='true'] {
+  border: 2px solid currentColor;
+  font-weight: 600;
 }
 .campo {
   display: flex;

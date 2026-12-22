@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erros import ErroApi
 from app.models import Loja, PontoAtendimento, Reserva
-from app.services.cardapio import dentro_do_horario
+from app.services import horarios
 from app.services.eventos import publicar, registrar
 from app.services.fidelidade import mascarar, normalizar_telefone
 from app.services.sessao import config_da_loja
@@ -185,8 +185,7 @@ async def criar(
             raise ErroApi(
                 "longe_demais", f"Dá para reservar até {c['dias_max']} dias à frente.", 422
             )
-        horario = config_da_loja(loja).get("horario_funcionamento") or None
-        if not dentro_do_horario(horario, inicio.astimezone(ZoneInfo(loja.fuso))):
+        if not horarios.aberta_em(loja, inicio):
             raise ErroApi("fora_do_horario", "A loja não está aberta nesse horário.", 422)
         ativas = await db.scalar(
             select(func.count())
