@@ -423,6 +423,105 @@ async def test_api_de_verdade_fila_vale_balanca_etiqueta_rastreio_e_apps(
         assert r.status_code == 201, r.text
 
 
+async def test_api_de_verdade_margem_xml_cartoes_rodizio_indicacao_e_ponto(
+    servidor: str, db: AsyncSession
+) -> None:
+    from app.models import FichaTecnica, Insumo
+    from tests.test_nfe_compra import nota
+
+    loja = await criar_loja(db)
+    loja.config = {**loja.config, "taxa_servico_pct": "10", "couvert_valor": "5.00"}
+    await db.commit()
+    cat = await criar_categoria(db, loja)
+    burger = await criar_produto(db, loja, cat, "Burger", preco=Decimal("20.00"))
+    mesa = await criar_ponto(db, loja, "Mesa 09")
+    dono = await criar_usuario(db, loja, "dono")
+    cozinha = await criar_usuario(db, loja, "cozinha", email="coz-real@x.com")
+    carne = Insumo(loja_id=loja.id, nome="Carne", unidade="kg", saldo=Decimal("10"))
+    db.add(carne)
+    await db.flush()
+    db.add(
+        FichaTecnica(
+            loja_id=loja.id, produto_id=burger.id, insumo_id=carne.id, quantidade=Decimal("0.2")
+        )
+    )
+    await db.commit()
+
+    async with httpx.AsyncClient(base_url=servidor, timeout=10) as c:
+        caminhos = (await c.get("/api/openapi.json")).json()["paths"]
+        for novo in (
+            "/api/admin/margem",
+            "/api/admin/compras/xml/previa",
+            "/api/admin/compras/xml",
+            "/api/admin/conferencia",
+            "/api/admin/conferencia/repasses/csv",
+            "/api/caixa/sessoes/{sessao_id}/couvert",
+            "/api/admin/rodizios",
+            "/api/atendente/pontos/{ponto_id}/rodizio",
+            "/api/admin/previsao",
+            "/api/ponto",
+            "/api/admin/ponto",
+        ):
+            assert novo in caminhos, novo
+        h = await logar(c, loja, dono)
+
+        # XML da nota: a carne entra com custo e vira conta a pagar.
+        previa = (
+            await c.post("/api/admin/compras/xml/previa", json={"xml": nota()}, headers=h)
+        ).json()
+        assert {i["codigo"]: i["insumo_id"] for i in previa["itens"]}["CARNE"] == str(carne.id)
+        r = await c.post(
+            "/api/admin/compras/xml",
+            json={"xml": nota(), "itens": [{"numero": 2, "insumo_id": str(carne.id)}]},
+            headers=h,
+        )
+        assert r.status_code == 201, r.text
+
+        # Rodízio com couvert na mesa; burger sai a R$ 0.
+        r = await c.post(
+            "/api/admin/rodizios",
+            json={"nome": "Burger livre", "preco_adulto": "50", "categorias": [str(cat.id)]},
+            headers=h,
+        )
+        rod = r.json()
+        r = await c.post(
+            f"/api/atendente/pontos/{mesa.id}/rodizio",
+            json={"rodizio_id": rod["id"], "adultos": 2},
+            headers=h,
+        )
+        assert r.status_code == 200, r.text
+        sid = r.json()["id"]
+        p = await pedir(c, mesa, (burger, 4))
+        assert p["pedido"]["total"] == "0.00"
+        # 100 de rodízio + 10 de taxa + 2 × 5 de couvert.
+        assert p["sessao"]["total"] == "120.00" and p["sessao"]["couvert"] == "10.00"
+        await abrir_turno(c, h)
+        r = await c.post(
+            f"/api/caixa/sessoes/{sid}/pagamentos",
+            json={"metodo": "credito", "valor": "120.00"},
+            headers=h,
+        )
+        assert r.status_code == 201, r.text
+        if (await conta(c, h, sid))["status"] != "fechada":
+            r = await c.post(f"/api/caixa/sessoes/{sid}/fechar", headers=h)
+            assert r.status_code == 200, r.text
+
+        margem = (await c.get("/api/admin/margem", headers=h)).json()
+        assert margem["totais"]["receita_rodizio"] == "100.00"
+        hoje = datetime.now(UTC).date()
+        q = {"de": str(hoje - timedelta(days=2)), "ate": str(hoje + timedelta(days=40))}
+        conf = (await c.get("/api/admin/conferencia", params=q, headers=h)).json()
+        assert conf["totais"][0]["bruto"] == "120.00"
+        assert (await c.get("/api/admin/previsao", headers=h)).status_code == 200
+
+        # Ponto de quem é da cozinha.
+        hc = await logar(c, loja, cozinha)
+        r = await c.post("/api/ponto", json={"tipo": "entrada"}, headers=hc)
+        assert r.status_code == 201, r.text
+        rel = (await c.get("/api/admin/ponto", headers=h)).json()
+        assert rel["registros"][0]["usuario"] == cozinha.nome
+
+
 async def test_worker_de_verdade_passa_das_tarefas_periodicas(db: AsyncSession) -> None:
     """Sobe o worker ARQ num processo separado e espera as tarefas periódicas
     novas rodarem de verdade (apps de delivery, Telegram, fila, vales). Pega erro

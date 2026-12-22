@@ -20,6 +20,10 @@ interface Config {
   sessao_inatividade_horas: number
   horario_funcionamento: { inicio: string; fim: string; dias?: number[] | null } | null
   mensagem_boas_vindas: string
+  couvert_valor?: string
+  consumacao_minima_valor?: string
+  google_avaliacao_url?: string
+  google_avaliacao_nota_minima?: number
   pix_ativo: boolean
 }
 
@@ -52,6 +56,8 @@ const okPix = ref('')
 const salvando = ref(false)
 const taxaTexto = ref('')
 const comissaoTexto = ref('')
+const couvertTexto = ref('')
+const consumacaoTexto = ref('')
 const temHorario = ref(false)
 const horario = ref({ inicio: '07:00', fim: '22:00', dias: [0, 1, 2, 3, 4, 5, 6] as number[] })
 const segredos = ref<Record<string, string>>({})
@@ -73,6 +79,8 @@ function aplicar(c: Config): void {
   cfg.value = c
   taxaTexto.value = paraTexto(c.taxa_servico_pct)
   comissaoTexto.value = paraTexto(c.comissao_pct ?? '0')
+  couvertTexto.value = paraTexto(c.couvert_valor ?? '0')
+  consumacaoTexto.value = paraTexto(c.consumacao_minima_valor ?? '0')
   temHorario.value = !!c.horario_funcionamento
   if (c.horario_funcionamento) {
     horario.value = {
@@ -113,6 +121,12 @@ async function salvarGeral(): Promise<void> {
     erro.value = 'Comissão inválida.'
     return
   }
+  const couvert = paraDecimal(couvertTexto.value || '0')
+  const consumacao = paraDecimal(consumacaoTexto.value || '0')
+  if (couvert === null || consumacao === null) {
+    erro.value = 'Couvert ou consumação mínima inválidos.'
+    return
+  }
   salvando.value = true
   try {
     const { pix_ativo: _, ...resto } = cfg.value
@@ -123,6 +137,9 @@ async function salvarGeral(): Promise<void> {
         ...resto,
         taxa_servico_pct: taxa,
         comissao_pct: comissao,
+        couvert_valor: couvert,
+        consumacao_minima_valor: consumacao,
+        google_avaliacao_url: (cfg.value.google_avaliacao_url ?? '').trim(),
         horario_funcionamento: temHorario.value
           ? { inicio: horario.value.inicio, fim: horario.value.fim, dias }
           : null,
@@ -234,6 +251,16 @@ onMounted(carregar)
         <small>Vale para quem não tem percentual próprio em Usuários.</small>
       </label>
       <label>
+        Couvert artístico por pessoa (R$)
+        <input v-model="couvertTexto" inputmode="decimal" name="couvert" />
+        <small>Só em mesa. Zero desliga. O caixa pode tirar da conta.</small>
+      </label>
+      <label>
+        Consumação mínima por pessoa (R$)
+        <input v-model="consumacaoTexto" inputmode="decimal" name="consumacao" />
+        <small>Só em mesa. A conta completa o que faltar.</small>
+      </label>
+      <label>
         Cozinha: alerta amarelo (min)
         <input v-model.number="cfg.cozinha_alerta_amarelo_min" type="number" min="1" max="240" />
       </label>
@@ -265,6 +292,28 @@ onMounted(carregar)
     <label>
       Mensagem de boas-vindas no cardápio
       <textarea v-model="cfg.mensagem_boas_vindas" maxlength="280" rows="2" />
+    </label>
+    <label>
+      Link de avaliação no Google
+      <input
+        v-model="cfg.google_avaliacao_url"
+        type="url"
+        maxlength="300"
+        name="google"
+        placeholder="https://g.page/r/.../review"
+      />
+      <small>Depois de uma nota boa, o cliente vê um botão para avaliar a loja no Google.</small>
+    </label>
+    <label>
+      Nota mínima para o convite
+      <input
+        v-model.number="cfg.google_avaliacao_nota_minima"
+        type="number"
+        min="1"
+        max="5"
+        name="nota-google"
+      />
+      <small>Estrelas a partir das quais o botão aparece (5 = só nota máxima).</small>
     </label>
     <div class="acoes">
       <button type="submit" class="primario" :disabled="salvando">Salvar configurações</button>

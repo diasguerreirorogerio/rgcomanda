@@ -8,15 +8,40 @@ no balcão, totem e online o id vem junto do token do aparelho.
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erros import ErroApi
-from app.models import Avaliacao, PontoAtendimento, Sessao
+from app.models import Avaliacao, Loja, PontoAtendimento, Sessao
 
 JANELA = timedelta(hours=12)
+# Só links do Google (perfil da empresa / Maps): o botão não leva o cliente a
+# outro site, mesmo que alguém grave outra coisa na config.
+HOSTS_GOOGLE = ("g.page", "maps.app.goo.gl", "goo.gl", "google.com", "google.com.br")
+
+
+def link_google_valido(url: str) -> bool:
+    try:
+        partes = urlsplit(url)
+    except ValueError:
+        return False
+    host = (partes.hostname or "").lower()
+    if partes.scheme != "https" or partes.username or partes.password or partes.port:
+        return False
+    return any(host == h or host.endswith("." + h) for h in HOSTS_GOOGLE)
+
+
+def convite_google(loja: Loja, nota: int) -> str | None:
+    """Link para avaliar a loja no Google quando a nota é boa (config da loja)."""
+    cfg = loja.config or {}
+    url = (cfg.get("google_avaliacao_url") or "").strip()
+    minima = int(cfg.get("google_avaliacao_nota_minima") or 5)
+    if not url or nota < minima or not link_google_valido(url):
+        return None
+    return url
 
 
 async def avaliar(

@@ -4,6 +4,7 @@
  * pagar), contas a pagar e sugestão de compra pelo consumo recente.
  */
 import { computed, onMounted, reactive, ref } from 'vue'
+import XmlNotaCard from './XmlNotaCard.vue'
 import { api, apiArquivo } from '@/shared/api'
 import { formatarDataHora, formatarReais } from '@/shared/formato'
 import { hojeNoFuso, itensValidos, totalCompra, type ItemCompra } from './compras'
@@ -59,7 +60,7 @@ interface Sugestao {
   }[]
 }
 
-const aba = ref<'compra' | 'contas' | 'sugestao' | 'fornecedores'>('compra')
+const aba = ref<'compra' | 'xml' | 'contas' | 'sugestao' | 'fornecedores'>('compra')
 const erro = ref('')
 const ok = ref('')
 const fornecedores = ref<Fornecedor[]>([])
@@ -293,6 +294,11 @@ function trocar(nova: typeof aba.value): void {
   if (nova === 'sugestao' && !sugestao.value) void carregarSugestao()
 }
 
+function notaImportada(msg: string): void {
+  ok.value = msg
+  void carregarBase()
+}
+
 onMounted(carregarBase)
 </script>
 
@@ -301,12 +307,15 @@ onMounted(carregarBase)
     <h2>Compras</h2>
     <nav class="abas" aria-label="Partes de compras">
       <button type="button" :class="{ ativa: aba === 'compra' }" @click="trocar('compra')">Registrar compra</button>
+      <button type="button" :class="{ ativa: aba === 'xml' }" @click="trocar('xml')">Importar XML</button>
       <button type="button" :class="{ ativa: aba === 'contas' }" @click="trocar('contas')">Contas a pagar</button>
       <button type="button" :class="{ ativa: aba === 'sugestao' }" @click="trocar('sugestao')">Sugestão de compra</button>
       <button type="button" :class="{ ativa: aba === 'fornecedores' }" @click="trocar('fornecedores')">Fornecedores</button>
     </nav>
     <p v-if="erro" class="erro" role="alert">⚠ {{ erro }}</p>
     <p v-if="ok" class="ok" role="status">✓ {{ ok }}</p>
+
+    <XmlNotaCard v-if="aba === 'xml'" :insumos="insumos" @importada="notaImportada" />
 
     <form v-if="aba === 'compra'" class="cartao" @submit.prevent="registrarCompra">
       <h3>Entrada de mercadoria</h3>

@@ -275,6 +275,11 @@ async def juntar(
         exigir_ativa(o)
         if o.id == destino.id:
             raise ErroApi("mesma_sessao", "Não dá para juntar uma conta com ela mesma.", 409)
+    rodizios = {s.rodizio_id for s in (destino, *origens) if s.rodizio_id}
+    if len(rodizios) > 1:
+        raise ErroApi(
+            "rodizios_diferentes", "As mesas estão em rodízios diferentes. Ajuste antes.", 409
+        )
     ids = [o.id for o in origens]
     agora = datetime.now(UTC)
     for modelo in (Pedido, Chamado, Pagamento):
@@ -290,6 +295,16 @@ async def juntar(
             destino.nome_cliente = o.nome_cliente
         if o.pessoas:
             destino.pessoas = min(99, (destino.pessoas or 0) + o.pessoas)
+        if o.rodizio_id:
+            # O rodízio vai junto: soma as pessoas e o valor já combinado.
+            destino.rodizio_id = o.rodizio_id
+            destino.rodizio_adultos += o.rodizio_adultos
+            destino.rodizio_criancas += o.rodizio_criancas
+            destino.rodizio_valor += o.rodizio_valor
+            o.rodizio_id = None
+            o.rodizio_adultos = o.rodizio_criancas = 0
+            o.rodizio_valor = Decimal("0.00")
+        o.couvert = o.consumacao_complemento = Decimal("0.00")
         o.status = "cancelada"
         o.fechada_em = agora
         o.subtotal = o.taxa_servico = o.desconto = o.total = o.total_pago = Decimal("0.00")

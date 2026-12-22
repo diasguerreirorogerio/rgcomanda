@@ -25,6 +25,12 @@ CONFIG_PADRAO: dict[str, Any] = {
     "mensagem_boas_vindas": "",
     # Comissão padrão do garçom sobre o consumo das mesas dele (0 = sem comissão).
     "comissao_pct": "0.00",
+    # Couvert artístico e consumação mínima por pessoa (mesa; 0 = sem cobrança).
+    "couvert_valor": "0.00",
+    "consumacao_minima_valor": "0.00",
+    # Avaliação no Google depois de uma nota boa.
+    "google_avaliacao_url": "",
+    "google_avaliacao_nota_minima": 5,
 }
 
 

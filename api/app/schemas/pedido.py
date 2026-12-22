@@ -89,6 +89,8 @@ class ItemSaida(BaseModel):
     preco_original: Decimal | None = None
     promocao: str | None = None
     componentes: list[dict[str, Any]] = []
+    # Incluso no rodízio da mesa (sai a R$ 0).
+    rodizio: bool = False
 
 
 class PedidoSaida(BaseModel):
@@ -113,6 +115,12 @@ class SessaoSaida(BaseModel):
     total_pago: Decimal
     cobrar_taxa: bool = True
     taxa_entrega: Decimal = Decimal("0.00")
+    # Couvert artístico (por pessoa) e o complemento da consumação mínima.
+    couvert: Decimal = Decimal("0.00")
+    cobrar_couvert: bool = True
+    consumacao_complemento: Decimal = Decimal("0.00")
+    # Rodízio da mesa: {id, nome, adultos, criancas, valor, categorias}.
+    rodizio: dict[str, Any] | None = None
     entrega: dict[str, Any] | None = None
     cashback_usado: Decimal = Decimal("0.00")
     cupom_codigo: str | None = None
@@ -148,4 +156,5 @@ def item_saida(item: Any) -> ItemSaida:
         preco_original=item.preco_original,
         promocao=item.promocao,
         componentes=item.componentes or [],
+        rodizio=bool(getattr(item, "rodizio", False)),
     )

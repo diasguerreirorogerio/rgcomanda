@@ -332,6 +332,28 @@ async def definir_taxa(
     return await _conta(db, sessao)
 
 
+class Couvert(BaseModel):
+    cobrar_couvert: bool
+
+
+@router.put("/sessoes/{sessao_id}/couvert")
+async def definir_couvert(
+    sessao_id: uuid.UUID,
+    entrada: Couvert,
+    ator: Principal = Depends(operador),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    """Tira (ou volta) o couvert artístico desta conta."""
+    sessao = await svc.definir_couvert(
+        db,
+        loja=await _loja(db, ator),
+        sessao_id=sessao_id,
+        cobrar=entrada.cobrar_couvert,
+        usuario_id=ator.usuario_id,
+    )
+    return await _conta(db, sessao)
+
+
 class Desconto(BaseModel):
     valor: Dinheiro
     motivo: str | None = Field(default=None, max_length=200)

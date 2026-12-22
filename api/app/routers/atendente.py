@@ -28,6 +28,7 @@ from app.services.pedido import (
     sessao_saida,
     validar_idempotency_key,
 )
+from app.services.sessao import recalcular_sessao
 from app.tenancy import Principal, db_loja, exigir_perfil
 
 router = APIRouter(prefix="/atendente", tags=["atendente"])
@@ -318,6 +319,18 @@ async def atualizar_sessao(
     atendimento.exigir_ativa(sessao)
     for campo in entrada.model_fields_set:
         setattr(sessao, campo, getattr(entrada, campo))
+    if "pessoas" in entrada.model_fields_set:
+        # Couvert e consumação mínima são por pessoa.
+        loja = await db.get(Loja, ator.loja_id)
+        ponto = await _ponto(db, sessao.loja_id, sessao.ponto_id)
+        assert loja is not None
+        await recalcular_sessao(db, sessao, loja, ponto.tipo)
+        if sessao.total_pago > sessao.total:
+            raise ErroApi(
+                "pago_maior_que_total",
+                "Já foi pago mais do que o novo total. Estorne um pagamento antes.",
+                409,
+            )
     await db.commit()
     await atendimento.avisar_sessao(ator.loja_id, sessao, sessao.ponto_id)
     return await _sessao_detalhe(db, sessao)

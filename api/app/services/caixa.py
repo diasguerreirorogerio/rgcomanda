@@ -334,6 +334,34 @@ async def definir_taxa(
     return sessao
 
 
+async def definir_couvert(
+    db: AsyncSession, *, loja: Loja, sessao_id: uuid.UUID, cobrar: bool, usuario_id: uuid.UUID
+) -> Sessao:
+    """O caixa pode tirar o couvert artístico da conta (e voltar atrás)."""
+    sessao = await _travar_sessao(db, loja.id, sessao_id)
+    exigir_ativa(sessao)
+    sessao.cobrar_couvert = cobrar
+    await _recalcular(db, loja, sessao)
+    if sessao.total_pago > sessao.total:
+        raise ErroApi(
+            "pago_maior_que_total",
+            "Já foi pago mais do que o novo total. Estorne um pagamento antes.",
+            409,
+        )
+    registrar(
+        db,
+        loja.id,
+        "sessao.couvert",
+        ref_tabela="sessao",
+        ref_id=sessao.id,
+        usuario_id=usuario_id,
+        dados={"cobrar": cobrar, "couvert": str(sessao.couvert)},
+    )
+    await db.commit()
+    await avisar_sessao(loja.id, sessao, sessao.ponto_id)
+    return sessao
+
+
 async def aplicar_desconto(
     db: AsyncSession,
     *,
@@ -346,7 +374,14 @@ async def aplicar_desconto(
     """Desconto em reais sobre a conta (só gerente ou dono; a rota verifica)."""
     sessao = await _travar_sessao(db, loja.id, sessao_id)
     exigir_ativa(sessao)
-    bruto = sessao.subtotal + sessao.taxa_servico + sessao.taxa_entrega
+    bruto = (
+        sessao.subtotal
+        + sessao.rodizio_valor
+        + sessao.taxa_servico
+        + sessao.taxa_entrega
+        + sessao.couvert
+        + sessao.consumacao_complemento
+    )
     if valor > bruto:
         raise ErroApi(
             "desconto_maior_que_conta",

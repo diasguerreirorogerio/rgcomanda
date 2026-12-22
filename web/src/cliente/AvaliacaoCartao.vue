@@ -10,17 +10,33 @@ const comentario = ref('')
 const ocupado = ref(false)
 const enviada = ref(false)
 const erro = ref<string | null>(null)
+/** Nota boa e loja com link configurado: convite para avaliar no Google. */
+const google = ref<string | null>(null)
+
+function linkGoogleSeguro(url: string | null | undefined): string | null {
+  if (!url) return null
+  try {
+    const u = new URL(url)
+    const host = u.hostname.toLowerCase()
+    const hosts = ['g.page', 'maps.app.goo.gl', 'goo.gl', 'google.com', 'google.com.br']
+    if (u.protocol !== 'https:') return null
+    return hosts.some((h) => host === h || host.endsWith('.' + h)) ? u.toString() : null
+  } catch {
+    return null
+  }
+}
 
 async function enviar(): Promise<void> {
   if (!nota.value || ocupado.value) return
   ocupado.value = true
   erro.value = null
   try {
-    await api(`/publico/${encodeURIComponent(props.token)}/avaliacao`, {
+    const r = await api<{ google_url?: string | null }>(`/publico/${encodeURIComponent(props.token)}/avaliacao`, {
       method: 'POST',
       json: { sessao_id: props.sessaoId, nota: nota.value, comentario: comentario.value.trim() || null },
       headers: props.cabecalhos,
     })
+    google.value = linkGoogleSeguro(r.google_url)
     enviada.value = true
   } catch (e) {
     if (e instanceof ErroApi && e.codigo === 'ja_avaliada') enviada.value = true
@@ -33,7 +49,15 @@ async function enviar(): Promise<void> {
 
 <template>
   <section class="avaliacao" aria-labelledby="t-avaliacao">
-    <p v-if="enviada" role="status">Obrigado pela avaliação!</p>
+    <div v-if="enviada">
+      <p role="status">Obrigado pela avaliação!</p>
+      <template v-if="google">
+        <p>Que bom que gostou! Pode contar isso no Google também?</p>
+        <a :href="google" class="botao primario" target="_blank" rel="noopener noreferrer">
+          Avaliar no Google
+        </a>
+      </template>
+    </div>
     <form v-else @submit.prevent="enviar">
       <h3 id="t-avaliacao">Como foi o atendimento?</h3>
       <div class="estrelas" role="radiogroup" aria-label="Nota de 1 a 5">

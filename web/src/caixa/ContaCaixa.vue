@@ -289,6 +289,13 @@ async function definirTaxa(cobrar: boolean): Promise<void> {
   if (c) emit('atualizada', c)
 }
 
+async function definirCouvert(cobrar: boolean): Promise<void> {
+  const c = await fazer(() =>
+    api<Conta>(`${base.value}/couvert`, { method: 'PUT', json: { cobrar_couvert: cobrar } }),
+  )
+  if (c) emit('atualizada', c)
+}
+
 async function salvarDesconto(): Promise<void> {
   const v = descontoTexto.value.trim() ? paraDecimal(descontoTexto.value) : '0.00'
   if (!v) {
@@ -406,6 +413,32 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
         <dl class="totais">
           <dt>Subtotal</dt>
           <dd>{{ formatarReais(conta.subtotal) }}</dd>
+          <template v-if="conta.rodizio">
+            <dt>
+              Rodízio {{ conta.rodizio.nome }} ({{ conta.rodizio.adultos }} ad.<template
+                v-if="conta.rodizio.criancas"
+                >, {{ conta.rodizio.criancas }} cri.</template
+              >)
+            </dt>
+            <dd>{{ formatarReais(conta.rodizio.valor) }}</dd>
+          </template>
+          <template v-if="Number(conta.couvert) || conta.cobrar_couvert === false">
+            <dt>Couvert artístico</dt>
+            <dd>{{ formatarReais(conta.couvert ?? '0') }}</dd>
+            <label v-if="ativa" class="recusa">
+              <input
+                type="checkbox"
+                :checked="conta.cobrar_couvert === false"
+                :disabled="ocupado"
+                @change="definirCouvert(!($event.target as HTMLInputElement).checked)"
+              />
+              Tirar o couvert desta conta
+            </label>
+          </template>
+          <template v-if="Number(conta.consumacao_complemento)">
+            <dt>Consumação mínima (complemento)</dt>
+            <dd>{{ formatarReais(conta.consumacao_complemento!) }}</dd>
+          </template>
           <template v-if="Number(conta.taxa_entrega)">
             <dt>Taxa de entrega</dt>
             <dd>{{ formatarReais(conta.taxa_entrega!) }}</dd>
@@ -728,6 +761,15 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
         </template>
         <p v-if="Number(conta.taxa_entrega)" class="i-linha">
           <span>Taxa de entrega</span><span>{{ formatarReais(conta.taxa_entrega!) }}</span>
+        </p>
+        <p v-if="conta.rodizio" class="i-linha">
+          <span>Rodízio {{ conta.rodizio.nome }}</span><span>{{ formatarReais(conta.rodizio.valor) }}</span>
+        </p>
+        <p v-if="Number(conta.couvert)" class="i-linha">
+          <span>Couvert artístico</span><span>{{ formatarReais(conta.couvert!) }}</span>
+        </p>
+        <p v-if="Number(conta.consumacao_complemento)" class="i-linha">
+          <span>Consumação mínima</span><span>{{ formatarReais(conta.consumacao_complemento!) }}</span>
         </p>
         <p v-if="Number(conta.taxa_servico)" class="i-linha">
           <span>Taxa de serviço (opcional)</span><span>{{ formatarReais(conta.taxa_servico) }}</span>

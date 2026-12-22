@@ -145,6 +145,24 @@ async def montar_dados(db: AsyncSession, loja: Loja, sessao: Sessao) -> dict[str
                 "valor_total": str(item.total),
             }
         )
+    if sessao.rodizio_id and sessao.rodizio_valor > 0:
+        # Rodízio entra como um item (preço por pessoa × pessoas).
+        pessoas = (sessao.rodizio_adultos or 0) + (sessao.rodizio_criancas or 0)
+        itens.append(
+            {
+                "numero": len(itens) + 1,
+                "codigo": "RODIZIO",
+                "descricao": "Rodízio",
+                "ncm": cfg["ncm"],
+                "cfop": cfg["cfop"],
+                "csosn": cfg["csosn"],
+                "cest": None,
+                "unidade": "UN",
+                "quantidade": str(pessoas or 1),
+                "valor_unitario": str(arredondar(sessao.rodizio_valor / (pessoas or 1))),
+                "valor_total": str(sessao.rodizio_valor),
+            }
+        )
     pagamentos = list(
         await db.scalars(
             select(Pagamento).where(
@@ -161,10 +179,18 @@ async def montar_dados(db: AsyncSession, loja: Loja, sessao: Sessao) -> dict[str
         "referencia": str(sessao.id),
         "emitente": {"cnpj": loja.cnpj or "", "nome": loja.nome},
         "itens": itens,
-        "valor_itens": str(sessao.subtotal),
+        "valor_itens": str(sessao.subtotal + (sessao.rodizio_valor or 0)),
         "desconto": str(arredondar(desconto)),
-        # Taxa de serviço e entrega entram como "outras despesas".
-        "outras_despesas": str(arredondar(sessao.taxa_servico + sessao.taxa_entrega)),
+        # Taxa de serviço, entrega, couvert e consumação mínima entram como
+        # "outras despesas".
+        "outras_despesas": str(
+            arredondar(
+                sessao.taxa_servico
+                + sessao.taxa_entrega
+                + sessao.couvert
+                + sessao.consumacao_complemento
+            )
+        ),
         "total": str(sessao.total),
         "pagamentos": [
             {

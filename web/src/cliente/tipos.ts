@@ -57,6 +57,8 @@ export interface ItemPedido {
   observacao: string | null
   status: string
   motivo_cancelamento?: string | null
+  /** Incluso no rodízio da mesa (sai a R$ 0). */
+  rodizio?: boolean
 }
 
 export interface Pedido {
@@ -76,6 +78,17 @@ export interface Sessao {
   nome_cliente: string | null
   subtotal: string
   taxa_servico: string
+  couvert?: string
+  cobrar_couvert?: boolean
+  consumacao_complemento?: string
+  rodizio?: {
+    id: string
+    nome: string
+    adultos: number
+    criancas: number
+    valor: string
+    categorias: string[]
+  } | null
   /** Pedido online: taxa de entrega (vem da tabela de bairros da loja). */
   taxa_entrega?: string
   entrega?: DadosEntrega | null
@@ -86,6 +99,8 @@ export interface Sessao {
     saldo: string
     previsto: string
     pode_usar: boolean
+    codigo_indicacao?: string | null
+    indicacao_bonus?: string
   } | null
   desconto: string
   /** Cupom aplicado na conta (o desconto é calculado no servidor). */
@@ -130,6 +145,8 @@ export interface ConfigFidelidade {
   validade_dias: number
   resgate_minimo: string
   aniversario?: boolean
+  /** Indique um amigo: bônus para quem indicou ("0.00" = desligado). */
+  indicacao_bonus?: string
 }
 
 export interface ConfigOnline {

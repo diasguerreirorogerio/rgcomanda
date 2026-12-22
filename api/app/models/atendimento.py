@@ -95,6 +95,15 @@ class Sessao(IdMixin, LojaMixin, TimestampMixin, Base):
         ),
         CheckConstraint(f"status IN ({_em(STATUS_SESSAO)})", name="status"),
         CheckConstraint("pessoas IS NULL OR pessoas BETWEEN 1 AND 99", name="pessoas"),
+        ForeignKeyConstraint(
+            ["loja_id", "rodizio_id"],
+            ["rodizio.loja_id", "rodizio.id"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "rodizio_id IS NULL OR rodizio_adultos + rodizio_criancas BETWEEN 1 AND 99",
+            name="rodizio_pessoas",
+        ),
     )
 
     ponto_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
@@ -134,6 +143,16 @@ class Sessao(IdMixin, LojaMixin, TimestampMixin, Base):
     garcom_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("usuario.id", ondelete="SET NULL")
     )
+    # Couvert artístico por pessoa (config da loja); o caixa pode tirar.
+    couvert: Mapped[Decimal] = _dinheiro()
+    cobrar_couvert: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
+    # Consumação mínima: o que falta para chegar ao mínimo por pessoa.
+    consumacao_complemento: Mapped[Decimal] = _dinheiro()
+    # Rodízio: preço por pessoa; itens das categorias incluídas saem a R$ 0.
+    rodizio_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    rodizio_adultos: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
+    rodizio_criancas: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
+    rodizio_valor: Mapped[Decimal] = _dinheiro()
 
 
 class ContadorPedido(Base):
@@ -222,6 +241,8 @@ class PedidoItem(IdMixin, LojaMixin, TimestampMixin, Base):
         JSONB, server_default=text("'[]'::jsonb"), default=list
     )
     observacao: Mapped[str | None] = mapped_column(String(200))
+    # Item incluso no rodízio da mesa (lançado a R$ 0, só cobra adicionais).
+    rodizio: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     setor_preparo: Mapped[str] = mapped_column(String(10))
     status: Mapped[str] = mapped_column(String(10), server_default="normal", default="normal")
     motivo_cancelamento: Mapped[str | None] = mapped_column(String(200))

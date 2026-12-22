@@ -30,6 +30,7 @@ async function sair() {
         >
       </small>
     </span>
+    <RouterLink v-if="auth.usuario?.loja" to="/ponto" class="senha">Ponto</RouterLink>
     <RouterLink v-if="auth.usuario" to="/minha-senha" class="senha">Minha senha</RouterLink>
     <RouterLink
       v-if="auth.usuario && ['gerente', 'dono', 'superadmin'].includes(auth.usuario.perfil)"
