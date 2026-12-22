@@ -69,6 +69,8 @@ class AdicionalSaida(BaseModel):
     grupo: str
     nome: str
     preco_extra: Decimal
+    # Para "pedir de novo" (pedidos de apps de fora não têm).
+    opcao_id: uuid.UUID | None = None
 
 
 class ItemSaida(BaseModel):

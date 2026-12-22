@@ -29,6 +29,10 @@ CONFIG_PADRAO: dict[str, Any] = {
     "couvert_valor": "0.00",
     "consumacao_minima_valor": "0.00",
     # Avaliação no Google depois de uma nota boa.
+    # Meta de vendas do dia, na tela inicial do admin (0 = sem meta).
+    "meta_dia": "0.00",
+    # Mostra ao cliente o tempo de preparo estimado pelos últimos pedidos.
+    "mostrar_tempo_preparo": False,
     "google_avaliacao_url": "",
     "google_avaliacao_nota_minima": 5,
 }

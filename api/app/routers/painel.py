@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.erros import ErroApi
 from app.models import Impressora, Loja, Pedido, PedidoItem, PontoAtendimento, Sessao
 from app.perfis import AREAS
+from app.services.operacao import pausa_ate
 from app.services.pedido import mudar_status
 from app.services.sessao import config_da_loja
 from app.tenancy import Principal, db_loja, exigir_perfil
@@ -132,12 +133,14 @@ async def listar(
     ).all()
     loja = await db.get(Loja, ator.loja_id)
     cfg = config_da_loja(loja)
+    pausa = pausa_ate(loja)
     return {
         "pedidos": await _montar(db, ator.loja_id, [tuple(r) for r in linhas], setor),
         "alerta_amarelo_min": int(cfg.get("cozinha_alerta_amarelo_min") or 10),
         "alerta_vermelho_min": int(cfg.get("cozinha_alerta_vermelho_min") or 20),
         "setores": list(SETORES),
         "agora": datetime.now(UTC).isoformat(),
+        "pausada_ate": pausa.isoformat() if pausa else None,
         # Impressoras térmicas (agente local) ativas: o painel mostra "reimprimir".
         "impressoras": await db.scalar(
             select(func.count())

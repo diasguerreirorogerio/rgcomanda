@@ -15,6 +15,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -30,7 +31,7 @@ from app.ratelimit import limitar
 from app.redis import get_redis
 from app.schemas.comum import Dinheiro
 from app.schemas.pedido import PedidoCriado, PedidoEntrada
-from app.services import avaliacoes, cartao, fidelidade, online, pix, promocoes
+from app.services import avaliacoes, cartao, fidelidade, online, operacao, pix, promocoes
 from app.services.cardapio import aplicar_horario, config_idiomas, obter_estrutura, traduzir
 from app.services.chamados import criar_chamado
 from app.services.eventos import assinatura, para_cliente, proxima, publicar, registrar
@@ -160,6 +161,7 @@ async def _sessao_visivel(
 def _loja_publica(loja: Loja, ponto: PontoAtendimento | None = None) -> dict[str, Any]:
     cfg = config_da_loja(loja)
     extra: dict[str, Any] = {}
+    pausa = operacao.pausa_ate(loja)
     if ponto is not None and ponto.tipo == "online":
         extra["online"] = online.publico(loja)
     return {
@@ -170,6 +172,8 @@ def _loja_publica(loja: Loja, ponto: PontoAtendimento | None = None) -> dict[str
         "cor_primaria": loja.cor_primaria,
         "mensagem_boas_vindas": cfg.get("mensagem_boas_vindas") or None,
         "aberta": loja_aberta(loja) and not loja.bloqueio,
+        # Cozinha cheia: a equipe segurou os pedidos do cliente até esta hora.
+        "pausada_ate": pausa.isoformat() if pausa else None,
         # Mensalidade em atraso: o cardápio aparece, mas sem pedidos pelo QR.
         "indisponivel": bool(loja.bloqueio),
         "horario_funcionamento": cfg.get("horario_funcionamento") or None,
@@ -221,7 +225,12 @@ async def abrir_qr(
             identificador=ponto.identificador,
         )
     return {
-        "loja": _loja_publica(loja, ponto),
+        "loja": {
+            **_loja_publica(loja, ponto),
+            "tempo_preparo_min": (
+                await operacao.tempo_preparo(db, loja) if ponto.tipo != "online" else None
+            ),
+        },
         "ponto": {"tipo": ponto.tipo, "identificador": ponto.identificador},
         "sessao": (await sessao_saida(db, sessao)).model_dump(mode="json") if sessao else None,
     }
@@ -280,6 +289,15 @@ async def enviar_pedido(
             )
         raise ErroApi(
             "loja_fechada", "A loja está fechada agora. Volte no horário de atendimento.", 409
+        )
+    pausa = operacao.pausa_ate(loja)
+    if pausa and await pedido_por_chave(db, loja.id, chave) is None:
+        hora = pausa.astimezone(ZoneInfo(loja.fuso)).strftime("%H:%M")
+        raise ErroApi(
+            "pedidos_pausados",
+            f"A cozinha está com muitos pedidos. Tente de novo a partir das {hora}.",
+            409,
+            {"pausada_ate": pausa.isoformat()},
         )
     await limitar(
         f"pedido:ponto:{ponto.id}",

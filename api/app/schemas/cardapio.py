@@ -1,5 +1,6 @@
 import re
 import uuid
+from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -190,6 +191,8 @@ class ProdutoSaida(_Base):
     fiscal: dict[str, Any] | None = None
     alergenos: list[str] = []
     validade_horas: int | None = None
+    # Esgotado só por hoje: quando volta sozinho.
+    volta_em: datetime | None = None
 
 
 class ProdutoDetalhe(ProdutoSaida):

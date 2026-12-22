@@ -7,12 +7,14 @@ RLS, então essa trava é necessária além dele.
 """
 
 import uuid
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    DateTime,
     ForeignKeyConstraint,
     Index,
     Integer,
@@ -88,6 +90,8 @@ class Produto(IdMixin, LojaMixin, TimestampMixin, Base):
     esgotado_auto: Mapped[bool] = mapped_column(
         Boolean, server_default=text("false"), default=False
     )
+    # Esgotado só por hoje: o worker devolve ao cardápio nesta hora.
+    volta_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     destaque: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     ordem: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
     codigo: Mapped[str | None] = mapped_column(String(30))
