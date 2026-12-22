@@ -52,7 +52,7 @@ export interface ItemPedido {
   quantidade: string
   unidade: 'un' | 'kg'
   preco_unitario: string
-  adicionais: { grupo: string; nome: string; preco_extra: string }[]
+  adicionais: { grupo: string; nome: string; preco_extra: string; opcao_id?: string | null }[]
   total: string
   observacao: string | null
   status: string
@@ -121,6 +121,10 @@ export interface InfoQr {
     cor_primaria: string | null
     mensagem_boas_vindas: string | null
     aberta: boolean
+    /** Cozinha cheia: pedidos do cliente pausados até esta hora. */
+    pausada_ate?: string | null
+    /** Preparo estimado pelos últimos pedidos (null: não mostrar). */
+    tempo_preparo_min?: number | null
     /** Mensalidade da loja em atraso: cardápio sem pedidos pelo QR. */
     indisponivel?: boolean
     /** Pix pelo sistema: 'psp' (confirma sozinho), 'estatico' ou null. */

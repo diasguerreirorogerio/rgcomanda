@@ -40,6 +40,8 @@ export interface Produto {
   codigo: string | null
   alergenos?: string[]
   validade_horas?: number | null
+  /** Esgotado só por hoje: volta sozinho nesta hora. */
+  volta_em?: string | null
 }
 
 export interface ProdutoDetalhe extends Produto {

@@ -167,12 +167,23 @@ export const routes: RouteRecordRaw[] = [
         component: () => import('./atendente/FilaView.vue'),
       },
       {
+        path: 'esgotados',
+        name: 'atendente-esgotados',
+        component: () => import('./painel/EsgotadosLista.vue'),
+      },
+      {
         path: 'lancar/:pontoId',
         name: 'atendente-lancar',
         component: () => import('./atendente/LancarView.vue'),
         props: true,
       },
     ],
+  },
+  {
+    path: '/esgotados',
+    name: 'esgotados',
+    component: () => import('./painel/EsgotadosView.vue'),
+    meta: { perfis: AREAS.painel },
   },
   {
     path: '/etiquetas',
@@ -192,6 +203,11 @@ export const routes: RouteRecordRaw[] = [
     meta: { perfis: AREAS.admin },
     children: [
       { path: '', name: 'admin', component: () => import('./admin/AdminInicio.vue') },
+      {
+        path: 'historico',
+        name: 'admin-historico',
+        component: () => import('./admin/HistoricoView.vue'),
+      },
       {
         path: 'gestao',
         name: 'admin-gestao',

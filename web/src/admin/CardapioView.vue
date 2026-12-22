@@ -2,7 +2,9 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { api, ErroApi } from '@/shared/api'
 import ListaOrdenavel from '@/shared/components/ListaOrdenavel.vue'
-import { formatarReais } from '@/shared/formato'
+import { formatarDataHora, formatarReais } from '@/shared/formato'
+import ImportarFolha from './ImportarFolha.vue'
+import ReajusteFolha from './ReajusteFolha.vue'
 import ProdutoEditor from './ProdutoEditor.vue'
 import type { Categoria, Produto, ProdutoDetalhe } from './tipos'
 
@@ -13,6 +15,8 @@ const erro = ref('')
 const carregando = ref(true)
 const novaCategoria = ref('')
 const editando = ref<{ produtoId: string | null } | null>(null)
+const ferramenta = ref<'reajuste' | 'planilha' | null>(null)
+const ok = ref('')
 const editandoCategoria = reactive({ nome: '', ativo: true, temHorario: false, inicio: '06:00', fim: '11:00' })
 
 const categoriaAtual = computed(() => categorias.value.find((c) => c.id === selecionada.value))
@@ -152,6 +156,23 @@ function aoExcluir(id: string) {
   recontar()
 }
 
+async function duplicar(p: Produto) {
+  ok.value = ''
+  await acao(async () => {
+    const copia = await api<ProdutoDetalhe>(`/admin/produtos/${p.id}/duplicar`, { method: 'POST' })
+    produtos.value.push(copia)
+    recontar()
+    ok.value = 'Cópia criada como esgotada. Ajuste o nome e o preço e marque como disponível.'
+    editando.value = { produtoId: copia.id }
+  })
+}
+
+async function aoAplicarLote(n: number) {
+  ferramenta.value = null
+  await carregar()
+  ok.value = `${n} ${n === 1 ? 'produto atualizado' : 'produtos atualizados'}.`
+}
+
 function recontar() {
   for (const c of categorias.value) {
     c.total_produtos = produtos.value.filter((p) => p.categoria_id === c.id).length
@@ -163,6 +184,11 @@ onMounted(carregar)
 
 <template>
   <p v-if="erro" class="erro" role="alert">{{ erro }}</p>
+  <p v-if="ok" class="ok" role="status">✓ {{ ok }}</p>
+  <div class="ferramentas-cardapio">
+    <button type="button" @click="ferramenta = 'reajuste'">Reajustar preços</button>
+    <button type="button" @click="ferramenta = 'planilha'">Planilha (CSV)</button>
+  </div>
   <p v-if="carregando">Carregando…</p>
   <div v-else class="cardapio">
     <section class="categorias" aria-labelledby="titulo-categorias">
@@ -246,6 +272,7 @@ onMounted(carregar)
               @click="alternar(item, 'disponivel')"
             >
               {{ item.disponivel ? 'Disponível' : 'Esgotado' }}
+              <small v-if="item.volta_em">até {{ formatarDataHora(item.volta_em) }}</small>
             </button>
             <button
               type="button"
@@ -256,6 +283,7 @@ onMounted(carregar)
               {{ item.destaque ? '★ Destaque' : '☆' }}
             </button>
             <button type="button" @click="editando = { produtoId: item.id }">Editar</button>
+            <button type="button" :aria-label="`Duplicar: ${item.nome}`" @click="duplicar(item)">Duplicar</button>
           </div>
         </template>
       </ListaOrdenavel>
@@ -273,6 +301,18 @@ onMounted(carregar)
     @salvo="aoSalvar"
     @excluido="aoExcluir"
     @fechar="editando = null"
+  />
+  <ReajusteFolha
+    v-if="ferramenta === 'reajuste'"
+    :categorias="categorias"
+    :categoria-id="selecionada"
+    @aplicado="aoAplicarLote"
+    @fechar="ferramenta = null"
+  />
+  <ImportarFolha
+    v-if="ferramenta === 'planilha'"
+    @aplicado="aoAplicarLote"
+    @fechar="ferramenta = null"
   />
 </template>
 
@@ -382,6 +422,15 @@ h3 {
 }
 .suave {
   color: var(--cor-texto-suave);
+}
+.ok {
+  color: var(--cor-sucesso);
+}
+.ferramentas-cardapio {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
 }
 .erro {
   color: var(--cor-erro);
