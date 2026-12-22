@@ -344,6 +344,8 @@ class FidelidadeEntrada(BaseModel):
     nome: str | None = Field(default=None, max_length=60)
     # Opcional: com a data, o cliente ganha o cupom de aniversário no mês.
     nascimento: date | None = None
+    # Indique um amigo: código de quem indicou (só vale no primeiro cadastro).
+    codigo_indicacao: str | None = Field(default=None, max_length=12)
     # LGPD: o celular só é guardado com o aceite explícito.
     aceite: bool
 
@@ -371,7 +373,13 @@ async def entrar_na_fidelidade(
         raise ErroApi("aceite_obrigatorio", "Marque que concorda em participar.", 422)
     sessao = await _sessao_do_cliente(db, ponto, x_sessao)
     await fidelidade.identificar(
-        db, loja, sessao, entrada.telefone, entrada.nome, entrada.nascimento
+        db,
+        loja,
+        sessao,
+        entrada.telefone,
+        entrada.nome,
+        entrada.nascimento,
+        codigo_indicacao=entrada.codigo_indicacao,
     )
     registrar(
         db,
@@ -429,7 +437,7 @@ async def avaliar(
     x_sessao: str | None = Header(default=None),
 ) -> dict[str, Any]:
     """Nota de 1 a 5 (e comentário) para a conta que acabou de fechar."""
-    _, ponto = await _resolver_qr(db, qr_token)
+    loja, ponto = await _resolver_qr(db, qr_token)
     await limitar(f"avaliacao:ip:{_ip(request)}", 10)
     a = await avaliacoes.avaliar(
         db,
@@ -439,7 +447,8 @@ async def avaliar(
         comentario=entrada.comentario,
         x_sessao=x_sessao,
     )
-    return {"id": str(a.id), "nota": a.nota}
+    # Nota boa: convida o cliente a avaliar a loja no Google (link da config).
+    return {"id": str(a.id), "nota": a.nota, "google_url": avaliacoes.convite_google(loja, a.nota)}
 
 
 # --- Pix ----------------------------------------------------------------------------

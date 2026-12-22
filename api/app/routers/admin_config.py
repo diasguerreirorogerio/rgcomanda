@@ -19,7 +19,7 @@ from app.models import Loja, PontoAtendimento
 from app.perfis import AREAS
 from app.schemas.cardapio import HorarioDisponivel
 from app.schemas.comum import Dinheiro
-from app.services import cartao, online, pix
+from app.services import avaliacoes, cartao, online, pix
 from app.services.cifra import cifrar, decifrar
 from app.services.pagamento.base import ErroPsp
 from app.services.pagamento.efi import EfiPixProvider
@@ -66,6 +66,24 @@ class ConfigLoja(BaseModel):
     horario_funcionamento: HorarioDisponivel | None = None
     mensagem_boas_vindas: str = Field(default="", max_length=280)
     comissao_pct: Dinheiro = Field(default=Decimal("0"), ge=Decimal("0"), le=Decimal("50"))
+    # Couvert artístico e consumação mínima, por pessoa, só em mesa (0 = sem).
+    couvert_valor: Dinheiro = Field(default=Decimal("0"), ge=Decimal("0"), le=Decimal("999"))
+    consumacao_minima_valor: Dinheiro = Field(
+        default=Decimal("0"), ge=Decimal("0"), le=Decimal("9999")
+    )
+    # Avaliação no Google: depois de uma nota boa, o cliente vê o link.
+    google_avaliacao_url: str = Field(default="", max_length=300)
+    google_avaliacao_nota_minima: int = Field(default=5, ge=1, le=5)
+
+    @field_validator("google_avaliacao_url")
+    @classmethod
+    def _google(cls, v: str) -> str:
+        v = v.strip()
+        if v and not avaliacoes.link_google_valido(v):
+            raise ValueError(
+                "use o link de avaliação do Google (https://g.page/... ou do Google Maps)"
+            )
+        return v
 
     @field_validator("cozinha_alerta_vermelho_min")
     @classmethod
@@ -84,6 +102,14 @@ def _config_saida(loja: Loja) -> dict[str, Any]:
             Decimal(str(cfg.get("taxa_servico_pct") or "0")).quantize(Decimal("0.01"))
         ),
         "comissao_pct": str(Decimal(str(cfg.get("comissao_pct") or "0")).quantize(Decimal("0.01"))),
+        "couvert_valor": str(
+            Decimal(str(cfg.get("couvert_valor") or "0")).quantize(Decimal("0.01"))
+        ),
+        "consumacao_minima_valor": str(
+            Decimal(str(cfg.get("consumacao_minima_valor") or "0")).quantize(Decimal("0.01"))
+        ),
+        "google_avaliacao_url": cfg.get("google_avaliacao_url") or "",
+        "google_avaliacao_nota_minima": int(cfg.get("google_avaliacao_nota_minima") or 5),
         "horario_funcionamento": cfg.get("horario_funcionamento") or None,
         "pix_ativo": pix.pix_ativo(loja),
     }

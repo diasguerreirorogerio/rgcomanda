@@ -45,7 +45,7 @@ from app.schemas.pedido import (
     SessaoSaida,
     item_saida,
 )
-from app.services import combos, estoque
+from app.services import combos, estoque, rodizio
 from app.services.cardapio import dentro_do_horario
 from app.services.chamados import tipos_abertos
 from app.services.eventos import publicar, registrar
@@ -67,6 +67,8 @@ class _ItemValidado:
     preco_original: Decimal | None = None
     promocao: str | None = None
     componentes: list[dict[str, Any]] = field(default_factory=list)
+    extras: Decimal = Decimal("0")
+    rodizio: bool = False
 
 
 def hash_dispositivo(ip: str | None, user_agent: str | None) -> str:
@@ -247,6 +249,7 @@ async def _validar_itens(
                 preco_original=produto.preco if promocao else None,
                 promocao=promocao,
                 componentes=combos.snapshot(partes),
+                extras=extras,
             )
         )
 
@@ -365,6 +368,18 @@ async def pedido_por_chave(db: AsyncSession, loja_id: uuid.UUID, chave: str) -> 
     )
 
 
+def _aplicar_rodizio(itens: list[_ItemValidado], categorias: set[str]) -> None:
+    """Mesa no rodízio: itens das categorias incluídas saem a R$ 0 (só os
+    adicionais são cobrados)."""
+    for i in itens:
+        if str(i.produto.categoria_id) in categorias:
+            i.rodizio = True
+            i.preco_unitario = Decimal("0.00")
+            i.preco_original = None
+            i.promocao = None
+            i.total = arredondar(i.extras * i.quantidade)
+
+
 async def criar_pedido(
     db: AsyncSession,
     *,
@@ -393,6 +408,8 @@ async def criar_pedido(
             loja, entrada.entrega, sum((i.total for i in itens), Decimal("0.00"))
         )
     sessao = await sessao_para_pedido(db, ponto, sessao)
+    if sessao.rodizio_id:
+        _aplicar_rodizio(itens, await rodizio.categorias_incluidas(db, loja.id, sessao.rodizio_id))
     if entrega is not None:
         sessao.entrega = entrega
         sessao.taxa_entrega = taxa_entrega
@@ -445,6 +462,7 @@ async def criar_pedido(
             preco_original=i.preco_original,
             promocao=i.promocao,
             componentes=i.componentes,
+            rodizio=i.rodizio,
         )
         for i in itens
     ]
@@ -653,6 +671,10 @@ async def sessao_saida(db: AsyncSession, sessao: Sessao, com_pedidos: bool = Tru
         total_pago=sessao.total_pago,
         cobrar_taxa=sessao.cobrar_taxa is not False,
         taxa_entrega=sessao.taxa_entrega,
+        couvert=sessao.couvert,
+        cobrar_couvert=sessao.cobrar_couvert is not False,
+        consumacao_complemento=sessao.consumacao_complemento,
+        rodizio=await rodizio.resumo_da_sessao(db, sessao),
         entrega=sessao.entrega,
         cashback_usado=sessao.cashback_usado,
         cupom_codigo=sessao.cupom_codigo,

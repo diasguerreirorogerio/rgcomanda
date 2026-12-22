@@ -2,6 +2,7 @@
 fechar a conta, resgatar como desconto no caixa e expirar saldo parado."""
 
 import re
+import secrets
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -20,7 +21,10 @@ PADRAO: dict[str, Any] = {
     "pct": "5.00",  # % do consumo que vira cashback
     "validade_dias": 90,  # saldo sem compra nesse prazo expira (0 = nunca)
     "resgate_minimo": "5.00",  # saldo mínimo para usar
+    "indicacao_bonus": "0.00",  # bônus para quem indicou, no 1º pedido do amigo
 }
+# Sem 0/O, 1/I/L: o código é lido em voz alta e digitado no celular.
+ALFABETO_CODIGO = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 
 def config_fidelidade(loja: Loja) -> dict[str, Any]:
@@ -31,11 +35,16 @@ def ativa(loja: Loja) -> bool:
     return bool(config_fidelidade(loja)["ativo"])
 
 
+def bonus_indicacao(loja: Loja) -> Decimal:
+    return Decimal(str(config_fidelidade(loja).get("indicacao_bonus") or "0"))
+
+
 def publico(loja: Loja) -> dict[str, Any] | None:
     c = config_fidelidade(loja)
     if not c["ativo"]:
         return None
     return {
+        "indicacao_bonus": str(bonus_indicacao(loja)),
         "pct": str(c["pct"]),
         "validade_dias": c["validade_dias"],
         "resgate_minimo": str(c["resgate_minimo"]),
@@ -87,6 +96,24 @@ async def _cliente(
     return await db.scalar(q.with_for_update() if travar else q)
 
 
+async def _novo_codigo(db: AsyncSession, loja_id: uuid.UUID) -> str:
+    for _ in range(10):
+        codigo = "".join(secrets.choice(ALFABETO_CODIGO) for _ in range(6))
+        existe = await db.scalar(
+            select(ClienteFidelidade.id).where(
+                ClienteFidelidade.loja_id == loja_id, ClienteFidelidade.codigo_indicacao == codigo
+            )
+        )
+        if existe is None:
+            return codigo
+    raise ErroApi("erro_interno", "Não foi possível gerar o código. Tente de novo.", 500)
+
+
+def normalizar_codigo(codigo: str | None) -> str | None:
+    c = re.sub(r"[^A-Za-z0-9]", "", codigo or "").upper()
+    return c or None
+
+
 async def identificar(
     db: AsyncSession,
     loja: Loja,
@@ -94,8 +121,10 @@ async def identificar(
     telefone: str,
     nome: str | None,
     nascimento: date | None = None,
+    codigo_indicacao: str | None = None,
 ) -> ClienteFidelidade:
-    """Liga a conta ao cliente do celular (cria o cadastro na primeira vez)."""
+    """Liga a conta ao cliente do celular (cria o cadastro na primeira vez).
+    Na primeira vez, o código de um amigo liga o cliente a quem indicou."""
     if not ativa(loja):
         raise ErroApi("fidelidade_desligada", "Esta loja não tem programa de fidelidade.", 409)
     tel = normalizar_telefone(telefone)
@@ -105,8 +134,26 @@ async def identificar(
         )
     )
     if c is None:
+        indicador = None
+        codigo = normalizar_codigo(codigo_indicacao)
+        if codigo:
+            indicador = await db.scalar(
+                select(ClienteFidelidade).where(
+                    ClienteFidelidade.loja_id == loja.id,
+                    ClienteFidelidade.codigo_indicacao == codigo,
+                )
+            )
+            if indicador is None:
+                raise ErroApi(
+                    "codigo_indicacao_invalido", "Não achei esse código de indicação.", 422
+                )
         c = ClienteFidelidade(
-            loja_id=loja.id, telefone=tel, nome=(nome or "").strip() or None, nascimento=nascimento
+            loja_id=loja.id,
+            telefone=tel,
+            nome=(nome or "").strip() or None,
+            nascimento=nascimento,
+            codigo_indicacao=await _novo_codigo(db, loja.id),
+            indicado_por_id=indicador.id if indicador else None,
         )
         db.add(c)
         await db.flush()
@@ -140,20 +187,43 @@ async def resumo(db: AsyncSession, loja: Loja, sessao: Sessao) -> dict[str, Any]
         "saldo": str(c.saldo),
         "previsto": str(credito_da_sessao(cfg, sessao)) if ativa(loja) else "0.00",
         "pode_usar": ativa(loja) and c.saldo >= Decimal(str(cfg["resgate_minimo"])),
+        # Indique um amigo: o código só aparece com o bônus ligado.
+        "codigo_indicacao": c.codigo_indicacao if bonus_indicacao(loja) > 0 else None,
+        "indicacao_bonus": str(bonus_indicacao(loja)),
     }
 
 
 def credito_da_sessao(cfg: dict[str, Any], sessao: Sessao) -> Decimal:
-    """Cashback sobre o consumo (sem taxa de serviço e de entrega), depois de
+    """Cashback sobre o consumo e o rodízio (sem taxas e couvert), depois de
     descontos e do cashback usado."""
-    base = max(ZERO, sessao.subtotal - sessao.desconto - sessao.cashback_usado)
+    consumo = sessao.subtotal + (sessao.rodizio_valor or ZERO)
+    base = max(ZERO, consumo - sessao.desconto - sessao.cashback_usado)
     return arredondar(base * Decimal(str(cfg["pct"])) / 100)
+
+
+async def _pagar_indicacao(db: AsyncSession, loja: Loja, sessao: Sessao) -> Decimal:
+    """Primeira conta fechada de um cliente indicado: quem indicou ganha o bônus
+    (uma vez só por indicado)."""
+    bonus = bonus_indicacao(loja)
+    if bonus <= 0 or sessao.subtotal + sessao.rodizio_valor <= 0:
+        return ZERO
+    c = await _cliente(db, loja.id, sessao.cliente_fidelidade_id, travar=True)
+    if c is None or c.indicado_por_id is None or c.indicacao_creditada_em is not None:
+        return ZERO
+    indicador = await _cliente(db, loja.id, c.indicado_por_id, travar=True)
+    c.indicacao_creditada_em = datetime.now(UTC)
+    if indicador is None:
+        return ZERO
+    db.add(_mov(indicador, "indicacao", bonus, sessao.id))
+    indicador.ultimo_credito_em = datetime.now(UTC)
+    return bonus
 
 
 async def creditar(db: AsyncSession, loja: Loja, sessao: Sessao) -> Decimal:
     """No fechamento da conta. Uma vez por conta (índice único)."""
     if not sessao.cliente_fidelidade_id or not ativa(loja):
         return ZERO
+    await _pagar_indicacao(db, loja, sessao)
     valor = credito_da_sessao(config_fidelidade(loja), sessao)
     if valor <= 0:
         return ZERO

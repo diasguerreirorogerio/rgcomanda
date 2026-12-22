@@ -35,10 +35,21 @@ const ocupado = ref(false)
 const cancelando = ref<{ tipo: 'item'; item: ItemPedido } | { tipo: 'pedido'; pedido: Pedido } | null>(
   null,
 )
-const painel = ref<'transferir' | 'juntar' | 'dados' | null>(null)
+const painel = ref<'transferir' | 'juntar' | 'dados' | 'rodizio' | null>(null)
 const juntarSel = ref<string[]>([])
 const pessoas = ref<number | null>(null)
 const nome = ref('')
+interface RodizioOpcao {
+  id: string
+  nome: string
+  preco_adulto: string
+  preco_crianca: string | null
+}
+const rodizios = ref<RodizioOpcao[]>([])
+const rodizioSel = ref('')
+const adultos = ref(1)
+const criancas = ref(0)
+const rodizioEscolhido = computed(() => rodizios.value.find((r) => r.id === rodizioSel.value))
 
 const ativa = computed(() => ['aberta', 'conta_solicitada'].includes(sessao.value?.status ?? ''))
 const pendente = computed(() =>
@@ -142,6 +153,34 @@ async function salvarDados(): Promise<void> {
       json: { pessoas: pessoas.value || null, nome_cliente: nome.value },
     }),
   )
+  if (ok) painel.value = null
+}
+
+async function abrirRodizio(): Promise<void> {
+  if (painel.value === 'rodizio') {
+    painel.value = null
+    return
+  }
+  try {
+    rodizios.value = await api<RodizioOpcao[]>('/atendente/rodizios')
+  } catch {
+    rodizios.value = []
+  }
+  const atual = sessao.value?.rodizio
+  rodizioSel.value = atual?.id ?? rodizios.value[0]?.id ?? ''
+  adultos.value = atual?.adultos ?? sessao.value?.pessoas ?? 1
+  criancas.value = atual?.criancas ?? 0
+  painel.value = 'rodizio'
+}
+
+async function salvarRodizio(tirar = false): Promise<void> {
+  const json = tirar
+    ? { rodizio_id: null }
+    : { rodizio_id: rodizioSel.value, adultos: adultos.value || 0, criancas: criancas.value || 0 }
+  const ok = await fazer(async () => {
+    await api(`/atendente/sessoes/${props.id}/rodizio`, { method: 'PUT', json })
+    return null
+  })
   if (ok) painel.value = null
 }
 
@@ -283,6 +322,18 @@ const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${N
     <dl class="totais">
       <dt>Subtotal</dt>
       <dd>{{ formatarReais(sessao.subtotal) }}</dd>
+      <template v-if="sessao.rodizio">
+        <dt>Rodízio {{ sessao.rodizio.nome }}</dt>
+        <dd>{{ formatarReais(sessao.rodizio.valor) }}</dd>
+      </template>
+      <template v-if="Number(sessao.couvert)">
+        <dt>Couvert</dt>
+        <dd>{{ formatarReais(sessao.couvert!) }}</dd>
+      </template>
+      <template v-if="Number(sessao.consumacao_complemento)">
+        <dt>Consumação mínima</dt>
+        <dd>{{ formatarReais(sessao.consumacao_complemento!) }}</dd>
+      </template>
       <template v-if="Number(sessao.taxa_servico)">
         <dt>Taxa de serviço</dt>
         <dd>{{ formatarReais(sessao.taxa_servico) }}</dd>
@@ -308,6 +359,14 @@ const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${N
     <div v-if="ativa" class="acoes">
       <button type="button" :aria-expanded="painel === 'dados'" @click="abrirDados">Pessoas e nome</button>
       <button
+        v-if="sessao.ponto.tipo === 'mesa'"
+        type="button"
+        :aria-expanded="painel === 'rodizio'"
+        @click="abrirRodizio"
+      >
+        Rodízio
+      </button>
+      <button
         type="button"
         :aria-expanded="painel === 'transferir'"
         @click="painel = painel === 'transferir' ? null : 'transferir'"
@@ -327,6 +386,30 @@ const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${N
       <label>Pessoas <input v-model.number="pessoas" type="number" min="1" max="99" inputmode="numeric" /></label>
       <label>Nome <input v-model="nome" maxlength="60" autocomplete="off" /></label>
       <button type="submit" class="primario" :disabled="ocupado">Salvar</button>
+    </form>
+
+    <form v-if="painel === 'rodizio'" class="painel" @submit.prevent="salvarRodizio()">
+      <p v-if="!rodizios.length" class="vazio">Nenhum rodízio cadastrado (Admin › Gestão).</p>
+      <template v-else>
+        <label>
+          Rodízio
+          <select v-model="rodizioSel" required>
+            <option v-for="r in rodizios" :key="r.id" :value="r.id">
+              {{ r.nome }} · {{ formatarReais(r.preco_adulto) }}
+            </option>
+          </select>
+        </label>
+        <label>Adultos <input v-model.number="adultos" type="number" min="0" max="99" inputmode="numeric" /></label>
+        <label v-if="rodizioEscolhido?.preco_crianca !== null">
+          Crianças <input v-model.number="criancas" type="number" min="0" max="99" inputmode="numeric" />
+        </label>
+        <button type="submit" class="primario" :disabled="ocupado || !rodizioSel">
+          {{ sessao.rodizio ? 'Atualizar rodízio' : 'Começar rodízio' }}
+        </button>
+        <button v-if="sessao.rodizio" type="button" :disabled="ocupado" @click="salvarRodizio(true)">
+          Tirar do rodízio
+        </button>
+      </template>
     </form>
 
     <section v-if="painel === 'transferir'" class="painel" aria-label="Transferir para">

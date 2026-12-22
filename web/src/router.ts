@@ -121,6 +121,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { perfis: Object.keys(NOME_PERFIL) as Perfil[] },
   },
   {
+    path: '/ponto',
+    name: 'ponto',
+    component: () => import('./shared/PontoView.vue'),
+    meta: { perfis: AREAS.painel },
+  },
+  {
     path: '/duas-etapas',
     name: 'duas-etapas',
     component: () => import('./shared/DuasEtapasView.vue'),
@@ -186,6 +192,11 @@ export const routes: RouteRecordRaw[] = [
     meta: { perfis: AREAS.admin },
     children: [
       { path: '', name: 'admin', component: () => import('./admin/AdminInicio.vue') },
+      {
+        path: 'gestao',
+        name: 'admin-gestao',
+        component: () => import('./admin/GestaoView.vue'),
+      },
       {
         path: 'vales',
         name: 'admin-vales',

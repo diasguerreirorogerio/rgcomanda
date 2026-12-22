@@ -5,6 +5,7 @@
   pagar e cancelar.
 - `/admin/compras`: entrada de vários insumos com custo, que gera a conta a pagar.
 - `/admin/estoque/sugestao-compra` (e `.csv`): quanto repor pelo consumo recente.
+- `/admin/compras/xml/previa` e `/admin/compras/xml`: importar a NF-e de compra.
 """
 
 import csv
@@ -22,9 +23,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erros import ErroApi
-from app.models import ContaPagar, Fornecedor, Loja
+from app.models import ContaPagar, Fornecedor, Loja, NotaCompra
 from app.perfis import AREAS
-from app.services import compras, estoque
+from app.services import compras, estoque, nfe_compra
 from app.services.eventos import registrar
 from app.services.fidelidade import normalizar_telefone
 from app.tenancy import Principal, db_loja, exigir_perfil
@@ -334,6 +335,94 @@ async def registrar_compra(
             {"id": str(i.id), "nome": i.nome, "saldo": compras.numero(i.saldo)} for i in insumos
         ],
     }
+
+
+# --- Importar XML da NF-e de compra -----------------------------------------------------
+
+
+class XmlEntrada(BaseModel):
+    xml: str = Field(min_length=20, max_length=nfe_compra.MAX_BYTES)
+
+
+class ItemXml(BaseModel):
+    numero: int = Field(ge=1, le=990)
+    # Vazio: o item não entra no estoque (só no valor da conta).
+    insumo_id: uuid.UUID | None = None
+    fator: Decimal = Field(default=Decimal("1"), gt=0, le=Decimal("100000"), decimal_places=6)
+
+
+class ImportarXmlEntrada(XmlEntrada):
+    itens: list[ItemXml] = Field(max_length=990)
+    pago: bool = False
+    forma_pagamento: str | None = Field(default=None, max_length=30)
+
+    @field_validator("forma_pagamento")
+    @classmethod
+    def _limpar(cls, v: str | None) -> str | None:
+        return _texto(v)
+
+
+@router.post("/compras/xml/previa")
+async def previa_xml(
+    entrada: XmlEntrada, ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    """Lê a nota e sugere o insumo de cada item (nada é gravado)."""
+    loja = await _loja(db, ator)
+    return await nfe_compra.previa(db, loja, nfe_compra.ler_xml(entrada.xml))
+
+
+@router.post("/compras/xml", status_code=201)
+async def importar_xml(
+    entrada: ImportarXmlEntrada,
+    ator: Principal = Depends(admin),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    loja = await _loja(db, ator)
+    if entrada.pago and not entrada.forma_pagamento:
+        raise ErroApi("forma_obrigatoria", "Informe como a compra foi paga.", 422)
+    if len({i.numero for i in entrada.itens}) != len(entrada.itens):
+        raise ErroApi("item_repetido", "Cada item da nota aparece uma vez.", 422)
+    nota = nfe_compra.ler_xml(entrada.xml)
+    try:
+        registro, contas, resultados = await nfe_compra.importar(
+            db,
+            loja,
+            nota,
+            mapeamento=[
+                nfe_compra.Mapeamento(i.numero, i.insumo_id, i.fator) for i in entrada.itens
+            ],
+            pago=entrada.pago,
+            forma_pagamento=entrada.forma_pagamento,
+            usuario_id=ator.usuario_id,
+        )
+        await db.commit()
+    except IntegrityError as erro:  # mesma nota importada ao mesmo tempo
+        raise ErroApi("nota_ja_importada", "Esta nota já foi importada.", 409) from erro
+    for r in resultados:
+        await estoque.avisar(loja.id, r)
+    forn = await db.get(Fornecedor, registro.fornecedor_id) if registro.fornecedor_id else None
+    return {
+        "nota": nfe_compra.saida_nota(registro, forn.nome if forn else None),
+        "contas": [await _conta_saida(db, loja, c.id) for c in contas],
+    }
+
+
+@router.get("/compras/notas")
+async def listar_notas(
+    ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> list[dict[str, Any]]:
+    linhas = await db.execute(
+        select(NotaCompra, Fornecedor.nome)
+        .outerjoin(
+            Fornecedor,
+            (Fornecedor.loja_id == NotaCompra.loja_id)
+            & (Fornecedor.id == NotaCompra.fornecedor_id),
+        )
+        .where(NotaCompra.loja_id == ator.loja_id)
+        .order_by(NotaCompra.criado_em.desc())
+        .limit(100)
+    )
+    return [nfe_compra.saida_nota(n, nome) for n, nome in linhas]
 
 
 # --- Sugestão de compra -----------------------------------------------------------------

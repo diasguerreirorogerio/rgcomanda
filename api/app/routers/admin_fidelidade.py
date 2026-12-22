@@ -27,6 +27,9 @@ class ConfigFidelidade(BaseModel):
     pct: Dinheiro = Field(ge=Decimal("0.1"), le=Decimal("30"))
     validade_dias: int = Field(ge=0, le=730)
     resgate_minimo: Dinheiro = Field(ge=Decimal("0"), le=Decimal("1000"))
+    # Indique um amigo: bônus em cashback para quem indicou, no primeiro pedido
+    # do indicado (0 = desligado).
+    indicacao_bonus: Dinheiro = Field(default=Decimal("0"), ge=Decimal("0"), le=Decimal("500"))
 
 
 async def _loja(db: AsyncSession, ator: Principal) -> Loja:
@@ -69,6 +72,11 @@ def _cliente_saida(c: ClienteFidelidade) -> dict[str, Any]:
         "consentido_em": c.consentido_em.isoformat(),
         "ultimo_credito_em": c.ultimo_credito_em.isoformat() if c.ultimo_credito_em else None,
         "nascimento": c.nascimento.isoformat() if c.nascimento else None,
+        "codigo_indicacao": c.codigo_indicacao,
+        "indicado": c.indicado_por_id is not None,
+        "indicacao_creditada_em": c.indicacao_creditada_em.isoformat()
+        if c.indicacao_creditada_em
+        else None,
     }
 
 

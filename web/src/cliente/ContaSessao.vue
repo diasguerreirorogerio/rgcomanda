@@ -36,13 +36,32 @@ const emit = defineEmits<{ atualizar: [] }>()
             {{ formatarQuantidade(i.quantidade, i.unidade) }}× {{ i.nome }}
             <small v-if="i.adicionais.length">({{ i.adicionais.map((a) => a.nome).join(', ') }})</small>
             <small v-if="i.observacao">· {{ i.observacao }}</small>
-            <span class="valor">{{ formatarReais(i.total) }}</span>
+            <span class="valor">{{ i.rodizio && Number(i.total) === 0 ? 'Rodízio' : formatarReais(i.total) }}</span>
           </li>
         </ul>
       </li>
     </ol>
     <dl class="totais">
       <div><dt>Subtotal</dt><dd>{{ formatarReais(sessao.subtotal) }}</dd></div>
+      <div v-if="sessao.rodizio">
+        <dt>
+          Rodízio {{ sessao.rodizio.nome }} ({{ sessao.rodizio.adultos }}
+          {{ sessao.rodizio.adultos === 1 ? 'adulto' : 'adultos'
+          }}<template v-if="sessao.rodizio.criancas">
+            e {{ sessao.rodizio.criancas }}
+            {{ sessao.rodizio.criancas === 1 ? 'criança' : 'crianças' }}</template
+          >)
+        </dt>
+        <dd>{{ formatarReais(sessao.rodizio.valor) }}</dd>
+      </div>
+      <div v-if="paraCentavos(sessao.couvert ?? '0') !== 0">
+        <dt>Couvert artístico</dt>
+        <dd>{{ formatarReais(sessao.couvert!) }}</dd>
+      </div>
+      <div v-if="paraCentavos(sessao.consumacao_complemento ?? '0') !== 0">
+        <dt>Consumação mínima (complemento)</dt>
+        <dd>{{ formatarReais(sessao.consumacao_complemento!) }}</dd>
+      </div>
       <div v-if="paraCentavos(sessao.taxa_servico) !== 0">
         <dt>Taxa de serviço (opcional)</dt>
         <dd>{{ formatarReais(sessao.taxa_servico) }}</dd>

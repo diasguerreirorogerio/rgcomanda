@@ -15,6 +15,8 @@ const emit = defineEmits<{ atualizada: [sessao: Sessao] }>()
 
 const telefone = ref('')
 const nascimento = ref('')
+const codigoAmigo = ref('')
+const copiado = ref(false)
 const aceite = ref(false)
 const enviando = ref(false)
 const erro = ref<string | null>(null)
@@ -34,7 +36,12 @@ async function participar(): Promise<void> {
   try {
     const s = await api<Sessao>(`/publico/${encodeURIComponent(props.token)}/fidelidade`, {
       method: 'POST',
-      json: { telefone: telefone.value, aceite: true, ...(nascimento.value ? { nascimento: nascimento.value } : {}) },
+      json: {
+        telefone: telefone.value,
+        aceite: true,
+        ...(nascimento.value ? { nascimento: nascimento.value } : {}),
+        ...(codigoAmigo.value.trim() ? { codigo_indicacao: codigoAmigo.value.trim() } : {}),
+      },
       headers: props.cabecalhos,
     })
     emit('atualizada', s)
@@ -42,6 +49,19 @@ async function participar(): Promise<void> {
     erro.value = e instanceof ErroApi ? e.message : 'Não foi possível agora. Tente de novo.'
   } finally {
     enviando.value = false
+  }
+}
+
+function temBonus(valor: string | undefined): boolean {
+  return Number(valor ?? '0') > 0
+}
+
+async function copiarCodigo(codigo: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(codigo)
+    copiado.value = true
+  } catch {
+    copiado.value = false
   }
 }
 </script>
@@ -58,6 +78,14 @@ async function participar(): Promise<void> {
         Você ganha {{ formatarReais(sessao.fidelidade.previsto) }} quando a conta fechar.
       </p>
       <p v-if="sessao.fidelidade.pode_usar" class="dica">Para usar o saldo, peça no caixa.</p>
+      <p v-if="sessao.fidelidade.codigo_indicacao" class="indicacao">
+        Indique um amigo: no primeiro pedido dele você ganha
+        {{ formatarReais(sessao.fidelidade.indicacao_bonus ?? '0') }}. Seu código é
+        <strong>{{ sessao.fidelidade.codigo_indicacao }}</strong>
+        <button type="button" class="link" @click="copiarCodigo(sessao.fidelidade.codigo_indicacao)">
+          {{ copiado ? 'Copiado' : 'Copiar' }}
+        </button>
+      </p>
     </template>
     <form v-else @submit.prevent="participar">
       <h3 id="t-fidelidade">
@@ -83,6 +111,10 @@ async function participar(): Promise<void> {
       <label v-if="config.aniversario" class="campo">
         <span>Data de nascimento (opcional, para ganhar um cupom no mês do aniversário)</span>
         <input v-model="nascimento" type="date" autocomplete="bday" />
+      </label>
+      <label v-if="temBonus(config.indicacao_bonus)" class="campo">
+        <span>Código de quem indicou você (opcional)</span>
+        <input v-model="codigoAmigo" maxlength="12" autocapitalize="characters" autocomplete="off" />
       </label>
       <label class="aceite">
         <input v-model="aceite" type="checkbox" />

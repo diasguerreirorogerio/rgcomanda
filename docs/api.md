@@ -952,6 +952,137 @@ Os contratos do provedor `api` (rotas, campos e autenticação) foram escritos a
 partir de documentação pública e de suposições, e nunca foram testados contra
 os apps: precisam de conta de parceiro e ajuste antes de usar em produção.
 
+### Custo e margem por produto (dono, gerente)
+
+O custo de cada produto é a soma, na ficha técnica, de quantidade × último
+custo de cada insumo. Sem ficha, ou com insumo sem custo, o produto aparece
+marcado e a margem fica vazia. O CMV do período usa o custo de hoje sobre o
+que foi vendido (com o custo das opções de adicional escolhidas). A receita do
+rodízio entra no total.
+
+| Método | Rota | |
+|---|---|---|
+| GET | `/admin/margem?de=&ate=` | `{itens: [{produto, preco, custo, margem, margem_pct, cmv_pct, vendidos, receita, cmv, lucro_bruto}], totais}` |
+| GET | `/admin/margem.csv?de=&ate=` | o mesmo em CSV |
+
+### Importar XML da NF-e de compra (dono, gerente)
+
+O XML da nota do fornecedor vira entrada de estoque e contas a pagar. A
+prévia não grava nada: acha o fornecedor pelo CNPJ e sugere o insumo de cada
+item (o de-para salvo da última nota desse fornecedor ou o insumo com o mesmo
+nome). Na importação, cada item ligado a um insumo entra com quantidade × fator
+(ex.: 1 caixa = 50 un) e custo do item com frete, seguro, outras despesas, IPI
+e ST, menos desconto. Cada duplicata vira uma conta a pagar (sem duplicata,
+uma conta com o total da nota, vencendo hoje). Fornecedor novo é cadastrado. A
+chave de acesso impede importar a mesma nota duas vezes. XML com DOCTYPE é
+recusado e o arquivo não é guardado (só o resumo em `nota_compra`).
+
+| Método | Rota | |
+|---|---|---|
+| POST | `/admin/compras/xml/previa` | `{xml}` → fornecedor, itens com sugestão, duplicatas, `ja_importada`, `outro_destinatario` |
+| POST | `/admin/compras/xml` | `{xml, itens: [{numero, insumo_id \| null, fator}], pago, forma_pagamento}` |
+| GET | `/admin/compras/notas` | últimas notas importadas |
+
+### Conferência de cartões e repasses (dono, gerente)
+
+Compara o que deveria cair na conta (vendas em crédito, débito, voucher,
+cartão online, iFood e outros apps, menos a taxa, na data do prazo) com o que
+caiu (lançado à mão ou importado do CSV do extrato). Diferença de até R$ 0,05
+conta como conferido. Crédito parcelado entra pelo prazo informado.
+
+| Método | Rota | |
+|---|---|---|
+| GET/PUT | `/admin/conferencia/taxas` | `{credito: {taxa_pct, prazo_dias}, debito, voucher, cartao_online, ifood, app_delivery}` |
+| GET | `/admin/conferencia?de=&ate=` | por dia previsto e forma: bruto, taxa, líquido previsto, recebido, diferença; totais e repasses lançados |
+| GET | `/admin/conferencia.csv` | o mesmo em CSV |
+| POST | `/admin/conferencia/repasses` | `{data, origem, valor, descricao?}` (valor negativo para estorno ou ajuste) |
+| POST | `/admin/conferencia/repasses/csv` | `{csv, origem?}`: colunas data; valor; forma; descrição. Aceita `;` ou `,`, dd/mm/aaaa ou aaaa-mm-dd, 1.234,56 ou 1234.56 |
+| DELETE | `/admin/conferencia/repasses/{id}` | apaga um lançamento errado |
+
+### Couvert artístico e consumação mínima
+
+Configurados em `/admin/config` (`couvert_valor` e `consumacao_minima_valor`,
+por pessoa; 0 desliga). Só valem em mesa e só depois que há consumo. As pessoas
+vêm do campo "Pessoas" da conta (ou do rodízio; sem nada, conta 1). A
+consumação mínima completa o que faltar até o mínimo × pessoas (o rodízio conta
+como consumo). A taxa de serviço não incide sobre couvert nem complemento. Na
+NFC-e, os dois entram como "outras despesas".
+
+| Método | Rota | |
+|---|---|---|
+| PUT | `/caixa/sessoes/{id}/couvert` | `{cobrar_couvert}`: tira (ou volta) o couvert da conta |
+| PATCH | `/atendente/sessoes/{id}` | `{pessoas}` recalcula couvert e consumação |
+
+A conta (`sessao`) traz `couvert`, `cobrar_couvert`, `consumacao_complemento` e
+`rodizio`.
+
+### Rodízio
+
+Preço por pessoa (adulto e, opcional, criança). As categorias marcadas no
+rodízio saem a R$ 0 enquanto a mesa está nele (os adicionais continuam
+cobrados) e o item fica com `rodizio: true`. O valor (pessoas × preço) fica
+gravado na conta quando a mesa entra no rodízio: mudar o preço depois só vale
+para as próximas mesas. Só em mesa. Para tirar do rodízio, não pode haver item
+lançado como rodízio. Juntar mesas soma pessoas e valor (rodízios diferentes
+não juntam). A taxa de serviço incide sobre o rodízio; na NFC-e ele entra como
+item.
+
+| Método | Rota | |
+|---|---|---|
+| GET/POST | `/admin/rodizios` | `{nome, preco_adulto, preco_crianca?, categorias: [ids], ativo}` |
+| PUT | `/admin/rodizios/{id}` | editar |
+| GET | `/atendente/rodizios` | rodízios ligados |
+| POST | `/atendente/pontos/{ponto_id}/rodizio` | `{rodizio_id, adultos, criancas}`: abre a conta se preciso |
+| PUT | `/atendente/sessoes/{id}/rodizio` | muda pessoas ou, com `rodizio_id: null`, tira do rodízio |
+
+### Previsão de vendas (dono, gerente)
+
+Quanto produzir num dia: média das últimas N semanas no mesmo dia da semana,
+contando só os dias em que a loja vendeu, mais uma folga. Com a ficha técnica,
+soma os insumos dessa produção e o que falta no estoque.
+
+| Método | Rota | |
+|---|---|---|
+| GET | `/admin/previsao?data=&semanas=8&margem_pct=10` | padrão: amanhã; `{itens: [{produto, media, minimo, maximo, ultimo, sugerido}], insumos}` |
+| GET | `/admin/previsao.csv` | o mesmo em CSV |
+
+### Indique um amigo
+
+Com `indicacao_bonus` (R$) maior que zero em `/admin/fidelidade`, cada cliente
+da fidelidade tem um código de 6 letras e números (aparece na conta). Quem entra
+na fidelidade pela primeira vez pode informar o código de um amigo
+(`codigo_indicacao` em `POST /publico/{qr}/fidelidade`). Quando o indicado
+fecha a primeira conta com consumo, quem indicou ganha o bônus em cashback
+(movimento `indicacao`), uma vez só por indicado. Código de cliente antigo é
+ignorado; código que não existe dá `codigo_indicacao_invalido`.
+
+### Avaliação no Google
+
+Em `/admin/config`: `google_avaliacao_url` (só links do Google, como
+`https://g.page/r/.../review` ou do Google Maps) e
+`google_avaliacao_nota_minima` (padrão 5). Depois de uma avaliação com nota a
+partir do mínimo, `POST /publico/{qr}/avaliacao` devolve `google_url` e a tela
+do cliente mostra o botão "Avaliar no Google".
+
+### Ponto dos funcionários
+
+Cada pessoa logada marca o próprio ponto; a marcação alterna entre entrada e
+saída (entrada aberta há mais de 16 h é tratada como esquecida). Toque duplo em
+menos de 1 minuto é recusado, e a tela manda o tipo que mostrava para não marcar
+o contrário. O gerente lança ajuste (com motivo) ou cancela uma marcação (com
+motivo); nada é apagado. As horas contam no dia em que o turno começou.
+**Controle interno da loja:** não é o REP-P certificado da Portaria 671/2021 do
+MTE, exigido para quem é obrigado a ter controle eletrônico de ponto.
+
+| Método | Rota | |
+|---|---|---|
+| GET | `/ponto` | situação de hoje (qualquer perfil da loja) |
+| POST | `/ponto` | `{tipo?}` marca agora |
+| GET | `/admin/ponto?de=&ate=&usuario_id=` | horas por pessoa e dia, pendências e registros |
+| GET | `/admin/ponto.csv` | o mesmo em CSV |
+| POST | `/admin/ponto/ajustes` | `{usuario_id, tipo, registrado_em, motivo}` |
+| POST | `/admin/ponto/{id}/cancelar` | `{motivo}` |
+
 ## Isolamento entre lojas
 
 1. **Aplicação:** rotas de loja usam a dependência `db_loja`, que pega o

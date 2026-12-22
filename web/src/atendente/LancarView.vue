@@ -14,6 +14,7 @@ import { useCarrinho } from '@/cliente/carrinho'
 import type { Cardapio, Categoria, PedidoCriado, Produto } from '@/cliente/tipos'
 import { mensagemDeErro, numeroPedido, useSalao } from './salao'
 import { cardapioGuardado, guardarCardapio, useFilaOffline } from './filaOffline'
+import RodizioInicio from './RodizioInicio.vue'
 
 const props = defineProps<{ pontoId: string }>()
 const route = useRoute()
@@ -157,6 +158,7 @@ onMounted(async () => {
     <RouterLink v-else :to="{ name: 'atendente' }">← Mesas</RouterLink>
   </p>
   <h2>Lançar pedido · {{ ponto?.identificador ?? '…' }}</h2>
+  <RodizioInicio v-if="ponto?.tipo === 'mesa' && !sessaoId && !ponto.sessoes.length" :ponto-id="pontoId" />
   <p v-if="erroCarga" class="erro" role="alert">⚠ {{ erroCarga }}</p>
   <p v-if="cardapioAntigo" class="aviso-offline" role="status">
     Sem internet: usando a última cópia do cardápio. O preço que vale é o do servidor.

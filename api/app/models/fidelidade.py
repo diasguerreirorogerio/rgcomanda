@@ -27,7 +27,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, IdMixin, LojaMixin, TimestampMixin
 
-TIPOS_MOVIMENTO_FIDELIDADE = ("credito", "resgate", "estorno", "expiracao")
+TIPOS_MOVIMENTO_FIDELIDADE = ("credito", "resgate", "estorno", "expiracao", "indicacao")
 
 
 class ClienteFidelidade(IdMixin, LojaMixin, TimestampMixin, Base):
@@ -35,7 +35,14 @@ class ClienteFidelidade(IdMixin, LojaMixin, TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("loja_id", "id"),
         UniqueConstraint("loja_id", "telefone"),
+        UniqueConstraint("loja_id", "codigo_indicacao"),
+        ForeignKeyConstraint(
+            ["loja_id", "indicado_por_id"],
+            ["cliente_fidelidade.loja_id", "cliente_fidelidade.id"],
+            ondelete="SET NULL (indicado_por_id)",
+        ),
         CheckConstraint("saldo >= 0", name="saldo"),
+        CheckConstraint("indicado_por_id IS NULL OR indicado_por_id <> id", name="indicacao"),
     )
 
     telefone: Mapped[str] = mapped_column(String(13))  # só dígitos, com DDD
@@ -47,6 +54,11 @@ class ClienteFidelidade(IdMixin, LojaMixin, TimestampMixin, Base):
     ultimo_credito_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Aniversário (opcional, com o mesmo aceite): cupom automático no mês.
     nascimento: Mapped[date | None] = mapped_column(Date)
+    # Indique um amigo: código para compartilhar, quem indicou este cliente e
+    # quando o bônus do primeiro pedido foi pago a quem indicou.
+    codigo_indicacao: Mapped[str | None] = mapped_column(String(8))
+    indicado_por_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    indicacao_creditada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class MovimentoFidelidade(IdMixin, LojaMixin, TimestampMixin, Base):

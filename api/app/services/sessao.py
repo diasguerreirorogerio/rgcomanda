@@ -77,11 +77,19 @@ async def sessao_para_pedido(
     return sessao
 
 
+def pessoas_da_conta(sessao: Sessao) -> int:
+    rodizio = (sessao.rodizio_adultos or 0) + (sessao.rodizio_criancas or 0)
+    return sessao.pessoas or (rodizio if sessao.rodizio_id else 0) or 1
+
+
 async def recalcular_sessao(db: AsyncSession, sessao: Sessao, loja: Loja, tipo_ponto: str) -> None:
-    """Subtotal = itens não cancelados de pedidos não cancelados. Taxa de serviço
-    (% da config) só em mesa e se o cliente não a recusou. Taxa de entrega só
-    em pedido online para entrega, e só enquanto há algo a entregar.
-    Total = subtotal + taxas − desconto (mínimo 0)."""
+    """Subtotal = itens não cancelados de pedidos não cancelados. Rodízio = preço
+    por pessoa gravado quando a mesa entrou no rodízio. Taxa de serviço (% da
+    config) só em mesa, sobre itens e rodízio, e se o cliente não a recusou.
+    Couvert e consumação mínima (por pessoa, config) só em mesa e quando já há
+    consumo. Taxa de entrega só em pedido online para entrega, e só enquanto há
+    algo a entregar. Total = consumo + taxas + couvert + complemento − descontos
+    (mínimo 0)."""
     subtotal = await db.scalar(
         select(func.coalesce(func.sum(PedidoItem.total), 0))
         .join(
@@ -96,18 +104,40 @@ async def recalcular_sessao(db: AsyncSession, sessao: Sessao, loja: Loja, tipo_p
         )
     )
     subtotal = arredondar(Decimal(subtotal))
-    pct = Decimal(str(config_da_loja(loja).get("taxa_servico_pct") or "0"))
-    cobra = tipo_ponto == "mesa" and sessao.cobrar_taxa is not False
-    taxa = arredondar(subtotal * pct / 100) if cobra else Decimal("0.00")
+    cfg = config_da_loja(loja)
+    mesa = tipo_ponto == "mesa"
+    rodizio = (sessao.rodizio_valor or Decimal("0.00")) if sessao.rodizio_id else Decimal("0.00")
+    consumo = subtotal + rodizio
+    pct = Decimal(str(cfg.get("taxa_servico_pct") or "0"))
+    cobra = mesa and sessao.cobrar_taxa is not False
+    taxa = arredondar(consumo * pct / 100) if cobra else Decimal("0.00")
+    pessoas = pessoas_da_conta(sessao)
+    couvert_pessoa = Decimal(str(cfg.get("couvert_valor") or "0"))
+    couvert = Decimal("0.00")
+    if mesa and consumo > 0 and couvert_pessoa > 0 and sessao.cobrar_couvert is not False:
+        couvert = arredondar(couvert_pessoa * pessoas)
+    minimo = Decimal(str(cfg.get("consumacao_minima_valor") or "0")) * pessoas
+    complemento = Decimal("0.00")
+    if mesa and consumo > 0 and minimo > consumo:
+        complemento = arredondar(minimo - consumo)
     sessao.subtotal = subtotal
     sessao.taxa_servico = taxa
+    sessao.couvert = couvert
+    sessao.consumacao_complemento = complemento
     entrega = sessao.taxa_entrega if subtotal > 0 else Decimal("0.00")
     from app.services.promocoes import calcular_desconto
 
     sessao.cupom_desconto = await calcular_desconto(db, sessao, subtotal)
     sessao.total = max(
         Decimal("0.00"),
-        subtotal + taxa + entrega - sessao.desconto - sessao.cupom_desconto - sessao.cashback_usado,
+        consumo
+        + taxa
+        + couvert
+        + complemento
+        + entrega
+        - sessao.desconto
+        - sessao.cupom_desconto
+        - sessao.cashback_usado,
     )
 
 

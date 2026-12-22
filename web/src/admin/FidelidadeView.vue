@@ -10,6 +10,7 @@ interface Config {
   pct: string
   validade_dias: number
   resgate_minimo: string
+  indicacao_bonus?: string
 }
 interface Cliente {
   id: string
@@ -60,8 +61,9 @@ async function salvar(): Promise<void> {
   if (!cfg.value) return
   const pct = decimal(cfg.value.pct)
   const minimo = decimal(cfg.value.resgate_minimo)
-  if (pct === null || minimo === null) {
-    erro.value = 'Confira a porcentagem e o mínimo (ex.: 5 ou 2,5).'
+  const bonus = decimal(cfg.value.indicacao_bonus ?? '0')
+  if (pct === null || minimo === null || bonus === null) {
+    erro.value = 'Confira a porcentagem, o mínimo e o bônus (ex.: 5 ou 2,5).'
     return
   }
   salvando.value = true
@@ -70,7 +72,7 @@ async function salvar(): Promise<void> {
   try {
     cfg.value = await api<Config>('/admin/fidelidade', {
       method: 'PUT',
-      json: { ...cfg.value, pct, resgate_minimo: minimo },
+      json: { ...cfg.value, pct, resgate_minimo: minimo, indicacao_bonus: bonus },
     })
     ok.value = '✓ Programa de fidelidade salvo.'
   } catch (e) {
@@ -121,6 +123,11 @@ onMounted(carregar)
         <label>
           Saldo mínimo para usar (R$)
           <input v-model="cfg.resgate_minimo" inputmode="decimal" />
+        </label>
+        <label>
+          Indique um amigo: bônus para quem indicou (R$; 0 = desligado)
+          <input v-model="cfg.indicacao_bonus" inputmode="decimal" />
+          <small>O cliente recebe um código; quando o amigo fecha a primeira conta, quem indicou ganha o bônus em cashback.</small>
         </label>
       </div>
       <div class="acoes">

@@ -141,7 +141,9 @@ Em `/plataforma`, seção **Cobrança das lojas**:
 ## 7. Backups
 
 O script `scripts/backup.sh` salva o banco (`pg_dump`) e as fotos dos
-produtos em `/var/backups/rgcomanda`, apagando cópias com mais de 14 dias.
+produtos em `/var/backups/rgcomanda`, apagando cópias locais com mais de 14
+dias, e grava o resultado da última execução em `ultimo-backup.json` na mesma
+pasta.
 
 Teste uma vez à mão:
 
@@ -149,15 +151,44 @@ Teste uma vez à mão:
 sudo /opt/rgcomanda/scripts/backup.sh
 ```
 
-Agende todo dia às 3h:
+Agende todo dia às 3h (rode de novo com outra hora para trocar):
 
 ```bash
-echo '0 3 * * * root cd /opt/rgcomanda && scripts/backup.sh >> /var/log/rgcomanda-backup.log 2>&1' | sudo tee /etc/cron.d/rgcomanda-backup
+sudo /opt/rgcomanda/scripts/backup-agendar.sh 3
 ```
 
-**Copie os backups para fora da VPS.** Se o servidor for perdido, os backups
-dele vão junto. Exemplos: `rclone` para Google Drive/S3, ou o backup de
-snapshot do próprio provedor da VPS.
+### Cópia diária para fora da VPS
+
+Se o servidor for perdido, os backups dele vão junto. O script manda a cópia
+para fora com o [rclone](https://rclone.org) (Google Drive, S3, Backblaze B2,
+outra VPS por SFTP…) e, de preferência, cifrada com o
+[age](https://age-encryption.org), para que quem pegar o arquivo não consiga
+ler. Nenhuma senha fica no repositório.
+
+1. Na VPS: `sudo apt install rclone age`.
+2. Configure o destino uma vez: `sudo rclone config` (o nome que você der,
+   ex. `meudrive`, vai no `.env`).
+3. **No seu computador** (não na VPS), gere a chave: `age-keygen -o
+   rgcomanda-backup.key`. Guarde esse arquivo em lugar seguro: sem ele não dá
+   para restaurar. Copie só a linha `# public key: age1...`.
+4. No `.env` da VPS:
+
+```bash
+BACKUP_RCLONE_DESTINO=meudrive:rgcomanda-backups
+BACKUP_AGE_DESTINATARIO=age1...   # a chave PÚBLICA
+BACKUP_REMOTO_RETENCAO_DIAS=30    # apaga do destino cópias mais velhas (0 = nunca)
+```
+
+5. Rode `sudo scripts/backup.sh` e confira os arquivos `.age` no destino.
+
+Sem `BACKUP_AGE_DESTINATARIO` a cópia vai sem cifra (o log avisa). Se o
+`rclone` ou o `age` faltarem, o script para com erro e `ultimo-backup.json`
+fica com `"status":"erro"`. O script confere o tamanho de cada arquivo no
+destino depois de enviar.
+
+Para restaurar uma cópia cifrada, baixe do destino e decifre no seu computador
+com `age -d -i rgcomanda-backup.key banco-AAAAMMDD-HHMMSS.dump.age >
+banco.dump`, depois use o restaurar abaixo.
 
 Variáveis opcionais: `BACKUP_DIR` (pasta) e `BACKUP_RETENCAO_DIAS` (padrão 14).
 
