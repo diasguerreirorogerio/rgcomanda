@@ -43,6 +43,7 @@ from app.schemas.cardapio import (
 )
 from app.services.armazenamento import get_armazenamento
 from app.services.cardapio import invalidar_cache
+from app.services.eventos import registrar
 from app.services.imagens import TAMANHO_MAXIMO, processar_imagem
 from app.tenancy import Principal, db_loja, exigir_perfil
 
@@ -274,6 +275,7 @@ async def atualizar_produto(
     db: AsyncSession = Depends(db_loja),
 ) -> ProdutoDetalhe:
     produto = await _obter(db, Produto, produto_id, ator.loja_id, "Produto")
+    preco_antes = produto.preco
     campos = dados.model_dump(exclude_unset=True)
     nova_categoria = campos.pop("categoria_id", None)
     if nova_categoria is not None and nova_categoria != produto.categoria_id:
@@ -292,6 +294,17 @@ async def atualizar_produto(
         setattr(produto, campo, valor.strip() if campo == "nome" else valor)
     if "disponivel" in campos:
         produto.esgotado_auto = False  # escolha da loja vale sobre o automático
+        produto.volta_em = None
+    if produto.preco != preco_antes:
+        registrar(
+            db,
+            ator.loja_id,
+            "produto.preco",
+            ref_tabela="produto",
+            ref_id=produto.id,
+            usuario_id=ator.usuario_id,
+            dados={"nome": produto.nome, "de": str(preco_antes), "para": str(produto.preco)},
+        )
     await _commit_produto(db, ator.loja_id)
     return await _detalhe(db, produto)
 
@@ -302,6 +315,15 @@ async def excluir_produto(
 ) -> Response:
     produto = await _obter(db, Produto, produto_id, ator.loja_id, "Produto")
     fotos = [produto.foto_url, produto.foto_thumb_url]
+    registrar(
+        db,
+        ator.loja_id,
+        "produto.excluido",
+        ref_tabela="produto",
+        ref_id=produto.id,
+        usuario_id=ator.usuario_id,
+        dados={"nome": produto.nome, "valor": str(produto.preco)},
+    )
     await db.delete(produto)
     await _commit(db, ator.loja_id)
     await _remover_arquivos(fotos)

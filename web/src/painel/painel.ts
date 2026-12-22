@@ -35,6 +35,44 @@ export interface RespostaPainel {
   agora: string
   /** Impressoras térmicas ativas (agente local). */
   impressoras?: number
+  /** Pedidos do cliente pausados até esta hora. */
+  pausada_ate?: string | null
+}
+
+export interface LinhaPreparo {
+  chave: string
+  nome: string
+  adicionais: string[]
+  observacao: string | null
+  quantidade: number
+  unidade: 'un' | 'kg'
+}
+
+/** Tudo o que falta preparar, somando os pedidos: "5× Burger, 2× Burger com Bacon". */
+export function aPreparar(pedidos: PedidoPainel[]): LinhaPreparo[] {
+  const linhas = new Map<string, LinhaPreparo>()
+  for (const p of pedidos) {
+    if (p.status === 'pronto') continue
+    for (const i of p.itens) {
+      const adicionais = [...i.adicionais].sort()
+      const observacao = i.observacao?.trim() || null
+      const chave = JSON.stringify([i.nome, i.unidade, adicionais, observacao])
+      const linha = linhas.get(chave)
+      if (linha) linha.quantidade += Number(i.quantidade)
+      else
+        linhas.set(chave, {
+          chave,
+          nome: i.nome,
+          adicionais,
+          observacao,
+          quantidade: Number(i.quantidade),
+          unidade: i.unidade,
+        })
+    }
+  }
+  return [...linhas.values()].sort(
+    (a, b) => b.quantidade - a.quantidade || a.nome.localeCompare(b.nome, 'pt-BR'),
+  )
 }
 
 export const COLUNAS = [
@@ -90,7 +128,7 @@ export function haQuanto(min: number): string {
   return min < 1 ? 'agora' : `há ${textoTempo(min)}`
 }
 
-export function formatarQtd(i: ItemPainel): string {
+export function formatarQtd(i: Pick<ItemPainel, 'quantidade' | 'unidade'>): string {
   if (i.unidade === 'kg') return `${i.quantidade.replace(/\.?0+$/, '').replace('.', ',')} kg`
   return `${Number(i.quantidade)}×`
 }

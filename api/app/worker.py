@@ -28,6 +28,7 @@ from app.services import (
     fila_espera,
     ifood,
     nfce,
+    operacao,
     pix,
     telegram,
     vales,
@@ -195,6 +196,11 @@ async def expirar_vales(ctx: dict[str, Any]) -> int:
     return await _por_loja("expirar_vales", lambda loja: True, vales.expirar)
 
 
+async def reabrir_produtos(ctx: dict[str, Any]) -> int:
+    """Produto esgotado só por hoje volta ao cardápio de madrugada."""
+    return await _por_loja("reabrir_produtos", lambda loja: True, operacao.reabrir_produtos)
+
+
 async def startup(ctx: dict[str, Any]) -> None:
     configurar_logs(get_settings().log_level)
     log.info("worker_iniciado")
@@ -252,6 +258,7 @@ class WorkerSettings:
         expirar_fila,
         conciliar_vales,
         expirar_vales,
+        reabrir_produtos,
     ]
     cron_jobs = [
         cron(heartbeat, second=0),
@@ -274,6 +281,7 @@ class WorkerSettings:
         cron(expirar_fila, minute=set(range(3, 60, 5)), second=20),
         cron(conciliar_vales, minute=set(range(0, 60, 2)), second=50),
         cron(expirar_vales, hour=7, minute=5, second=0),
+        cron(reabrir_produtos, minute=set(range(0, 60, 5)), second=35),
     ]
     on_startup = startup
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)

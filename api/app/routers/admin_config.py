@@ -71,6 +71,8 @@ class ConfigLoja(BaseModel):
     consumacao_minima_valor: Dinheiro = Field(
         default=Decimal("0"), ge=Decimal("0"), le=Decimal("9999")
     )
+    meta_dia: Dinheiro = Field(default=Decimal("0"), ge=Decimal("0"), le=Decimal("9999999"))
+    mostrar_tempo_preparo: bool = False
     # Avaliação no Google: depois de uma nota boa, o cliente vê o link.
     google_avaliacao_url: str = Field(default="", max_length=300)
     google_avaliacao_nota_minima: int = Field(default=5, ge=1, le=5)
@@ -108,6 +110,7 @@ def _config_saida(loja: Loja) -> dict[str, Any]:
         "consumacao_minima_valor": str(
             Decimal(str(cfg.get("consumacao_minima_valor") or "0")).quantize(Decimal("0.01"))
         ),
+        "meta_dia": str(Decimal(str(cfg.get("meta_dia") or "0")).quantize(Decimal("0.01"))),
         "google_avaliacao_url": cfg.get("google_avaliacao_url") or "",
         "google_avaliacao_nota_minima": int(cfg.get("google_avaliacao_nota_minima") or 5),
         "horario_funcionamento": cfg.get("horario_funcionamento") or None,

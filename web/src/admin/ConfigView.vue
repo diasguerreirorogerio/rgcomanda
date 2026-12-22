@@ -22,6 +22,8 @@ interface Config {
   mensagem_boas_vindas: string
   couvert_valor?: string
   consumacao_minima_valor?: string
+  meta_dia?: string
+  mostrar_tempo_preparo?: boolean
   google_avaliacao_url?: string
   google_avaliacao_nota_minima?: number
   pix_ativo: boolean
@@ -58,6 +60,7 @@ const taxaTexto = ref('')
 const comissaoTexto = ref('')
 const couvertTexto = ref('')
 const consumacaoTexto = ref('')
+const metaTexto = ref('')
 const temHorario = ref(false)
 const horario = ref({ inicio: '07:00', fim: '22:00', dias: [0, 1, 2, 3, 4, 5, 6] as number[] })
 const segredos = ref<Record<string, string>>({})
@@ -81,6 +84,7 @@ function aplicar(c: Config): void {
   comissaoTexto.value = paraTexto(c.comissao_pct ?? '0')
   couvertTexto.value = paraTexto(c.couvert_valor ?? '0')
   consumacaoTexto.value = paraTexto(c.consumacao_minima_valor ?? '0')
+  metaTexto.value = paraTexto(c.meta_dia ?? '0')
   temHorario.value = !!c.horario_funcionamento
   if (c.horario_funcionamento) {
     horario.value = {
@@ -127,6 +131,11 @@ async function salvarGeral(): Promise<void> {
     erro.value = 'Couvert ou consumação mínima inválidos.'
     return
   }
+  const meta = paraDecimal(metaTexto.value || '0')
+  if (meta === null) {
+    erro.value = 'Meta do dia inválida.'
+    return
+  }
   salvando.value = true
   try {
     const { pix_ativo: _, ...resto } = cfg.value
@@ -139,6 +148,7 @@ async function salvarGeral(): Promise<void> {
         comissao_pct: comissao,
         couvert_valor: couvert,
         consumacao_minima_valor: consumacao,
+        meta_dia: meta,
         google_avaliacao_url: (cfg.value.google_avaliacao_url ?? '').trim(),
         horario_funcionamento: temHorario.value
           ? { inicio: horario.value.inicio, fim: horario.value.fim, dias }
@@ -242,6 +252,11 @@ onMounted(carregar)
     </label>
     <div class="grade">
       <label>
+        Meta de vendas do dia (R$)
+        <input v-model="metaTexto" inputmode="decimal" name="meta" />
+        <small>Aparece no início da administração. Zero desliga.</small>
+      </label>
+      <label>
         Taxa de serviço (%)
         <input v-model="taxaTexto" inputmode="decimal" name="taxa" />
       </label>
@@ -289,6 +304,11 @@ onMounted(carregar)
         </label>
       </fieldset>
     </div>
+    <label class="marca">
+      <input v-model="cfg.mostrar_tempo_preparo" type="checkbox" name="tempo-preparo" />
+      Mostrar ao cliente o tempo de preparo estimado (calculado pelos últimos pedidos marcados como
+      prontos na cozinha)
+    </label>
     <label>
       Mensagem de boas-vindas no cardápio
       <textarea v-model="cfg.mensagem_boas_vindas" maxlength="280" rows="2" />

@@ -116,6 +116,31 @@ describe('cardápio do cliente', () => {
     expect(w.text()).toContain('QR Code não reconhecido')
   })
 
+  it('cozinha pausada: mostra o cardápio sem deixar pedir', async () => {
+    const i = info()
+    i.loja.pausada_ate = new Date(Date.now() + 600_000).toISOString()
+    i.loja.tempo_preparo_min = 15
+    const w = await montar(
+      vi.fn(async (url: string) => json(url.endsWith('/cardapio') ? cardapio : i)),
+    )
+    expect(w.text()).toContain('A cozinha está com muitos pedidos')
+    expect(w.text()).not.toContain('Preparo agora')
+    await w.get('.produto').trigger('click')
+    expect(w.find('.adicionar').exists()).toBe(false)
+  })
+
+  it('pausa vencida libera o pedido e mostra o tempo de preparo', async () => {
+    const i = info()
+    i.loja.pausada_ate = new Date(Date.now() - 1000).toISOString()
+    i.loja.tempo_preparo_min = 15
+    const w = await montar(
+      vi.fn(async (url: string) => json(url.endsWith('/cardapio') ? cardapio : i)),
+    )
+    expect(w.text()).toContain('cerca de 15 min')
+    await w.get('.produto').trigger('click')
+    expect(w.find('.adicionar').exists()).toBe(true)
+  })
+
   it('busca ignora acentos', async () => {
     const w = await montar(rotas(() => json({})))
     await w.get('input[type=search]').setValue('pao')

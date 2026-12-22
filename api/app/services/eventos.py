@@ -28,7 +28,12 @@ from app.redis import get_redis
 log = logging.getLogger(__name__)
 
 # Eventos que a cozinha recebe (o resto é para salão e caixa).
-TIPOS_COZINHA = ("pedido.criado", "pedido.atualizado")
+TIPOS_COZINHA = (
+    "pedido.criado",
+    "pedido.atualizado",
+    "loja.pausa",
+    "cardapio.disponibilidade",
+)
 # O que o cliente recebe pelo SSE (nada de ids internos de outras mesas).
 CAMPOS_PUBLICOS = ("tipo", "pedido_id", "numero", "status", "chamado", "pagamento_id")
 AGUARDANDO = ("aguardando_confirmacao", "aguardando_pagamento")

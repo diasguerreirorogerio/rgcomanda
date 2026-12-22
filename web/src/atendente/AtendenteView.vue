@@ -78,6 +78,7 @@ onBeforeUnmount(() => {
       <RouterLink :to="{ name: 'atendente' }" class="aba" exact-active-class="ativa">Mesas</RouterLink>
       <RouterLink :to="{ name: 'atendente-reservas' }" class="aba" active-class="ativa">Reservas</RouterLink>
       <RouterLink :to="{ name: 'atendente-fila' }" class="aba" active-class="ativa">Fila</RouterLink>
+      <RouterLink :to="{ name: 'atendente-esgotados' }" class="aba" active-class="ativa">Esgotados</RouterLink>
       <RouterLink :to="{ name: 'atendente-avisos' }" class="aba" active-class="ativa">
         Avisos
         <span v-if="salao.totalAvisos" class="selo" :aria-label="`${salao.totalAvisos} avisos`">

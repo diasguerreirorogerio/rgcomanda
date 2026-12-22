@@ -2,10 +2,10 @@
 /** Pedidos já enviados neste ponto e o total da conta. */
 import { formatarHora, formatarReais } from '@/shared/formato'
 import { deCentavos, formatarQuantidade, paraCentavos } from './centavos'
-import { STATUS_PEDIDO, type Sessao } from './tipos'
+import { STATUS_PEDIDO, type Pedido, type Sessao } from './tipos'
 
-defineProps<{ sessao: Sessao; fuso?: string; atualizando: boolean }>()
-const emit = defineEmits<{ atualizar: [] }>()
+defineProps<{ sessao: Sessao; fuso?: string; atualizando: boolean; podeRepetir?: boolean }>()
+const emit = defineEmits<{ atualizar: []; repetir: [p: Pedido] }>()
 </script>
 
 <template>
@@ -39,6 +39,14 @@ const emit = defineEmits<{ atualizar: [] }>()
             <span class="valor">{{ i.rodizio && Number(i.total) === 0 ? 'Rodízio' : formatarReais(i.total) }}</span>
           </li>
         </ul>
+        <button
+          v-if="podeRepetir && p.itens.some((i) => i.status !== 'cancelado')"
+          type="button"
+          class="repetir"
+          @click="emit('repetir', p)"
+        >
+          ↻ Pedir de novo
+        </button>
       </li>
     </ol>
     <dl class="totais">
@@ -171,6 +179,9 @@ const emit = defineEmits<{ atualizar: [] }>()
 }
 .pedido li small {
   color: var(--cor-texto-suave);
+}
+.repetir {
+  margin-top: 0.5rem;
 }
 .valor {
   margin-left: auto;

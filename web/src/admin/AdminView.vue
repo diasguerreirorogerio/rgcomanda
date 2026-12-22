@@ -30,6 +30,9 @@ const auth = useAuth()
       <RouterLink :to="{ name: 'admin-gestao' }" class="aba" active-class="ativa">
         Gestão
       </RouterLink>
+      <RouterLink :to="{ name: 'admin-historico' }" class="aba" active-class="ativa">
+        Histórico
+      </RouterLink>
       <RouterLink :to="{ name: 'admin-estoque' }" class="aba" active-class="ativa">
         Estoque
       </RouterLink>

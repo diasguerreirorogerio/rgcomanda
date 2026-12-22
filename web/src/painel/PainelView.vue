@@ -11,8 +11,10 @@ import { useAuth } from '@/shared/auth'
 import AreaInterna from '@/shared/components/AreaInterna.vue'
 import { formatarHora } from '@/shared/formato'
 import { useTempoReal, type AvisoEquipe } from '@/shared/tempoReal'
+import PausaPedidos from './PausaPedidos.vue'
 import {
   alertaDoPedido,
+  aPreparar,
   AVANCO,
   bipe,
   COLUNAS,
@@ -45,6 +47,10 @@ let audio: AudioContext | null = null
 const somAtivo = ref(false)
 /** Imprime sozinho cada pedido novo. Fica gravado neste aparelho: ligue em um só. */
 const impressaoAuto = ref(ler(CHAVE_IMPRESSAO) === '1')
+const CHAVE_RESUMO = 'rgc:painel:a-preparar'
+const verResumo = ref(ler(CHAVE_RESUMO) === '1')
+const resumo = computed(() => aPreparar(pedidos.value))
+const pausadaAte = ref<string | null>(null)
 const filaImpressao: PedidoPainel[] = []
 const vistos = new Set<string>()
 
@@ -72,6 +78,7 @@ async function carregar(): Promise<void> {
     vermelho.value = r.alerta_vermelho_min
     setores.value = r.setores
     termicas.value = r.impressoras ?? 0
+    pausadaAte.value = r.pausada_ate ?? null
     erro.value = null
     void imprimirFila()
   } catch (e) {
@@ -93,7 +100,7 @@ function recarregarEmBreve(): void {
 
 function aoAviso(a: AvisoEquipe): void {
   if (a.tipo === 'pedido.criado' && a.status === 'recebido' && somAtivo.value && audio) bipe(audio)
-  if (a.tipo.startsWith('pedido.')) recarregarEmBreve()
+  if (a.tipo.startsWith('pedido.') || a.tipo === 'loja.pausa') recarregarEmBreve()
 }
 
 const { estado } = useTempoReal({ aoAviso, aoConectar: recarregarEmBreve })
@@ -156,6 +163,11 @@ function aoMudarTelaCheia(): void {
 function alternarImpressao(): void {
   impressaoAuto.value = !impressaoAuto.value
   gravar(CHAVE_IMPRESSAO, impressaoAuto.value ? '1' : '')
+}
+
+function alternarResumo(): void {
+  verResumo.value = !verResumo.value
+  gravar(CHAVE_RESUMO, verResumo.value ? '1' : '')
 }
 
 let imprimindoFila = false
@@ -243,13 +255,30 @@ onBeforeUnmount(() => {
           >
             {{ impressaoAuto ? '🖨 Impressão automática' : '🖨 Imprimir sozinho' }}
           </button>
+          <button type="button" class="ver-resumo" :aria-pressed="verResumo" @click="alternarResumo">
+            {{ verResumo ? '📋 Esconder “a preparar”' : '📋 A preparar' }}
+          </button>
+          <PausaPedidos :ate="pausadaAte" @mudou="pausadaAte = $event" />
           <button type="button" @click="alternarTelaCheia">
             {{ telaCheia ? 'Sair da tela cheia' : 'Tela cheia' }}
           </button>
+          <RouterLink :to="{ name: 'esgotados' }" class="botao-link">🚫 Esgotados</RouterLink>
           <RouterLink :to="{ name: 'etiquetas' }" class="botao-link">🏷 Etiquetas</RouterLink>
         </div>
       </div>
       <p v-if="erro" class="erro" role="alert">⚠ {{ erro }}</p>
+
+      <section v-if="verResumo" class="resumo" aria-labelledby="t-resumo">
+        <h2 id="t-resumo">A preparar (todos os pedidos)</h2>
+        <p v-if="!resumo.length" class="vazio">Nada a preparar.</p>
+        <ul v-else>
+          <li v-for="l in resumo" :key="l.chave">
+            <strong>{{ formatarQtd({ quantidade: l.quantidade.toFixed(3), unidade: l.unidade }) }} {{ l.nome }}</strong>
+            <span v-if="l.adicionais.length" class="adicionais">{{ l.adicionais.join(' · ') }}</span>
+            <span v-if="l.observacao" class="obs">⚠ {{ l.observacao }}</span>
+          </li>
+        </ul>
+      </section>
 
       <div class="colunas">
         <section v-for="c in COLUNAS" :key="c.status" class="coluna" :aria-labelledby="`col-${c.status}`">
@@ -404,6 +433,29 @@ onBeforeUnmount(() => {
   color: var(--cor-erro);
   font-weight: 600;
   margin: 0;
+}
+.resumo {
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+  padding: 0.75rem;
+}
+.resumo h2 {
+  font-size: 1.125rem;
+  margin: 0 0 0.5rem;
+}
+.resumo ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 1.125rem;
+}
+.resumo li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
 }
 .colunas {
   display: grid;

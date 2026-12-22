@@ -9,7 +9,7 @@ import { gravar, ler } from '@/shared/armazenamento'
 import { paraDecimal } from '@/shared/dinheiro'
 import type { PixInfo } from '@/shared/pix/pix'
 import RodapeMarca from '@/shared/components/RodapeMarca.vue'
-import { formatarReais } from '@/shared/formato'
+import { formatarHora, formatarReais } from '@/shared/formato'
 import CarrinhoFolha from './CarrinhoFolha.vue'
 import { useCarrinho } from './carrinho'
 import { deCentavos, paraCentavos } from './centavos'
@@ -18,6 +18,7 @@ import CupomCampo from './CupomCampo.vue'
 import AvaliacaoCartao from './AvaliacaoCartao.vue'
 import FidelidadeCartao from './FidelidadeCartao.vue'
 import { corDoTexto } from './escolhas'
+import { itensParaRepetir } from './repetir'
 import ProdutoFolha from './ProdutoFolha.vue'
 import { filtrarCardapio } from './busca'
 import { FILTROS, aplicarFiltros, rotulos, temAlergenos, type Filtro } from '@/shared/alergenos'
@@ -80,7 +81,15 @@ const ehMesa = computed(() => info.value?.ponto.tipo === 'mesa')
 const online = computed(() =>
   info.value?.ponto.tipo === 'online' ? (info.value.loja.online ?? null) : null,
 )
-const podePedir = computed(() => !!info.value?.loja.aberta)
+/** Cozinha cheia: a equipe segurou os pedidos. Volta sozinho quando a hora passa. */
+const agora = ref(Date.now())
+const relogio = setInterval(() => (agora.value = Date.now()), 10_000)
+const pausadaAte = computed(() => {
+  const ate = info.value?.loja.pausada_ate
+  return ate && new Date(ate).getTime() > agora.value ? ate : null
+})
+const podePedir = computed(() => !!info.value?.loja.aberta && !pausadaAte.value)
+const tempoPreparo = computed(() => info.value?.loja.tempo_preparo_min ?? null)
 
 const estiloLoja = computed(() => {
   const cor = info.value?.loja.cor_primaria
@@ -552,6 +561,18 @@ function adicionar(
   erroEnvio.value = null
 }
 
+/** Põe de novo no carrinho o que o pedido tinha e ainda dá para pedir. */
+function repetir(p: Pedido): void {
+  const { itens, fora } = itensParaRepetir(p, porId.value, podePedirProduto)
+  for (const i of itens) carrinho.adicionar(i.produto, i.quantidade, i.opcoes, i.observacao)
+  if (fora.length) mostrarAviso(`Não deu para repetir: ${fora.join(', ')}. Escolha pelo cardápio.`)
+  if (!itens.length) return
+  errosItens.value = {}
+  erroEnvio.value = null
+  aba.value = 'cardapio'
+  carrinhoAberto.value = true
+}
+
 async function enviar(entrega: DadosEntrega | null = null): Promise<void> {
   if (enviando.value || !carrinho.itens.length) return
   enviando.value = true
@@ -587,6 +608,9 @@ async function enviar(entrega: DadosEntrega | null = null): Promise<void> {
     } else if (e instanceof ErroApi && e.status === 0) {
       erroEnvio.value =
         'Sem conexão. Toque em “Enviar pedido” de novo: o pedido não será duplicado.'
+    } else if (e instanceof ErroApi && e.codigo === 'pedidos_pausados') {
+      erroEnvio.value = e.message
+      if (info.value) info.value.loja.pausada_ate = String(e.detalhes.pausada_ate ?? '') || null
     } else if (e instanceof ErroApi) {
       erroEnvio.value = e.message
     } else {
@@ -604,6 +628,7 @@ function verConta(): void {
 
 onMounted(carregar)
 onBeforeUnmount(() => {
+  clearInterval(relogio)
   pararCartao()
   fonte?.close()
   if (sondagem) clearInterval(sondagem)
@@ -671,8 +696,15 @@ onBeforeUnmount(() => {
         A loja está fechada agora. Você pode ver o cardápio, mas os pedidos voltam no horário de
         atendimento.
       </p>
+      <p v-else-if="pausadaAte" class="aviso-fechada" role="status">
+        A cozinha está com muitos pedidos. Você pode ver o cardápio e pedir a partir das
+        {{ formatarHora(pausadaAte) }}.
+      </p>
       <p v-else-if="boasVindas" class="boas-vindas">
         {{ boasVindas }}
+      </p>
+      <p v-if="podePedir && tempoPreparo" class="tempo-preparo">
+        ⏱ Preparo agora: cerca de {{ tempoPreparo }} min
       </p>
 
       <section v-if="cartao" class="cartao-status" role="status" aria-live="polite">
@@ -849,7 +881,13 @@ onBeforeUnmount(() => {
             Pagar com cartão
           </button>
         </div>
-        <ContaSessao :sessao="sessao" :atualizando="atualizando" @atualizar="atualizarSessao" />
+        <ContaSessao
+          :sessao="sessao"
+          :atualizando="atualizando"
+          :pode-repetir="podePedir"
+          @atualizar="atualizarSessao"
+          @repetir="repetir"
+        />
         <CupomCampo
           v-if="['aberta', 'conta_solicitada'].includes(sessao.status) && !contaPaga"
           :token="token"
@@ -1040,7 +1078,7 @@ onBeforeUnmount(() => {
           <p v-else-if="enviado.status === 'aguardando_confirmacao'">
             {{ online ? 'A loja vai confirmar seu pedido em instantes.' : 'Um atendente vai confirmar seu pedido em instantes.' }}
           </p>
-          <p v-else-if="ehMesa">Já está com a equipe. É só aguardar na mesa.</p>
+          <p v-else-if="ehMesa">Já está com a equipe. É só aguardar na mesa<template v-if="tempoPreparo">: costuma levar cerca de {{ tempoPreparo }} min</template>.</p>
           <p v-else-if="sessao?.entrega?.modalidade === 'entrega'">
             Já está com a equipe. Previsão de entrega: cerca de
             {{ online?.tempo_entrega_min }} min.
@@ -1198,6 +1236,11 @@ onBeforeUnmount(() => {
   background: var(--cor-fundo);
 }
 .aviso-fechada,
+.tempo-preparo {
+  margin: 0;
+  padding: 0.5rem 1rem;
+  color: var(--cor-texto-suave);
+}
 .boas-vindas {
   margin: 0.75rem 1rem 0;
   padding: 0.75rem;

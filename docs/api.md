@@ -1083,6 +1083,31 @@ MTE, exigido para quem é obrigado a ter controle eletrônico de ponto.
 | POST | `/admin/ponto/ajustes` | `{usuario_id, tipo, registrado_em, motivo}` |
 | POST | `/admin/ponto/{id}/cancelar` | `{motivo}` |
 
+## Operação do dia e cardápio em lote
+
+| Método | Caminho | Quem | |
+|---|---|---|---|
+| GET | `/api/painel/produtos` | equipe | produtos com `disponivel`, `volta_em`, `por_estoque` |
+| PUT | `/api/painel/produtos/{id}/disponibilidade` | equipe | `{disponivel, so_hoje}`; `so_hoje` volta sozinho às 5h (fuso da loja) |
+| GET/PUT | `/api/painel/pausa` | equipe | `{minutos}` de 0 a 240; 0 retoma. Segura QR e online (409 `pedidos_pausados`); a equipe continua lançando |
+| GET | `/api/admin/hoje` | gerente, dono | vendas do dia, mesmo dia da semana passada até a mesma hora, `meta_dia`, contas abertas, cozinha, esgotados, estoque baixo |
+| GET | `/api/admin/historico?de&ate&grupo&usuario_id&pagina` | gerente, dono | ações da auditoria em português, 50 por página (padrão: 7 dias, `grupo=importantes`) |
+| GET | `/api/admin/historico.csv` | gerente, dono | o mesmo filtro, até 5000 linhas |
+| POST | `/api/admin/produtos/reajuste` | gerente, dono | `{categoria_ids, tipo: pct\|valor, valor, arredondamento, aplicar}`; sem `aplicar` é só a prévia |
+| POST | `/api/admin/produtos/{id}/duplicar` | gerente, dono | copia foto, adicionais, sugestões, ficha técnica e combo; nasce esgotado |
+| GET | `/api/admin/cardapio.csv` | gerente, dono | cardápio em planilha |
+| POST | `/api/admin/cardapio/importar?aplicar=` | gerente, dono | CSV (`arquivo`, até 2 MB e 2000 linhas); sem `aplicar` é só a prévia |
+
+- Planilha: colunas `categoria`, `nome` e `preco` obrigatórias; `descricao`,
+  `unidade`, `setor`, `codigo`, `disponivel` e `destaque` opcionais (célula
+  vazia mantém o valor). O produto é achado pelo código ou por categoria e
+  nome. Nunca apaga produto; com qualquer erro, nada é gravado.
+- Tempo de preparo (`mostrar_tempo_preparo`, desligado por padrão): mediana
+  dos pedidos prontos nas últimas 3 h (ou 14 dias), em `loja.tempo_preparo_min`
+  de `GET /publico/{qr}`. Com menos de 5 pedidos, ou acima de 90 min, vem `null`.
+- Mudança de preço (tela, reajuste ou planilha) e produto excluído entram na
+  auditoria: `produto.preco`, `produto.excluido`, `cardapio.importado`.
+
 ## Isolamento entre lojas
 
 1. **Aplicação:** rotas de loja usam a dependência `db_loja`, que pega o
