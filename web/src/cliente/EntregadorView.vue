@@ -17,8 +17,12 @@ interface Entrega {
   bairro: string | null
   referencia: string | null
   receber: string
+  pagar_com?: 'dinheiro' | 'cartao' | 'pix' | null
+  troco_para?: string | null
+  troco?: string | null
 }
 
+const FORMA = { dinheiro: 'dinheiro', cartao: 'cartão', pix: 'Pix' }
 const ENVIO_MIN_MS = 15_000
 const props = defineProps<{ token: string }>()
 const e = ref<Entrega | null>(null)
@@ -95,7 +99,8 @@ onBeforeUnmount(desligarGps)
         <p>{{ e.endereco }}<span v-if="e.complemento">, {{ e.complemento }}</span></p>
         <p>{{ e.bairro }}</p>
         <p v-if="e.referencia">Ref.: {{ e.referencia }}</p>
-        <p v-if="Number(e.receber) > 0"><strong>Receber: {{ formatarReais(e.receber) }}</strong></p>
+        <p v-if="Number(e.receber) > 0"><strong>Receber: {{ formatarReais(e.receber) }}</strong><template v-if="e.pagar_com"> em {{ FORMA[e.pagar_com] }}</template></p>
+        <p v-if="e.troco">Leve {{ formatarReais(e.troco) }} de troco (vai pagar com {{ formatarReais(e.troco_para!) }}).</p>
       </div>
       <button v-if="e.status === 'atribuida'" type="button" class="primario" @click="mudar('saiu')">
         Saí para entregar

@@ -35,6 +35,8 @@ interface Config {
   horarios_extras?: HorarioApi[]
   dias_especiais?: DiaEspecialApi[]
   mensagem_boas_vindas: string
+  wifi_nome?: string
+  wifi_senha?: string
   couvert_valor?: string
   consumacao_minima_valor?: string
   meta_dia?: string
@@ -340,6 +342,17 @@ onMounted(carregar)
     <label>
       Mensagem de boas-vindas no cardápio
       <textarea v-model="cfg.mensagem_boas_vindas" maxlength="280" rows="2" />
+    </label>
+    <label>
+      Nome do Wi-Fi para clientes
+      <input v-model="cfg.wifi_nome" maxlength="32" name="wifi-nome" autocomplete="off" />
+    </label>
+    <label>
+      Senha do Wi-Fi
+      <input v-model="cfg.wifi_senha" maxlength="63" name="wifi-senha" autocomplete="off" />
+      <small>
+        Aparece no cardápio de quem abre o QR da mesa ou do balcão. Use uma rede só para clientes.
+      </small>
     </label>
     <label>
       Link de avaliação no Google

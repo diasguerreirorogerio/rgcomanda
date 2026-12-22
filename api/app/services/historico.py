@@ -19,6 +19,7 @@ ROTULOS = {
     "pedido.confirmado": "Pedido confirmado",
     "pedido.cancelado": "Pedido cancelado",
     "item.cancelado": "Item cancelado",
+    "item.movido": "Item passado para outra mesa",
     "sessao.aberta": "Conta aberta",
     "sessao.fechada": "Conta fechada",
     "sessao.reaberta": "Conta reaberta",
@@ -57,6 +58,7 @@ ROTULOS = {
     "cupom.criado": "Cupom criado",
     "cupom.editado": "Cupom alterado",
     "cupom.apagado": "Cupom apagado",
+    "loja.recado": "Recado para a equipe",
     "loja.pausada": "Pedidos do cliente pausados",
     "loja.retomada": "Pedidos do cliente retomados",
     "estoque.compra": "Compra lançada",
@@ -86,6 +88,7 @@ ROTULOS = {
 IMPORTANTES = (
     "pedido.cancelado",
     "item.cancelado",
+    "item.movido",
     "sessao.reaberta",
     "sessao.desconto",
     "sessao.taxa",
@@ -101,6 +104,7 @@ IMPORTANTES = (
     "cardapio.importado",
     "loja.pausada",
     "loja.retomada",
+    "loja.recado",
     "vale.cancelado",
     "conta_pagar.cancelada",
     "ponto.ajuste",
@@ -127,6 +131,9 @@ _CAMPOS = (
     ("para", "para"),
     ("total", "total"),
     ("diferenca", "diferença"),
+    ("de_mesa", "de"),
+    ("para_mesa", "para"),
+    ("recado", ""),
     ("motivo", "motivo"),
 )
 _DINHEIRO = {"valor", "de", "para", "total", "diferenca"}

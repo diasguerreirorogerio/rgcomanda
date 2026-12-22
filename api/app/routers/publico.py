@@ -176,6 +176,9 @@ def _loja_publica(loja: Loja, ponto: PontoAtendimento | None = None) -> dict[str
     abre = horarios.proxima_abertura(loja)
     if ponto is not None and ponto.tipo == "online":
         extra["online"] = online.publico(loja)
+    elif ponto is not None and cfg.get("wifi_nome"):
+        # Só para quem está na loja: o link de pedido online é público.
+        extra["wifi"] = {"nome": cfg["wifi_nome"], "senha": cfg.get("wifi_senha") or None}
     return {
         **extra,
         "nome": loja.nome,

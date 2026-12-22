@@ -1,7 +1,9 @@
 <script setup lang="ts">
 /** Dados do pedido online (retirada ou entrega) para a equipe. */
 import type { DadosEntrega } from '@/cliente/tipos'
-import { quandoAbre } from './formato'
+import { formatarReais, quandoAbre } from './formato'
+
+const FORMA = { dinheiro: 'dinheiro', cartao: 'cartão', pix: 'Pix' }
 
 defineProps<{ entrega: DadosEntrega; compacto?: boolean }>()
 
@@ -35,6 +37,12 @@ function telefone(t: string): string {
         {{ entrega.bairro }}
       </span>
       <span v-if="entrega.referencia">Ref.: {{ entrega.referencia }}</span>
+      <span v-if="entrega.pagar_com">
+        💵 Paga em {{ FORMA[entrega.pagar_com]
+        }}<template v-if="entrega.troco_para">
+          · troco para {{ formatarReais(entrega.troco_para) }}</template
+        >
+      </span>
     </template>
     <span v-else-if="entrega.bairro">{{ entrega.bairro }}</span>
   </div>

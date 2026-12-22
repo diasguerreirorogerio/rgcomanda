@@ -25,7 +25,7 @@ export interface SessaoResumo {
   aguardando: number
   prontos: number
   entrega?: DadosEntrega | null
-  garcom?: string | null
+  garcom?: { id: string; nome: string } | null
 }
 
 export interface Mesa {

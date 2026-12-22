@@ -11,6 +11,7 @@ import type { PixInfo } from '@/shared/pix/pix'
 import RodapeMarca from '@/shared/components/RodapeMarca.vue'
 import { formatarHora, formatarReais, quandoAbre } from '@/shared/formato'
 import CarrinhoFolha from './CarrinhoFolha.vue'
+import WifiCartao from './WifiCartao.vue'
 import { useCarrinho } from './carrinho'
 import { deCentavos, paraCentavos } from './centavos'
 import ContaSessao from './ContaSessao.vue'
@@ -713,6 +714,7 @@ onBeforeUnmount(() => {
       <p v-else-if="boasVindas" class="boas-vindas">
         {{ boasVindas }}
       </p>
+      <WifiCartao v-if="info.loja.wifi" :wifi="info.loja.wifi" />
       <p v-if="podePedir && tempoPreparo" class="tempo-preparo">
         ⏱ Preparo agora: cerca de {{ tempoPreparo }} min
       </p>

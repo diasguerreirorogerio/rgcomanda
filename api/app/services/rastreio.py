@@ -113,6 +113,7 @@ async def visao_entregador(db: AsyncSession, e: Entrega, loja: Loja) -> dict[str
         "bairro": dados.get("bairro"),
         "referencia": dados.get("referencia"),
         "receber": str(pendente),
+        **online.pagamento_combinado(dados, pendente),
         "posicao_em": e.posicao_em.isoformat() if e.posicao_em else None,
     }
 

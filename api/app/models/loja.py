@@ -25,6 +25,9 @@ CONFIG_PADRAO: dict[str, Any] = {
     "horarios_extras": [],
     "dias_especiais": [],
     "mensagem_boas_vindas": "",
+    # Wi-Fi mostrado no cardápio do QR (nunca no link de pedido online).
+    "wifi_nome": "",
+    "wifi_senha": "",
     # Comissão padrão do garçom sobre o consumo das mesas dele (0 = sem comissão).
     "comissao_pct": "0.00",
     # Couvert artístico e consumação mínima por pessoa (mesa; 0 = sem cobrança).

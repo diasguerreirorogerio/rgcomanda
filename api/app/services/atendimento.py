@@ -5,16 +5,25 @@ import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erros import ErroApi
-from app.models import Chamado, Loja, Pagamento, Pedido, PedidoItem, PontoAtendimento, Sessao
+from app.models import (
+    Chamado,
+    ImpressaoFeita,
+    Loja,
+    Pagamento,
+    Pedido,
+    PedidoItem,
+    PontoAtendimento,
+    Sessao,
+)
 from app.models.atendimento import STATUS_SESSAO_ATIVA
 from app.services import agendamento, estoque
 from app.services.eventos import publicar, registrar
-from app.services.pedido import avisar_pedido
-from app.services.sessao import recalcular_sessao, sessao_ativa_do_ponto
+from app.services.pedido import _proximo_numero, avisar_pedido
+from app.services.sessao import recalcular_sessao, sessao_ativa_do_ponto, sessao_para_pedido
 
 
 async def _ponto_da_sessao(db: AsyncSession, sessao: Sessao) -> PontoAtendimento:
@@ -251,6 +260,172 @@ async def transferir(
     )
     await db.commit()
     await avisar_sessao(loja.id, sessao, origem_id, destino.id)
+    return sessao
+
+
+def _descricao(itens: list[PedidoItem]) -> str:
+    return ", ".join(f"{i.quantidade.normalize():f}× {i.nome_snapshot}" for i in itens)[:300]
+
+
+async def _separar(
+    db: AsyncSession, loja: Loja, pedido: Pedido, itens: list[PedidoItem], destino_id: uuid.UUID
+) -> Pedido:
+    """Leva `itens` do pedido para a conta de destino. Foi o pedido inteiro: ele
+    muda de conta com o mesmo número. Só parte: vira um pedido novo, na mesma
+    etapa e com os mesmos horários, sem imprimir de novo na cozinha."""
+    normais = [i for i in await _itens(db, pedido) if i.status == "normal"]
+    if len(itens) == len(normais):
+        pedido.sessao_id = destino_id
+        return pedido
+    data_ref, numero = await _proximo_numero(db, loja, datetime.now(UTC))
+    novo = Pedido(
+        loja_id=loja.id,
+        sessao_id=destino_id,
+        data_ref=data_ref,
+        numero=numero,
+        origem=pedido.origem,
+        status=pedido.status,
+        observacao=pedido.observacao,
+        total=sum((i.total for i in itens), Decimal("0.00")),
+        idempotency_key=f"mover:{uuid.uuid4()}",
+        criado_por=pedido.criado_por,
+        dispositivo_hash=pedido.dispositivo_hash,
+        criado_em=pedido.criado_em,
+        confirmado_em=pedido.confirmado_em,
+        preparo_em=pedido.preparo_em,
+        pronto_em=pedido.pronto_em,
+        entregue_em=pedido.entregue_em,
+    )
+    db.add(novo)
+    await db.flush()
+    for i in itens:
+        i.pedido_id = novo.id
+    pedido.total -= novo.total
+    impressas = await db.scalars(
+        select(ImpressaoFeita.impressora_id).where(
+            ImpressaoFeita.loja_id == loja.id, ImpressaoFeita.pedido_id == pedido.id
+        )
+    )
+    db.add_all(
+        ImpressaoFeita(loja_id=loja.id, impressora_id=i, pedido_id=novo.id) for i in impressas
+    )
+    return novo
+
+
+async def mover_itens(
+    db: AsyncSession,
+    *,
+    loja: Loja,
+    sessao: Sessao,
+    destino: PontoAtendimento,
+    item_ids: list[uuid.UUID],
+    usuario_id: uuid.UUID,
+) -> Sessao:
+    """Passa itens lançados na mesa errada (ou de quem trocou de mesa) para a
+    conta de outra mesa, abrindo a conta se a mesa estiver livre."""
+    if sessao.entrega or destino.tipo == "online":
+        raise _online_nao_mistura()
+    if destino.tipo != "mesa":
+        raise ErroApi("destino_invalido", "Escolha uma mesa como destino.", 409)
+    if not destino.ativo:
+        raise ErroApi("ponto_inativo", "Esse ponto está desativado.", 409)
+    if destino.id == sessao.ponto_id:
+        raise ErroApi("mesmo_ponto", "O item já está nessa mesa.", 409)
+    await db.execute(
+        select(PontoAtendimento.id)
+        .where(
+            PontoAtendimento.loja_id == loja.id,
+            PontoAtendimento.id.in_([sessao.ponto_id, destino.id]),
+        )
+        .order_by(PontoAtendimento.id)
+        .with_for_update()
+    )
+    conta = await sessao_para_pedido(db, destino)
+    # Trava as duas contas na mesma ordem: o caixa pode estar recebendo agora.
+    await db.execute(
+        select(Sessao.id)
+        .where(Sessao.loja_id == loja.id, Sessao.id.in_([sessao.id, conta.id]))
+        .order_by(Sessao.id)
+        .with_for_update()
+    )
+    await db.refresh(sessao)
+    await db.refresh(conta)
+    exigir_ativa(sessao)
+    exigir_ativa(conta)
+
+    linhas = (
+        await db.execute(
+            select(PedidoItem, Pedido)
+            .join(
+                Pedido,
+                and_(Pedido.loja_id == PedidoItem.loja_id, Pedido.id == PedidoItem.pedido_id),
+            )
+            .where(
+                PedidoItem.loja_id == loja.id,
+                PedidoItem.id.in_(item_ids),
+                Pedido.sessao_id == sessao.id,
+            )
+            .order_by(Pedido.criado_em, PedidoItem.criado_em)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+    if len(linhas) != len(set(item_ids)):
+        raise ErroApi("nao_encontrado", "Item não encontrado nesta conta.", 404)
+    por_pedido: dict[uuid.UUID, tuple[Pedido, list[PedidoItem]]] = {}
+    for item, pedido in linhas:
+        if item.status == "cancelado":
+            raise ErroApi("item_ja_cancelado", "Item cancelado não muda de mesa.", 409)
+        if item.rodizio:
+            raise ErroApi("item_do_rodizio", "Item incluso no rodízio não muda de mesa.", 409)
+        if pedido.status in ("aguardando_confirmacao", "aguardando_pagamento"):
+            raise ErroApi(
+                "pedido_aguardando", "Confirme o pedido antes de passar itens para outra mesa.", 409
+            )
+        por_pedido.setdefault(pedido.id, (pedido, []))[1].append(item)
+
+    movidos = [
+        await _separar(db, loja, pedido, itens, conta.id) for pedido, itens in por_pedido.values()
+    ]
+    agora = datetime.now(UTC)
+    sessao.ultimo_movimento_em = conta.ultimo_movimento_em = agora
+    conta.alerta_inatividade_em = None
+    if conta.garcom_id is None:
+        conta.garcom_id = sessao.garcom_id or usuario_id
+    await db.flush()
+    await _recalcular(db, loja, sessao)
+    await _recalcular(db, loja, conta)
+    if sessao.total_pago > sessao.total:
+        raise ErroApi(
+            "pago_maior_que_total",
+            "Já foi pago mais do que sobraria nesta conta. Estorne um pagamento antes.",
+            409,
+        )
+    origem = await _ponto_da_sessao(db, sessao)
+    registrar(
+        db,
+        loja.id,
+        "item.movido",
+        ref_tabela="sessao",
+        ref_id=sessao.id,
+        usuario_id=usuario_id,
+        dados={
+            "item": _descricao([i for i, _ in linhas]),
+            "de_mesa": origem.identificador,
+            "para_mesa": destino.identificador,
+            "destino_id": str(conta.id),
+        },
+    )
+    await db.commit()
+    for pedido in movidos:
+        await avisar_pedido(pedido, destino.id, "pedido.atualizado")
+    await avisar_sessao(loja.id, sessao, origem.id)
+    await avisar_sessao(loja.id, conta, destino.id)
+    if sessao.total_pago > 0:
+        # O que ficou pode já estar todo pago e entregue.
+        from app.services.caixa import fechar_se_paga
+
+        await fechar_se_paga(db, loja, sessao.id)
     return sessao
 
 

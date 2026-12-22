@@ -124,6 +124,8 @@ export interface InfoQr {
     logo_url: string | null
     cor_primaria: string | null
     mensagem_boas_vindas: string | null
+    /** Wi-Fi da loja (só no QR da mesa/balcão). */
+    wifi?: { nome: string; senha: string | null }
     aberta: boolean
     /** Fechada: quando abre de novo. */
     abre_em?: string | null
@@ -186,6 +188,9 @@ export interface DadosEntrega {
   referencia?: string | null
   /** Dia e hora marcados (ISO); vazio = o quanto antes. */
   agendado_para?: string | null
+  /** Só quando paga na retirada/entrega. */
+  pagar_com?: 'dinheiro' | 'cartao' | 'pix' | null
+  troco_para?: string | null
 }
 
 export interface PedidoCriado {

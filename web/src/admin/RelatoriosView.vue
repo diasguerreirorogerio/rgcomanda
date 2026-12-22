@@ -5,6 +5,7 @@ import { computed, onMounted, ref } from 'vue'
 import { api, apiArquivo, ErroApi } from '@/shared/api'
 import { formatarReais } from '@/shared/formato'
 import { variacao } from './gestao/util'
+import MovimentoCard, { type Movimento } from './MovimentoCard.vue'
 
 interface Linha {
   [k: string]: string | number | null
@@ -17,6 +18,7 @@ interface Resumo {
   contas_fechadas: number
   ticket_medio: string
   tempo_medio_preparo_min: number | null
+  tempo_medio_mesa_min?: number | null
   itens_cancelados: number
   valor_cancelado: string
 }
@@ -26,6 +28,7 @@ interface Relatorios {
   anterior?: Resumo
   dias: { dia: string; pedidos: number; total: string }[]
   horas: { hora: number; pedidos: number; total: string }[]
+  movimento?: Movimento[]
   produtos: { produto: string; quantidade: string; total: string; vezes: number }[]
   origem: { origem: string; nome: string; pedidos: number; total: string }[]
   pagamentos: { metodo: string; nome: string; quantidade: number; total: string }[]
@@ -109,6 +112,12 @@ function comparar(campo: 'vendas' | 'pedidos' | 'ticket_medio'): string {
 }
 const diaCurto = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 
+/** 95 -> "1h35", 40 -> "40 min". */
+function duracao(min: number | null | undefined): string {
+  if (min === null || min === undefined) return '—'
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}`
+}
+
 onMounted(carregar)
 </script>
 
@@ -136,6 +145,11 @@ onMounted(carregar)
         <small>Tempo médio de preparo</small>
         <strong>{{ dados.resumo.tempo_medio_preparo_min === null ? '—' : `${String(dados.resumo.tempo_medio_preparo_min).replace('.', ',')} min` }}</strong>
       </div>
+      <div>
+        <small>Tempo médio de mesa</small>
+        <strong>{{ duracao(dados.resumo.tempo_medio_mesa_min) }}</strong>
+        <small>da abertura ao fechamento</small>
+      </div>
       <div><small>Cancelamentos</small><strong>{{ dados.resumo.itens_cancelados }}</strong><small>{{ formatarReais(dados.resumo.valor_cancelado) }}</small></div>
     </section>
 
@@ -157,6 +171,11 @@ onMounted(carregar)
           <small>{{ h.hora }}h</small>
         </div>
       </div>
+    </section>
+
+    <section class="bloco">
+      <header><h3>Movimento por dia da semana</h3><button type="button" @click="csv('movimento')">CSV</button></header>
+      <MovimentoCard :linhas="dados.movimento ?? []" />
     </section>
 
     <div class="grade">

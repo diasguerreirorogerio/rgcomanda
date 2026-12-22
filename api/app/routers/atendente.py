@@ -563,6 +563,32 @@ async def transferir(
     return await _sessao_detalhe(db, sessao)
 
 
+class MoverItens(BaseModel):
+    ponto_id: uuid.UUID
+    itens: list[uuid.UUID] = Field(min_length=1, max_length=100)
+
+
+@router.post("/sessoes/{sessao_id}/mover-itens")
+async def mover_itens(
+    sessao_id: uuid.UUID,
+    entrada: MoverItens,
+    ator: Principal = Depends(salao),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    """Passa alguns itens para a conta de outra mesa. Devolve a conta de origem."""
+    sessao = await atendimento.obter_sessao(db, ator.loja_id, sessao_id)
+    destino = await _ponto(db, ator.loja_id, entrada.ponto_id)
+    await atendimento.mover_itens(
+        db,
+        loja=await _loja(db, ator),
+        sessao=sessao,
+        destino=destino,
+        item_ids=list(dict.fromkeys(entrada.itens)),
+        usuario_id=ator.usuario_id,
+    )
+    return await _sessao_detalhe(db, sessao)
+
+
 class Juncao(BaseModel):
     destino_id: uuid.UUID
     origens: list[uuid.UUID] = Field(min_length=1, max_length=20)

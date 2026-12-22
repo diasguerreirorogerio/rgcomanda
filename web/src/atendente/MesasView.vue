@@ -101,7 +101,7 @@ function detalhe(m: Mesa): string {
             {{ m.sessoes[0].prontos }} pronto{{ m.sessoes[0].prontos > 1 ? 's' : '' }}
           </span>
           <span v-if="m.sessoes[0]?.parada" class="marca">Parada há horas</span>
-          <span v-if="m.sessoes[0]?.garcom" class="marca">👤 {{ m.sessoes[0].garcom }}</span>
+          <span v-if="m.sessoes[0]?.garcom" class="marca">👤 {{ m.sessoes[0].garcom.nome }}</span>
           <span v-if="m.reserva" class="marca">
             📅 {{ m.reserva.nome }} · {{ formatarHora(m.reserva.inicio) }} · {{ m.reserva.pessoas }}p
           </span>

@@ -90,6 +90,32 @@ async def mudar_pausa(
     return {"pausada_ate": ate.isoformat() if ate else None}
 
 
+# --- Recado para a equipe --------------------------------------------------------------------
+
+
+class RecadoEntrada(BaseModel):
+    texto: str = Field(default="", max_length=280)
+    dias: int = Field(default=1, ge=1, le=30)
+
+
+@router_equipe.get("/recado")
+async def ver_recado(
+    ator: Principal = Depends(equipe), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    return {"recado": operacao.recado(await _loja(db, ator))}
+
+
+@router_admin.put("/recado")
+async def mudar_recado(
+    entrada: RecadoEntrada, ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
+) -> dict[str, Any]:
+    """Aviso no topo das telas internas. Texto vazio tira."""
+    r = await operacao.definir_recado(
+        db, ator.loja_id, entrada.texto.strip(), entrada.dias, ator.usuario_id, ator.nome
+    )
+    return {"recado": r}
+
+
 # --- Dono: resumo do dia e histórico ----------------------------------------------------------
 
 

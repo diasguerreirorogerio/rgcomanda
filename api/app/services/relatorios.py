@@ -6,7 +6,7 @@ import io
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -14,7 +14,16 @@ from sqlalchemy import and_, exists, extract, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erros import ErroApi
-from app.models import Entrega, Entregador, Pagamento, Pedido, PedidoItem, Sessao, Usuario
+from app.models import (
+    Entrega,
+    Entregador,
+    Pagamento,
+    Pedido,
+    PedidoItem,
+    PontoAtendimento,
+    Sessao,
+    Usuario,
+)
 from app.models.atendimento import PREPARAR_EM
 from app.schemas.comum import arredondar
 
@@ -124,6 +133,43 @@ async def vendas_por_hora(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> l
             "total": _dinheiro(por_hora.get(h, (0, 0))[1]),
         }
         for h in range(24)
+    ]
+
+
+DIAS_SEMANA = ("Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo")
+
+
+async def movimento(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]:
+    """Pedidos por dia da semana (1 = segunda) e hora. `media` divide pelas vezes
+    que aquele dia da semana caiu no período, para comparar dias entre si."""
+    quando = _local(Pedido.criado_em, p.fuso)
+    dia, hora = extract("isodow", quando).label("dia"), extract("hour", quando).label("hora")
+    linhas = await db.execute(
+        select(
+            dia,
+            hora,
+            func.count(func.distinct(Pedido.id)),
+            func.coalesce(func.sum(PedidoItem.total), 0),
+        )
+        .join(PedidoItem, _item_vendido())
+        .where(*_vendas_base(loja_id, p))
+        .group_by(dia, hora)
+        .order_by(dia, hora)
+    )
+    vezes: dict[int, int] = {}
+    for n in range((p.ate - p.de).days + 1):
+        d = (p.de + timedelta(days=n)).isoweekday()
+        vezes[d] = vezes.get(d, 0) + 1
+    return [
+        {
+            "dia_semana": int(d),
+            "dia": DIAS_SEMANA[int(d) - 1],
+            "hora": int(h),
+            "pedidos": n,
+            "media": str((Decimal(n) / vezes[int(d)]).quantize(Decimal("0.1"), ROUND_HALF_UP)),
+            "total": _dinheiro(t),
+        }
+        for d, h, n, t in linhas
     ]
 
 
@@ -273,6 +319,23 @@ async def resumo(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> dict:
             )
         )
     ).one()
+    # Da abertura ao fechamento da conta, só mesas (balcão e online não ocupam lugar).
+    permanencia = await db.scalar(
+        select(func.avg(extract("epoch", Sessao.fechada_em - Sessao.aberta_em)))
+        .join(
+            PontoAtendimento,
+            and_(
+                PontoAtendimento.loja_id == Sessao.loja_id, PontoAtendimento.id == Sessao.ponto_id
+            ),
+        )
+        .where(
+            Sessao.loja_id == loja_id,
+            Sessao.status == "fechada",
+            Sessao.fechada_em >= p.inicio,
+            Sessao.fechada_em < p.fim,
+            PontoAtendimento.tipo == "mesa",
+        )
+    )
     n_contas, soma_contas = contas
     return {
         "de": p.de.isoformat(),
@@ -283,6 +346,7 @@ async def resumo(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> dict:
         "total_contas": _dinheiro(soma_contas),
         "ticket_medio": _dinheiro(Decimal(soma_contas) / n_contas if n_contas else 0),
         "tempo_medio_preparo_min": round(float(preparo) / 60, 1) if preparo is not None else None,
+        "tempo_medio_mesa_min": round(float(permanencia) / 60) if permanencia is not None else None,
         "itens_cancelados": cancelados[0],
         "valor_cancelado": _dinheiro(cancelados[1]),
     }
@@ -400,6 +464,7 @@ async def entregadores(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list
 RELATORIOS = {
     "dias": (vendas_por_dia, ["dia", "pedidos", "total"]),
     "horas": (vendas_por_hora, ["hora", "pedidos", "total"]),
+    "movimento": (movimento, ["dia", "hora", "pedidos", "media", "total"]),
     "produtos": (produtos, ["produto", "quantidade", "total", "vezes"]),
     "origem": (por_origem, ["nome", "pedidos", "total"]),
     "pagamentos": (por_pagamento, ["nome", "quantidade", "total"]),

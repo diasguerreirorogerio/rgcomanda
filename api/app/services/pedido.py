@@ -49,7 +49,7 @@ from app.services import combos, estoque, limites, rodizio
 from app.services.cardapio import dentro_do_horario
 from app.services.chamados import tipos_abertos
 from app.services.eventos import publicar, registrar
-from app.services.online import formas_antecipadas, validar_entrega
+from app.services.online import conferir_troco, formas_antecipadas, validar_entrega
 from app.services.promocoes import preco_com_promocao, promocoes_ativas
 from app.services.sessao import config_da_loja, recalcular_sessao, sessao_para_pedido
 
@@ -549,6 +549,8 @@ async def criar_pedido(
     sessao.ultimo_movimento_em = agora_utc
     sessao.alerta_inatividade_em = None
     await recalcular_sessao(db, sessao, loja, ponto.tipo)
+    if entrega is not None:
+        conferir_troco(entrega, sessao.total)
     registrar(
         db,
         loja.id,

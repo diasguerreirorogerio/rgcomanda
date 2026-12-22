@@ -123,9 +123,36 @@ def validar_entrega(loja: Loja, entrega: Any, subtotal: Decimal) -> tuple[dict[s
             "bairro": bairro["nome"],
             "referencia": entrega.referencia,
         }
+    if c["pagamento"] == "na_entrega" and entrega.pagar_com:
+        dados["pagar_com"] = entrega.pagar_com
+        if entrega.pagar_com == "dinheiro" and entrega.troco_para is not None:
+            dados["troco_para"] = str(entrega.troco_para.quantize(Decimal("0.01")))
     if entrega.agendado_para is not None:
         dados |= agendamento.validar(loja, entrega.modalidade, entrega.agendado_para)
     return dados, taxa
+
+
+def conferir_troco(entrega: dict[str, Any], total: Decimal) -> None:
+    """Depois do total calculado (com taxa e cupom): a nota precisa cobrir a conta."""
+    if entrega.get("troco_para") and Decimal(entrega["troco_para"]) < total:
+        raise ErroApi(
+            "troco_insuficiente",
+            f"O troco precisa ser para um valor de R$ {total:.2f}".replace(".", ",") + " ou mais.",
+            422,
+            {"total": str(total)},
+        )
+
+
+def pagamento_combinado(entrega: dict[str, Any] | None, pendente: Decimal) -> dict[str, Any]:
+    """Como o cliente disse que paga, e quanto de troco levar."""
+    dados = entrega or {}
+    nota = dados.get("troco_para")
+    troco = Decimal(nota) - pendente if nota and pendente > 0 else Decimal("0")
+    return {
+        "pagar_com": dados.get("pagar_com"),
+        "troco_para": nota,
+        "troco": str(troco) if troco > 0 else None,
+    }
 
 
 async def garantir_ponto(db: AsyncSession, loja: Loja) -> PontoAtendimento:
