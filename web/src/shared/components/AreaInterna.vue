@@ -219,7 +219,7 @@ async function sair() {
 }
 .com-lateral .corpo {
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-columns: 220px minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }

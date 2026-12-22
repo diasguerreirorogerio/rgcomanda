@@ -279,8 +279,8 @@ onMounted(carregar)
 <style scoped>
 .cardapio {
   display: grid;
-  grid-template-columns: minmax(220px, 320px) 1fr;
-  gap: 1.5rem;
+  grid-template-columns: minmax(200px, 260px) 1fr;
+  gap: 1.25rem;
   align-items: start;
 }
 .cardapio > * {
