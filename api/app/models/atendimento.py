@@ -201,6 +201,10 @@ class Pedido(IdMixin, LojaMixin, TimestampMixin, Base):
     origem: Mapped[str] = mapped_column(String(10))
     status: Mapped[str] = mapped_column(String(24))
     observacao: Mapped[str | None] = mapped_column(String(300))
+    # Quem pediu, para separar a conta (apagado com o nome da conta, em 30 dias).
+    nome_cliente: Mapped[str | None] = mapped_column(String(60))
+    # O salão pediu pressa: vai para o topo da cozinha.
+    urgente: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     total: Mapped[Decimal] = _dinheiro()
     idempotency_key: Mapped[str] = mapped_column(String(100))
     criado_por: Mapped[uuid.UUID | None] = mapped_column(

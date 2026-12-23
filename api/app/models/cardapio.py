@@ -111,6 +111,8 @@ class Produto(IdMixin, LojaMixin, TimestampMixin, Base):
     )
     # Etiqueta de produção: validade depois de pronto, em horas (vazio: sem sugestão).
     validade_horas: Mapped[int | None] = mapped_column(Integer)
+    # Fora do cardápio do cliente: só a equipe lança.
+    so_equipe: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     # Quanto dá para vender por dia (vazio: sem limite).
     limite_dia: Mapped[int | None] = mapped_column(Integer)
     # "Serve 2 pessoas" no cardápio (vazio: não mostra).

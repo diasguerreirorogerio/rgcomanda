@@ -1246,6 +1246,18 @@ MTE, exigido para quem é obrigado a ter controle eletrônico de ponto.
 - `GET /api/admin/relatorios` traz `mesas` (também em CSV): contas, total, média por
   conta e tempo médio de cada mesa.
 
+## Quem pediu, pedido urgente, produto só da equipe e tempo por produto
+
+- `nome_cliente` de `POST .../pedidos` agora fica também em cada pedido (antes, só o
+  primeiro da conta). Volta em `pedidos[].nome_cliente`, no painel e na impressão, e
+  é apagado 30 dias depois de fechar a conta.
+- `PUT /api/atendente/pedidos/{id}/urgente` `{urgente}` (atendente ou superior): o
+  pedido vai para o topo da cozinha. Depois de pronto, 409 `status_invalido`.
+- Produto: `so_equipe`. Fica fora do cardápio do cliente e do PDF, e o pedido pelo QR
+  ou online é recusado (`produto_indisponivel`). A equipe lança normalmente.
+- `GET /api/admin/relatorios` traz `preparo` (também em CSV): tempo médio e maior
+  tempo dos pedidos em que cada produto saiu.
+
 ## Isolamento entre lojas
 
 1. **Aplicação:** rotas de loja usam a dependência `db_loja`, que pega o

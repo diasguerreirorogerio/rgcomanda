@@ -233,6 +233,12 @@ function lancar(): void {
   })
 }
 
+function alternarUrgente(p: Pedido): void {
+  void fazer(() =>
+    api(`/atendente/pedidos/${p.id}/urgente`, { method: 'PUT', json: { urgente: !p.urgente } }),
+  )
+}
+
 const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${Number(i.quantidade)}×`)
 </script>
 
@@ -296,7 +302,8 @@ const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${N
       :aria-label="`Pedido ${numeroPedido(p.numero)}`"
     >
       <header>
-        <strong>#{{ numeroPedido(p.numero) }}</strong>
+        <strong>#{{ numeroPedido(p.numero) }}<template v-if="p.nome_cliente"> · {{ p.nome_cliente }}</template></strong>
+        <strong v-if="p.urgente" class="urgente">🔥 Urgente</strong>
         <span class="status">{{ ROTULO_STATUS_PEDIDO[p.status] ?? p.status }}</span>
         <small>{{ formatarHora(p.criado_em) }} · {{ p.origem === 'qr' ? 'QR' : 'Atendente' }}</small>
       </header>
@@ -336,6 +343,15 @@ const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${N
       <p v-if="p.observacao" class="obs">Obs.: {{ p.observacao }}</p>
       <footer v-if="ativa && p.status !== 'cancelado'">
         <span>{{ formatarReais(p.total) }}</span>
+        <button
+          v-if="['recebido', 'em_preparo'].includes(p.status)"
+          type="button"
+          :aria-pressed="!!p.urgente"
+          :disabled="ocupado"
+          @click="alternarUrgente(p)"
+        >
+          {{ p.urgente ? 'Tirar urgência' : '🔥 Urgente' }}
+        </button>
         <template v-if="p.status === 'aguardando_confirmacao'">
           <button type="button" :disabled="ocupado" @click="cancelando = { tipo: 'pedido', pedido: p }">
             Recusar
@@ -515,6 +531,9 @@ const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${N
 </template>
 
 <style scoped>
+.urgente {
+  color: var(--cor-erro);
+}
 .nota-interna {
   margin: 0.25rem 0;
   font-weight: 600;

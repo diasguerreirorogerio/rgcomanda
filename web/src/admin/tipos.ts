@@ -36,6 +36,7 @@ export interface Produto {
   setor_preparo: Setor
   disponivel: boolean
   destaque: boolean
+  so_equipe?: boolean
   ordem: number
   codigo: string | null
   alergenos?: string[]

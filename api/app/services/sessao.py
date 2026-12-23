@@ -207,6 +207,23 @@ async def expirar_sessoes_inativas(db: AsyncSession, loja: Loja, agora: datetime
         )
         .execution_options(synchronize_session=False)
     )
+    # O nome de quem fez cada pedido sai junto.
+    await db.execute(
+        update(Pedido)
+        .where(
+            Pedido.loja_id == loja.id,
+            Pedido.nome_cliente.is_not(None),
+            Pedido.sessao_id.in_(
+                select(Sessao.id).where(
+                    Sessao.loja_id == loja.id,
+                    Sessao.status.in_(("fechada", "cancelada")),
+                    Sessao.fechada_em < agora - timedelta(days=DIAS_RETENCAO_NOME),
+                )
+            ),
+        )
+        .values(nome_cliente=None)
+        .execution_options(synchronize_session=False)
+    )
     return {
         "canceladas": canceladas.rowcount,
         "sinalizadas": sinalizadas.rowcount,

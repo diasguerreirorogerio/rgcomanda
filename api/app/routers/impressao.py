@@ -289,7 +289,7 @@ async def pendentes(
                 "ponto": ponto.identificador,
                 "tipo_ponto": ponto.tipo,
                 "origem": p.origem,
-                "nome_cliente": s.nome_cliente,
+                "nome_cliente": p.nome_cliente or s.nome_cliente,
                 "entrega": _entrega(s.entrega, fuso),
                 "observacao": p.observacao,
                 "itens": [

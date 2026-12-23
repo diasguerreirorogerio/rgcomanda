@@ -418,6 +418,8 @@ async def _separar(
         origem=pedido.origem,
         status=pedido.status,
         observacao=pedido.observacao,
+        nome_cliente=pedido.nome_cliente,
+        urgente=pedido.urgente,
         total=sum((i.total for i in itens), Decimal("0.00")),
         idempotency_key=f"mover:{uuid.uuid4()}",
         criado_por=pedido.criado_por,

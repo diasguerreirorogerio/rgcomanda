@@ -291,6 +291,7 @@ function enviar(): void {
               autocomplete="given-name"
               @input="carrinho.definirNome(($event.target as HTMLInputElement).value)"
             />
+            <small v-if="!pedeNome">Com o nome, dá para ver quanto cada um pediu.</small>
           </label>
         </template>
       </div>

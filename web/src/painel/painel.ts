@@ -17,6 +17,8 @@ export interface PedidoPainel {
   origem: string
   ponto: { tipo: string; identificador: string }
   nome_cliente: string | null
+  /** O salão pediu pressa. */
+  urgente?: boolean
   /** Pedido online: entrega ou retirada (a cozinha só vê o bairro). */
   entrega?: {
     modalidade: 'entrega' | 'retirada'
@@ -43,6 +45,12 @@ export function esperaHora(p: PedidoPainel, agora: number): boolean {
 export function naFilaDesde(p: PedidoPainel): string {
   const em = p.entrega?.preparar_em
   return em && new Date(em).getTime() > new Date(p.criado_em).getTime() ? em : p.criado_em
+}
+
+/** Urgentes primeiro; no mais, a ordem de chegada. Pronto não muda de lugar. */
+export function ordenarFila(pedidos: PedidoPainel[]): PedidoPainel[] {
+  const peso = (p: PedidoPainel) => (p.urgente && p.status !== 'pronto' ? 0 : 1)
+  return [...pedidos].sort((a, b) => peso(a) - peso(b))
 }
 
 export interface RespostaPainel {

@@ -24,6 +24,7 @@ from app.services.chamados import atender_chamado
 from app.services.eventos import registrar
 from app.services.online import resumo as resumo_entrega
 from app.services.pedido import (
+    avisar_pedido,
     criar_pedido,
     pedido_saida,
     sessao_saida,
@@ -515,6 +516,38 @@ async def confirmar(
         db, loja=await _loja(db, ator), pedido=pedido, usuario_id=ator.usuario_id
     )
     sessao = await atendimento.obter_sessao(db, ator.loja_id, pedido.sessao_id)
+    return await _sessao_detalhe(db, sessao)
+
+
+class UrgenciaEntrada(BaseModel):
+    urgente: bool
+
+
+@router.put("/pedidos/{pedido_id}/urgente")
+async def marcar_urgente(
+    pedido_id: uuid.UUID,
+    entrada: UrgenciaEntrada,
+    ator: Principal = Depends(salao),
+    db: AsyncSession = Depends(db_loja),
+) -> dict[str, Any]:
+    """Pedido urgente vai para o topo da cozinha. Só antes de ficar pronto."""
+    pedido = await _pedido(db, ator.loja_id, pedido_id)
+    if pedido.status not in ("aguardando_confirmacao", "recebido", "em_preparo"):
+        raise ErroApi("status_invalido", "Este pedido já saiu da cozinha.", 409)
+    sessao = await atendimento.obter_sessao(db, ator.loja_id, pedido.sessao_id)
+    if pedido.urgente != entrada.urgente:
+        pedido.urgente = entrada.urgente
+        registrar(
+            db,
+            ator.loja_id,
+            "pedido.urgente" if entrada.urgente else "pedido.sem_urgencia",
+            ref_tabela="pedido",
+            ref_id=pedido.id,
+            usuario_id=ator.usuario_id,
+            dados={"numero": pedido.numero},
+        )
+        await db.commit()
+        await avisar_pedido(pedido, sessao.ponto_id, "pedido.atualizado")
     return await _sessao_detalhe(db, sessao)
 
 

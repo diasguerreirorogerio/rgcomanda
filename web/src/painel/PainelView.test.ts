@@ -120,6 +120,39 @@ describe('painel da cozinha', () => {
     expect(outra.get('.item').classes()).not.toContain('feito')
   })
 
+  it('repete o som só enquanto houver pedido em Recebido', async () => {
+    const tocou = vi.fn()
+    const param = { setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {} }
+    const no = { gain: param, frequency: param, connect: () => no, start: tocou, stop() {} }
+    class AudioFalso {
+      currentTime = 0
+      destination = {}
+      async resume() {}
+      async close() {}
+      createGain = () => no
+      createOscillator = () => no
+    }
+    vi.stubGlobal('AudioContext', AudioFalso)
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const w = await montar()
+    expect(w.find('.insistir').exists()).toBe(false)
+    await w.findAll('button').find((b) => b.text().includes('Ativar som'))!.trigger('click')
+    await flushPromises()
+    tocou.mockClear()
+    vi.advanceTimersByTime(60_000)
+    expect(tocou).not.toHaveBeenCalled() // desligado por padrão
+    await w.get('.insistir').trigger('click')
+    vi.advanceTimersByTime(60_000)
+    expect(tocou).toHaveBeenCalled()
+    await w.get('.coluna .avancar').trigger('click')
+    await flushPromises()
+    tocou.mockClear()
+    vi.advanceTimersByTime(60_000)
+    expect(tocou).not.toHaveBeenCalled()
+    w.unmount()
+    vi.useRealTimers()
+  })
+
   it('toque avança o status', async () => {
     const w = await montar()
     await w.get('.coluna .avancar').trigger('click')

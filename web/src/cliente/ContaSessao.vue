@@ -2,6 +2,7 @@
 /** Pedidos já enviados neste ponto e o total da conta. */
 import { formatarHora, formatarReais, quandoAbre } from '@/shared/formato'
 import { deCentavos, formatarQuantidade, paraCentavos } from './centavos'
+import { porPessoa } from './porPessoa'
 import { STATUS_PEDIDO, type Pedido, type Sessao } from './tipos'
 
 defineProps<{ sessao: Sessao; fuso?: string; atualizando: boolean; podeRepetir?: boolean }>()
@@ -30,7 +31,9 @@ const emit = defineEmits<{ atualizar: []; repetir: [p: Pedido] }>()
     <ol class="pedidos">
       <li v-for="p in sessao.pedidos" :key="p.id" class="pedido">
         <div class="linha">
-          <strong>Pedido {{ String(p.numero).padStart(3, '0') }}</strong>
+          <strong>
+            Pedido {{ String(p.numero).padStart(3, '0') }}<template v-if="p.nome_cliente"> · {{ p.nome_cliente }}</template>
+          </strong>
           <span class="status" :class="p.status">{{ STATUS_PEDIDO[p.status] ?? p.status }}</span>
         </div>
         <small>{{ formatarHora(p.criado_em, fuso) }}</small>
@@ -52,6 +55,15 @@ const emit = defineEmits<{ atualizar: []; repetir: [p: Pedido] }>()
         </button>
       </li>
     </ol>
+    <section v-if="porPessoa(sessao.pedidos).length" class="por-pessoa" aria-label="Por pessoa">
+      <h3>Por pessoa</h3>
+      <ul>
+        <li v-for="g in porPessoa(sessao.pedidos)" :key="g.nome">
+          <span>{{ g.nome }}</span><span>{{ formatarReais(g.total) }}</span>
+        </li>
+      </ul>
+      <small>Só os itens de cada um, sem taxas nem descontos.</small>
+    </section>
     <dl class="totais">
       <div><dt>Subtotal</dt><dd>{{ formatarReais(sessao.subtotal) }}</dd></div>
       <div v-if="sessao.rodizio">
@@ -112,6 +124,26 @@ const emit = defineEmits<{ atualizar: []; repetir: [p: Pedido] }>()
 </template>
 
 <style scoped>
+.por-pessoa {
+  background: var(--cor-fundo-suave);
+  border-radius: var(--raio);
+  padding: 0.5rem 0.75rem;
+  margin: 0.75rem 0;
+}
+.por-pessoa h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.por-pessoa ul {
+  list-style: none;
+  margin: 0.25rem 0;
+  padding: 0;
+}
+.por-pessoa li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
 .entrega {
   background: var(--cor-fundo-suave);
   border-radius: var(--raio);

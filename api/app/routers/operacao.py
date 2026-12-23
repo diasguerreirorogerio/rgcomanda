@@ -19,7 +19,7 @@ from app.perfis import AREAS
 from app.schemas.cardapio import ProdutoDetalhe
 from app.services import cardapio_lote as lote
 from app.services import checklist, historico, operacao
-from app.services.cardapio import invalidar_cache, obter_estrutura
+from app.services.cardapio import invalidar_cache, obter_estrutura, visivel_ao_cliente
 from app.services.cardapio_pdf import pdf_do_cardapio
 from app.services.eventos import registrar
 from app.services.relatorios import Periodo, para_csv, periodo
@@ -313,7 +313,9 @@ async def cardapio_para_imprimir(
 ) -> Response:
     """Cardápio em A4, com os produtos disponíveis agora no cadastro."""
     loja = await _loja(db, ator)
-    pdf = pdf_do_cardapio(loja, await obter_estrutura(db, loja), com_descricao=descricao)
+    pdf = pdf_do_cardapio(
+        loja, visivel_ao_cliente(await obter_estrutura(db, loja)), com_descricao=descricao
+    )
     if pdf is None:
         raise ErroApi("cardapio_vazio", "Nenhum produto disponível para imprimir.", 404)
     return Response(
