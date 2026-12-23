@@ -38,6 +38,7 @@ interface Relatorios {
   cortesias?: Linha[]
   descontos?: Linha[]
   mesas?: Linha[]
+  preparo?: Linha[]
   caixas?: Linha[]
   abc?: LinhaAbc[]
   garcons?: { garcom_id: string | null; garcom: string; contas: number; consumo: string; taxa_servico: string }[]
@@ -309,6 +310,22 @@ onMounted(carregar)
         </tbody>
       </table>
       <p v-else class="vazio">Nenhuma cortesia no período.</p>
+    </section>
+
+    <section class="bloco preparo">
+      <header><h3>Tempo de preparo por produto</h3><button type="button" @click="csv('preparo')">CSV</button></header>
+      <table v-if="dados.preparo?.length">
+        <thead><tr><th>Produto</th><th class="num">Pedidos</th><th class="num">Tempo médio</th><th class="num">Maior tempo</th></tr></thead>
+        <tbody>
+          <tr v-for="(l, i) in dados.preparo.slice(0, 15)" :key="i">
+            <td>{{ l.produto }}</td><td class="num">{{ l.pedidos }}</td>
+            <td class="num">{{ l.tempo_medio_min }} min</td>
+            <td class="num">{{ l.maior_tempo_min }} min</td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-else class="vazio">Nenhum pedido preparado pelo painel no período.</p>
+      <small v-if="dados.preparo?.length">É o tempo do pedido inteiro em que o produto saiu.</small>
     </section>
 
     <section class="bloco mesas">

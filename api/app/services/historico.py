@@ -18,6 +18,8 @@ ROTULOS = {
     "pedido.status": "Pedido mudou de etapa",
     "pedido.confirmado": "Pedido confirmado",
     "pedido.cancelado": "Pedido cancelado",
+    "pedido.urgente": "Pedido marcado como urgente",
+    "pedido.sem_urgencia": "Urgência do pedido retirada",
     "item.cancelado": "Item cancelado",
     "item.movido": "Item passado para outra mesa",
     "item.cortesia": "Item de cortesia",

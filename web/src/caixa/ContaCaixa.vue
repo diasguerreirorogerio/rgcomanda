@@ -11,6 +11,7 @@ import { RODAPE } from '@/shared/brand'
 import { paraDecimal, paraTexto } from '@/shared/dinheiro'
 import { formatarDataHora, formatarHora, formatarReais } from '@/shared/formato'
 import { formatarQuantidade } from '@/cliente/centavos'
+import { porPessoa } from '@/cliente/porPessoa'
 import QrPix from '@/shared/pix/QrPix.vue'
 import EntregaInfo from '@/shared/EntregaInfo.vue'
 import {
@@ -46,6 +47,7 @@ const modoDivisao = ref<'pessoas' | 'itens' | null>(null)
 const pessoas = ref(2)
 const partes = ref<Parte[]>([])
 const itensSel = ref<string[]>([])
+const pessoasDaConta = computed(() => porPessoa(props.conta.pedidos))
 const descontoTexto = ref('')
 const editandoDesconto = ref(false)
 const estornando = ref<PagamentoConta | null>(null)
@@ -162,7 +164,9 @@ function preencher(v: string, desc: string | null = null): void {
 }
 
 watch(
-  () => [props.conta.id, props.conta.pendente],
+  // Duas fontes, não um getter com lista: assim a recarga em tempo real com o
+  // mesmo saldo não apaga o valor que o operador já preencheu.
+  [() => props.conta.id, () => props.conta.pendente],
   () => {
     preencher(props.conta.pendente)
     erro.value = null
@@ -683,6 +687,11 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
               </button>
             </li>
           </ul>
+          <div v-if="modoDivisao === 'itens' && pessoasDaConta.length" class="linha" role="group" aria-label="Marcar os itens de">
+            <button v-for="g in pessoasDaConta" :key="g.nome" type="button" @click="itensSel = [...g.itens]; dividirItens()">
+              👤 {{ g.nome }}
+            </button>
+          </div>
           <div v-if="modoDivisao === 'itens'" class="linha">
             <span>{{ itensSel.length }} {{ itensSel.length === 1 ? 'item marcado' : 'itens marcados' }}</span>
             <button type="button" :disabled="ocupado || !itensSel.length" @click="dividirItens">Calcular</button>

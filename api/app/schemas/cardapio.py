@@ -161,6 +161,7 @@ class ProdutoCriar(BaseModel):
     setor_preparo: Setor = "cozinha"
     disponivel: bool = True
     destaque: bool = False
+    so_equipe: bool = False
     codigo: str | None = Field(default=None, max_length=30)
     fiscal: ProdutoFiscal | None = None
     alergenos: list[Alergeno] = Field(default_factory=list, max_length=20)
@@ -185,6 +186,7 @@ class ProdutoAtualizar(BaseModel):
     setor_preparo: Setor | None = None
     disponivel: bool | None = None
     destaque: bool | None = None
+    so_equipe: bool | None = None
     codigo: str | None = Field(default=None, max_length=30)
     fiscal: ProdutoFiscal | None = None
     alergenos: list[Alergeno] | None = Field(default=None, max_length=20)
@@ -212,6 +214,7 @@ class ProdutoSaida(_Base):
     setor_preparo: str
     disponivel: bool
     destaque: bool
+    so_equipe: bool = False
     ordem: int
     codigo: str | None
     fiscal: dict[str, Any] | None = None

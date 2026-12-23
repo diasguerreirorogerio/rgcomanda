@@ -115,6 +115,7 @@ async def duplicar(db: AsyncSession, original: Produto) -> Produto:
         validade_horas=original.validade_horas,
         limite_dia=original.limite_dia,
         serve_pessoas=original.serve_pessoas,
+        so_equipe=original.so_equipe,
         observacoes_rapidas=list(original.observacoes_rapidas or []),
     )
     db.add(copia)

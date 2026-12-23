@@ -283,6 +283,7 @@ onMounted(carregar)
             <span class="nome">
               {{ item.nome }}
               <small>{{ formatarReais(item.preco) }}<template v-if="item.unidade === 'kg'">/kg</template></small>
+              <small v-if="item.so_equipe">🔒 Só a equipe</small>
               <small v-if="item.preco_agendado && item.preco_agendado_em">
                 🗓 {{ formatarReais(item.preco_agendado) }} em
                 {{ item.preco_agendado_em.split('-').reverse().slice(0, 2).join('/') }}

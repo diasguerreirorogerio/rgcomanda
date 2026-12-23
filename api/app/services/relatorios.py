@@ -350,6 +350,48 @@ async def caixas(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]
     ]
 
 
+async def preparo(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]:
+    """Tempo médio dos pedidos em que cada produto saiu, do mais demorado ao mais
+    rápido. O tempo é o do pedido inteiro: a cozinha não marca item por item."""
+    segundos = extract(
+        "epoch", Pedido.pronto_em - func.coalesce(Pedido.confirmado_em, Pedido.criado_em)
+    )
+    # Um pedido com o mesmo produto em duas linhas conta uma vez só.
+    por_pedido = (
+        select(
+            PedidoItem.nome_snapshot.label("produto"),
+            Pedido.id,
+            func.max(segundos).label("segundos"),
+        )
+        .join(PedidoItem, _item_vendido())
+        .where(
+            *_vendas_base(loja_id, p),
+            Pedido.pronto_em.is_not(None),
+            Pedido.preparo_em.is_not(None),
+            PedidoItem.setor_preparo != "nenhum",
+            ~exists().where(Sessao.id == Pedido.sessao_id, PREPARAR_EM.is_not(None)),
+        )
+        .group_by(PedidoItem.nome_snapshot, Pedido.id)
+        .subquery()
+    )
+    media = func.avg(por_pedido.c.segundos)
+    linhas = await db.execute(
+        select(por_pedido.c.produto, func.count(), media, func.max(por_pedido.c.segundos))
+        .group_by(por_pedido.c.produto)
+        .order_by(media.desc(), por_pedido.c.produto)
+        .limit(50)
+    )
+    return [
+        {
+            "produto": nome,
+            "pedidos": n,
+            "tempo_medio_min": round(float(m) / 60),
+            "maior_tempo_min": round(float(maior) / 60),
+        }
+        for nome, n, m, maior in linhas
+    ]
+
+
 async def mesas(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]:
     """Movimento de cada mesa nas contas fechadas do período."""
     total = func.sum(Sessao.total)
@@ -702,6 +744,7 @@ RELATORIOS = {
         cortesias,
         ["quando", "pedido", "item", "quantidade", "valor", "motivo", "por"],
     ),
+    "preparo": (preparo, ["produto", "pedidos", "tempo_medio_min", "maior_tempo_min"]),
     "mesas": (
         mesas,
         ["mesa", "ambiente", "lugares", "contas", "total", "ticket_medio", "tempo_medio_min"],

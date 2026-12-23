@@ -112,6 +112,8 @@ class PedidoSaida(BaseModel):
     origem: str
     total: Decimal
     observacao: str | None
+    nome_cliente: str | None = None
+    urgente: bool = False
     criado_em: datetime
     itens: list[ItemSaida]
 

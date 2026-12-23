@@ -24,6 +24,7 @@ import {
   minutosDesde,
   naFilaDesde,
   NOME_SETOR,
+  ordenarFila,
   textoTempo,
   VOLTA,
   type PedidoPainel,
@@ -59,6 +60,9 @@ const letraGrande = ref(ler(CHAVE_LETRA) === '1')
 /** Itens já feitos, riscados só neste aparelho. */
 const CHAVE_FEITOS = 'rgc:painel:feitos'
 const feitos = ref<string[]>((ler(CHAVE_FEITOS) ?? '').split(',').filter(Boolean))
+/** Repete o som enquanto houver pedido que ninguém começou. */
+const CHAVE_INSISTIR = 'rgc:painel:insistir'
+const insistir = ref(ler(CHAVE_INSISTIR) === '1')
 const pausadaAte = ref<string | null>(null)
 const filaImpressao: PedidoPainel[] = []
 const vistos = new Set<string>()
@@ -70,7 +74,7 @@ const agendados = computed(() =>
     .filter((p) => esperaHora(p, agora.value))
     .sort((a, b) => a.entrega!.preparar_em!.localeCompare(b.entrega!.preparar_em!)),
 )
-const naFila = computed(() => pedidos.value.filter((p) => !esperaHora(p, agora.value)))
+const naFila = computed(() => ordenarFila(pedidos.value.filter((p) => !esperaHora(p, agora.value))))
 const porColuna = computed(() =>
   Object.fromEntries(COLUNAS.map((c) => [c.status, naFila.value.filter((p) => p.status === c.status)])),
 )
@@ -206,6 +210,11 @@ function alternarLetra(): void {
   gravar(CHAVE_LETRA, letraGrande.value ? '1' : '')
 }
 
+function alternarInsistir(): void {
+  insistir.value = !insistir.value
+  gravar(CHAVE_INSISTIR, insistir.value ? '1' : '')
+}
+
 function riscar(id: string): void {
   feitos.value = feitos.value.includes(id)
     ? feitos.value.filter((x) => x !== id)
@@ -250,13 +259,18 @@ function alerta(p: PedidoPainel) {
 const ROTULO_ALERTA = { normal: '', atencao: 'Atenção', atrasado: 'Atrasado' } as const
 
 let relogio: ReturnType<typeof setInterval> | null = null
+let cobranca: ReturnType<typeof setInterval> | null = null
 onMounted(() => {
   void carregar()
   relogio = setInterval(() => (agora.value = Date.now()), 15_000)
+  cobranca = setInterval(() => {
+    if (insistir.value && somAtivo.value && audio && porColuna.value.recebido?.length) bipe(audio)
+  }, 30_000)
   document.addEventListener('fullscreenchange', aoMudarTelaCheia)
 })
 onBeforeUnmount(() => {
   if (relogio) clearInterval(relogio)
+  if (cobranca) clearInterval(cobranca)
   if (recarga) clearTimeout(recarga)
   document.removeEventListener('fullscreenchange', aoMudarTelaCheia)
   void audio?.close()
@@ -289,6 +303,16 @@ onBeforeUnmount(() => {
           </span>
           <button type="button" :aria-pressed="somAtivo" @click="ativarSom">
             {{ somAtivo ? '🔔 Som ligado' : '🔕 Ativar som' }}
+          </button>
+          <button
+            v-if="somAtivo"
+            type="button"
+            class="insistir"
+            :aria-pressed="insistir"
+            title="Toca de novo a cada 30 segundos enquanto houver pedido em Recebido."
+            @click="alternarInsistir"
+          >
+            {{ insistir ? '🔁 Repetindo o som' : '🔁 Repetir até iniciar' }}
           </button>
           <button
             type="button"
@@ -353,7 +377,7 @@ onBeforeUnmount(() => {
             v-for="p in porColuna[c.status]"
             :key="p.id"
             class="cartao"
-            :class="[alerta(p), { novo: novos.has(p.id) }]"
+            :class="[alerta(p), { novo: novos.has(p.id), urgente: p.urgente && p.status !== 'pronto' }]"
           >
             <header>
               <strong class="ponto">{{ p.ponto.identificador }}</strong>
@@ -363,6 +387,7 @@ onBeforeUnmount(() => {
               <span>{{ formatarHora(p.criado_em) }} · {{ textoTempo(minutosDesde(naFilaDesde(p), agora)) }}</span>
               <strong v-if="alerta(p) !== 'normal'" class="selo">⏱ {{ ROTULO_ALERTA[alerta(p)] }}</strong>
             </p>
+            <p v-if="p.urgente && p.status !== 'pronto'" class="faixa-urgente">🔥 URGENTE</p>
             <p v-if="p.entrega" class="cliente">
               {{ p.entrega.modalidade === 'entrega' ? '🛵 Entrega' : '🛍 Retirada' }}
               <template v-if="p.entrega.bairro"> · {{ p.entrega.bairro }}</template>
@@ -464,6 +489,17 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.cartao.urgente {
+  outline: 3px solid var(--cor-erro);
+}
+.faixa-urgente {
+  margin: 0.25rem 0;
+  padding: 0.125rem 0.5rem;
+  border-radius: 4px;
+  background: var(--cor-erro);
+  color: #fff;
+  font-weight: 700;
+}
 .painel {
   display: flex;
   flex-direction: column;

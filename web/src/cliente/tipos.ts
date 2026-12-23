@@ -86,6 +86,9 @@ export interface Pedido {
   origem: string
   total: string
   observacao: string | null
+  /** Quem pediu (opcional). */
+  nome_cliente?: string | null
+  urgente?: boolean
   criado_em: string
   itens: ItemPedido[]
 }

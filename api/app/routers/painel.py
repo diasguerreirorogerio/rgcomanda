@@ -78,7 +78,8 @@ async def _montar(
                 "status": p.status,
                 "origem": p.origem,
                 "ponto": {"tipo": ponto.tipo, "identificador": ponto.identificador},
-                "nome_cliente": s.nome_cliente,
+                "nome_cliente": p.nome_cliente or s.nome_cliente,
+                "urgente": p.urgente,
                 # Pedido online: a cozinha só precisa saber se é entrega ou retirada.
                 "entrega": (
                     {

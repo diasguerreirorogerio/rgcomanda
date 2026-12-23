@@ -43,7 +43,13 @@ from app.services import (
     pix,
     promocoes,
 )
-from app.services.cardapio import aplicar_horario, config_idiomas, obter_estrutura, traduzir
+from app.services.cardapio import (
+    aplicar_horario,
+    config_idiomas,
+    obter_estrutura,
+    traduzir,
+    visivel_ao_cliente,
+)
 from app.services.chamados import criar_chamado
 from app.services.eventos import assinatura, para_cliente, proxima, publicar, registrar
 from app.services.pagamento.base import ErroPsp
@@ -97,7 +103,9 @@ async def cardapio_da_loja(
     if loja is None:
         raise ErroApi("loja_nao_encontrada", "Loja não encontrada.", 404)
     await ativar_loja(db, loja.id)
-    estrutura = await limites.aplicar_no_cardapio(db, loja, await obter_estrutura(db, loja))
+    estrutura = await limites.aplicar_no_cardapio(
+        db, loja, visivel_ao_cliente(await obter_estrutura(db, loja))
+    )
     return resposta_com_etag(
         request, traduzir(aplicar_horario(estrutura, datetime.now(UTC)), idioma)
     )
@@ -262,7 +270,9 @@ async def cardapio_do_qr(
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     loja, _ = await _resolver_qr(db, qr_token)
-    estrutura = await limites.aplicar_no_cardapio(db, loja, await obter_estrutura(db, loja))
+    estrutura = await limites.aplicar_no_cardapio(
+        db, loja, visivel_ao_cliente(await obter_estrutura(db, loja))
+    )
     return resposta_com_etag(
         request, traduzir(aplicar_horario(estrutura, datetime.now(UTC)), idioma)
     )

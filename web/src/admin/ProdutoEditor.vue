@@ -38,6 +38,7 @@ const form = reactive({
   codigo: '',
   disponivel: true,
   destaque: false,
+  so_equipe: false,
   alergenos: [] as string[],
   validade_horas: '' as number | '',
   limite_dia: '' as number | '',
@@ -72,6 +73,7 @@ function preencher(p: ProdutoDetalhe) {
     codigo: p.codigo ?? '',
     disponivel: p.disponivel,
     destaque: p.destaque,
+    so_equipe: p.so_equipe ?? false,
     alergenos: [...(p.alergenos ?? [])],
     validade_horas: p.validade_horas ?? '',
     limite_dia: p.limite_dia ?? '',
@@ -262,6 +264,7 @@ async function excluir() {
         <div class="linha marcas">
           <label class="marca"><input v-model="form.disponivel" type="checkbox" /> Disponível</label>
           <label class="marca"><input v-model="form.destaque" type="checkbox" /> Destaque</label>
+          <label class="marca"><input v-model="form.so_equipe" type="checkbox" name="so-equipe" /> Só a equipe lança (não aparece para o cliente)</label>
         </div>
 
         <fieldset>

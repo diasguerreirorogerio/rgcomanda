@@ -94,6 +94,7 @@ async def _validar_itens(
     entrada: PedidoEntrada,
     agora_utc: datetime,
     servir_em: datetime,
+    do_cliente: bool = False,
 ) -> list[_ItemValidado]:
     produto_ids = {i.produto_id for i in entrada.itens}
     produtos = {
@@ -162,7 +163,7 @@ async def _validar_itens(
             )
             continue
         produto, categoria = par
-        if not categoria.ativo:
+        if not categoria.ativo or (do_cliente and produto.so_equipe):
             erro(indice, produto.id, "produto_indisponivel", f"{produto.nome} não está disponível.")
             continue
         if not produto.disponivel:
@@ -491,11 +492,12 @@ async def criar_pedido(
     if existente is not None:
         return await _devolver_existente(db, existente, ponto)
 
+    do_cliente = origem in ("qr", "online")
     marcado = entrada.entrega.agendado_para if entrada.entrega else None
     # Item com horário (ex.: café da manhã): vale a hora marcada, não a de agora.
     servir_em = marcado if ponto.tipo == "online" and marcado else agora_utc
-    itens = await _validar_itens(db, loja, entrada, agora_utc, servir_em)
-    if origem in ("qr", "online"):
+    itens = await _validar_itens(db, loja, entrada, agora_utc, servir_em, do_cliente)
+    if do_cliente:
         _conferir_maximo(loja, itens)
     entrega, taxa_entrega = None, None
     if ponto.tipo == "online" and origem == "online":
@@ -522,6 +524,7 @@ async def criar_pedido(
         origem=origem,
         status=await _status_inicial(db, loja, sessao, origem, itens, ponto.tipo),
         observacao=entrada.observacao,
+        nome_cliente=entrada.nome_cliente,
         total=sum((i.total for i in itens), Decimal("0.00")),
         idempotency_key=idempotency_key,
         criado_por=criado_por,
@@ -743,6 +746,8 @@ def pedido_saida(pedido: Pedido, itens: list[PedidoItem]) -> PedidoSaida:
         origem=pedido.origem,
         total=pedido.total,
         observacao=pedido.observacao,
+        nome_cliente=pedido.nome_cliente,
+        urgente=pedido.urgente,
         criado_em=pedido.criado_em,
         itens=[item_saida(i) for i in itens],
     )

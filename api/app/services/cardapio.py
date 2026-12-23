@@ -221,6 +221,7 @@ async def _montar(db: AsyncSession, loja: Loja) -> dict[str, Any]:
                 "foto_thumb_url": p.foto_thumb_url,
                 "disponivel": disponivel,
                 "destaque": p.destaque,
+                "so_equipe": p.so_equipe,
                 "alergenos": list(p.alergenos or []),
                 "limite_dia": p.limite_dia,
                 "serve_pessoas": p.serve_pessoas,
@@ -286,6 +287,23 @@ async def obter_estrutura(db: AsyncSession, loja: Loja) -> dict[str, Any]:
     except Exception:  # noqa: BLE001
         log.warning("cardapio_cache_escrita_falhou", extra={"loja_id": str(loja.id)})
     return estrutura
+
+
+def visivel_ao_cliente(estrutura: dict[str, Any]) -> dict[str, Any]:
+    """Tira o que só a equipe lança (e a categoria que ficar vazia)."""
+    fora = {p["id"] for c in estrutura["categorias"] for p in c["produtos"] if p.get("so_equipe")}
+    if not fora:
+        return estrutura
+    categorias = []
+    for c in estrutura["categorias"]:
+        produtos = [
+            {**p, "sugestoes": [s for s in p["sugestoes"] if s not in fora]}
+            for p in c["produtos"]
+            if p["id"] not in fora
+        ]
+        if produtos:
+            categorias.append({**c, "produtos": produtos})
+    return {**estrutura, "categorias": categorias}
 
 
 def aplicar_horario(estrutura: dict[str, Any], agora_utc: datetime) -> dict[str, Any]:
