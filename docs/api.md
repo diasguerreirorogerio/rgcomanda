@@ -1216,6 +1216,21 @@ MTE, exigido para quem é obrigado a ter controle eletrônico de ponto.
 - `GET /api/atendente/mesas` traz `ultimo_pedido_em` em cada conta (sem pedido, a
   hora em que abriu). A tela avisa a partir de 30 minutos.
 
+## Motivo do chamado, limite de desconto, cardápio em PDF e novos relatórios
+
+- `POST /api/publico/{qr}/chamados` aceita `motivo` com `tipo: "garcom"`:
+  `talheres`, `copo_gelo`, `limpar` ou `duvida`. `GET /api/atendente/chamados`
+  devolve o motivo.
+- `PUT /api/admin/config` aceita `desconto_max_gerente_pct` (0 a 100; 100 = sem
+  limite). Só o dono muda (403 `somente_dono`). Acima do limite,
+  `PUT /api/caixa/sessoes/{id}/desconto` devolve 403 `desconto_acima_do_limite` com
+  `detalhes.maximo`. O dono não tem limite, e baixar um desconto é sempre permitido.
+  O limite não vale para cortesia nem para cupom.
+- `GET /api/admin/cardapio.pdf` (`?descricao=false` tira as descrições): A4 em duas
+  colunas, com os produtos disponíveis e o preço normal (sem promoção).
+- `GET /api/admin/relatorios` traz `descontos` e `caixas` (também em CSV) e
+  `resumo.tempo_medio_chamado_min` (do chamado ao "Atendido").
+
 ## Isolamento entre lojas
 
 1. **Aplicação:** rotas de loja usam a dependência `db_loja`, que pega o

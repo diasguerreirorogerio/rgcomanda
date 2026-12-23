@@ -369,6 +369,8 @@ async def enviar_pedido(
 
 class ChamadoEntrada(BaseModel):
     tipo: Literal["garcom", "conta"]
+    # Do que precisa, para o garçom já levar. Só vale ao chamar o garçom.
+    motivo: Literal["talheres", "copo_gelo", "limpar", "duvida"] | None = None
 
 
 @router.post("/{qr_token}/chamados")
@@ -386,7 +388,13 @@ async def chamar(
     await limitar(f"chamado:ponto:{ponto.id}", 6)
     await limitar(f"chamado:ip:{_ip(request)}", 12)
     sessao = await _sessao_visivel(db, ponto, x_sessao)
-    chamado, sessao, criado = await criar_chamado(db, ponto=ponto, sessao=sessao, tipo=entrada.tipo)
+    chamado, sessao, criado = await criar_chamado(
+        db,
+        ponto=ponto,
+        sessao=sessao,
+        tipo=entrada.tipo,
+        motivo=entrada.motivo if entrada.tipo == "garcom" else None,
+    )
     corpo = {
         "chamado": {"id": str(chamado.id), "tipo": chamado.tipo, "status": chamado.status},
         "sessao": (await sessao_saida(db, sessao)).model_dump(mode="json"),

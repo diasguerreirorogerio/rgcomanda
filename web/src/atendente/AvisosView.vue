@@ -3,12 +3,12 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from '@/shared/api'
 import { haQuanto, minutosDesde } from '@/painel/painel'
+import { textoChamado } from '@/shared/chamado'
 import { formatarReais } from '@/shared/formato'
 import MotivoDialogo from './MotivoDialogo.vue'
 import { mensagemDeErro, numeroPedido, useSalao, type Chamado, type PedidoSalao } from './salao'
 
 const salao = useSalao()
-const ROTULO = { garcom: 'Chamou o garçom', conta: 'Pediu a conta' } as const
 const agora = ref(Date.now())
 const ocupado = ref<Set<string>>(new Set())
 const erro = ref<string | null>(null)
@@ -84,7 +84,7 @@ onBeforeUnmount(() => relogio && clearInterval(relogio))
           <RouterLink :to="{ name: 'atendente-sessao', params: { id: c.sessao_id } }">
             <strong>{{ c.ponto.identificador }}</strong>
           </RouterLink>
-          <span>{{ c.tipo === 'conta' ? '🧾' : '🙋' }} {{ ROTULO[c.tipo] }}</span>
+          <span>{{ c.tipo === 'conta' ? '🧾' : '🙋' }} {{ textoChamado(c) }}</span>
           <small>{{ haQuanto(minutosDesde(c.criado_em, agora)) }}</small>
         </div>
         <button type="button" class="primario" :disabled="ocupado.has(c.id)" @click="atender(c)">

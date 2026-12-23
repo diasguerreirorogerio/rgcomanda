@@ -285,6 +285,8 @@ class Chamado(IdMixin, LojaMixin, TimestampMixin, Base):
 
     sessao_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
     tipo: Mapped[str] = mapped_column(String(10))
+    # Do que o cliente precisa (código; vazio = só chamou).
+    motivo: Mapped[str | None] = mapped_column(String(20))
     status: Mapped[str] = mapped_column(String(10), server_default="aberto", default="aberto")
     atendido_por: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("usuario.id", ondelete="SET NULL")

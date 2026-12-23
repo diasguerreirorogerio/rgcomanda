@@ -45,6 +45,7 @@ def _saida(c: Chamado, ponto: PontoAtendimento) -> dict[str, Any]:
     return {
         "id": str(c.id),
         "tipo": c.tipo,
+        "motivo": c.motivo,
         "status": c.status,
         "sessao_id": str(c.sessao_id),
         "ponto": {"tipo": ponto.tipo, "identificador": ponto.identificador},

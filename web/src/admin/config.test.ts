@@ -1,3 +1,4 @@
+import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ConfigView from './ConfigView.vue'
@@ -56,7 +57,9 @@ describe('configurações da loja', () => {
         return json(pix)
       }),
     )
-    const w = mount(ConfigView)
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const w = mount(ConfigView, { global: { plugins: [pinia] } })
     await flushPromises()
     expect((w.get('input[name=taxa]').element as HTMLInputElement).value).toBe('10,00')
 

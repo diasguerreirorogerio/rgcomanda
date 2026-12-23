@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { api, ErroApi } from '@/shared/api'
+import { api, apiArquivo, ErroApi } from '@/shared/api'
 import ListaOrdenavel from '@/shared/components/ListaOrdenavel.vue'
 import { formatarDataHora, formatarReais } from '@/shared/formato'
 import ImportarFolha from './ImportarFolha.vue'
@@ -25,6 +25,24 @@ const produtosDaCategoria = computed(() =>
     .filter((p) => p.categoria_id === selecionada.value)
     .sort((a, b) => a.ordem - b.ordem),
 )
+
+const gerandoPdf = ref(false)
+async function imprimirCardapio(): Promise<void> {
+  gerandoPdf.value = true
+  erro.value = ''
+  try {
+    const url = URL.createObjectURL(await apiArquivo('/admin/cardapio.pdf'))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'cardapio.pdf'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  } catch (e) {
+    erro.value = mensagem(e)
+  } finally {
+    gerandoPdf.value = false
+  }
+}
 
 function mensagem(e: unknown) {
   return e instanceof ErroApi ? e.message : 'Algo deu errado. Tente novamente.'
@@ -188,6 +206,7 @@ onMounted(carregar)
   <div class="ferramentas-cardapio">
     <button type="button" @click="ferramenta = 'reajuste'">Reajustar preços</button>
     <button type="button" @click="ferramenta = 'planilha'">Planilha (CSV)</button>
+    <button type="button" :disabled="gerandoPdf" @click="imprimirCardapio">🖨 Cardápio em PDF</button>
   </div>
   <p v-if="carregando">Carregando…</p>
   <div v-else class="cardapio">

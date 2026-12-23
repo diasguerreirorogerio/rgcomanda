@@ -101,6 +101,10 @@ class ConfigLoja(BaseModel):
     meta_dia: Dinheiro = Field(default=Decimal("0"), ge=Decimal("0"), le=Decimal("9999999"))
     mostrar_tempo_preparo: bool = False
     mostrar_mais_pedidos: bool = False
+    # Só o dono muda (a rota confere).
+    desconto_max_gerente_pct: Dinheiro = Field(
+        default=Decimal("100"), ge=Decimal("0"), le=Decimal("100")
+    )
     limite_gaveta: Dinheiro = Field(default=Decimal("0"), ge=Decimal("0"), le=Decimal("9999999"))
     # Avaliação no Google: depois de uma nota boa, o cliente vê o link.
     google_avaliacao_url: str = Field(default="", max_length=300)
@@ -147,6 +151,9 @@ def _config_saida(loja: Loja) -> dict[str, Any]:
             Decimal(str(cfg.get("consumacao_minima_valor") or "0")).quantize(Decimal("0.01"))
         ),
         "meta_dia": str(Decimal(str(cfg.get("meta_dia") or "0")).quantize(Decimal("0.01"))),
+        "desconto_max_gerente_pct": str(
+            Decimal(str(cfg.get("desconto_max_gerente_pct", "100"))).quantize(Decimal("0.01"))
+        ),
         "limite_gaveta": str(
             Decimal(str(cfg.get("limite_gaveta") or "0")).quantize(Decimal("0.01"))
         ),
@@ -169,6 +176,13 @@ async def salvar_config(
     entrada: ConfigLoja, ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
 ) -> dict[str, Any]:
     loja = await _loja(db, ator)
+    if ator.perfil != "dono":
+        # Gerente não aumenta o próprio limite; tela antiga sem o campo não apaga.
+        atual = Decimal(str(config_da_loja(loja).get("desconto_max_gerente_pct", "100")))
+        if "desconto_max_gerente_pct" not in entrada.model_fields_set:
+            entrada.desconto_max_gerente_pct = atual
+        elif entrada.desconto_max_gerente_pct != atual:
+            raise ErroApi("somente_dono", "Só o dono muda o limite de desconto do gerente.", 403)
     dados = entrada.model_dump(mode="json")
     dados["horario_funcionamento"] = dados["horario_funcionamento"] or {}
     loja.config = {**(loja.config or {}), **dados}

@@ -368,8 +368,10 @@ describe('acompanhamento ao vivo e chamados', () => {
     const w = await montar(f)
 
     await w.get('button.chamar').trigger('click')
+    await w.findAll('.motivos button').find((b) => b.text() === 'Copo e gelo')!.trigger('click')
     await flushPromises()
-    expect(posts).toEqual([{ tipo: 'garcom' }])
+    expect(posts).toEqual([{ tipo: 'garcom', motivo: 'copo_gelo' }])
+    expect(w.find('.motivos').exists()).toBe(false)
     expect(w.get('button.chamar').text()).toContain('Garçom chamado')
     expect(w.get('button.chamar').attributes('disabled')).toBeDefined()
 
@@ -380,7 +382,7 @@ describe('acompanhamento ao vivo e chamados', () => {
     expect(texto(w.get('[aria-labelledby=t-conta]'))).toContain('taxa de serviço de R$ 1,20')
     await w.get('[aria-labelledby=t-conta] button.primario').trigger('click')
     await flushPromises()
-    expect(posts).toEqual([{ tipo: 'garcom' }, { tipo: 'conta' }])
+    expect(posts).toEqual([{ tipo: 'garcom', motivo: 'copo_gelo' }, { tipo: 'conta' }])
     expect(w.find('[aria-labelledby=t-conta]').exists()).toBe(false)
     expect(w.get('.acoes-conta').text()).toContain('✓ Conta pedida')
   })
