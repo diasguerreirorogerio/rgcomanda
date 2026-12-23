@@ -121,6 +121,8 @@ class Sessao(IdMixin, LojaMixin, TimestampMixin, Base):
     alerta_inatividade_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     nome_cliente: Mapped[str | None] = mapped_column(String(60))
     pessoas: Mapped[int | None] = mapped_column(Integer)
+    # Recado da equipe sobre a mesa; nunca vai para o cliente.
+    nota_interna: Mapped[str | None] = mapped_column(String(200))
     subtotal: Mapped[Decimal] = _dinheiro()
     taxa_servico: Mapped[Decimal] = _dinheiro()
     desconto: Mapped[Decimal] = _dinheiro()

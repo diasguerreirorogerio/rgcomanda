@@ -9,7 +9,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { gravar, ler } from '@/shared/armazenamento'
 import { deCentavos, multiplicar, paraCentavos, paraMilesimos } from './centavos'
-import type { Produto } from './tipos'
+import { precoAtual, type Produto } from './tipos'
 
 export interface ItemCarrinho {
   /** Identifica a linha (o mesmo produto com adicionais diferentes vira outra linha). */
@@ -95,7 +95,7 @@ export const useCarrinho = defineStore('carrinho', () => {
     const ids = opcoes.map((o) => o.id)
     const chave = `${produto.id}|${[...ids].sort().join(',')}|${obs.trim()}`
     const unitario =
-      paraCentavos(produto.preco) + opcoes.reduce((s, o) => s + paraCentavos(o.preco_extra), 0)
+      paraCentavos(precoAtual(produto)) + opcoes.reduce((s, o) => s + paraCentavos(o.preco_extra), 0)
     const existente = produto.unidade === 'un' ? itens.value.find((i) => i.chave === chave) : null
     if (existente) {
       const q = Math.min(99, Number(existente.quantidade) + Number(quantidade))

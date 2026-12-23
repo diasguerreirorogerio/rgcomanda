@@ -1201,6 +1201,21 @@ MTE, exigido para quem é obrigado a ter controle eletrônico de ponto.
   ABC, a classe A soma os primeiros 80% das vendas, B os 15% seguintes e C o
   resto, incluindo produto sem venda no período.
 
+## Mais pedidos, recado da mesa, aviso de sangria e tempo sem pedir
+
+- `PUT /api/admin/config` aceita `mostrar_mais_pedidos` e `limite_gaveta` (0 = sem
+  aviso). Salvar a configuração limpa o cache do cardápio.
+- O cardápio traz `mais_pedidos`: até 6 produtos presentes em mais pedidos nos
+  últimos 30 dias (mínimo de 3 pedidos), só os que dá para pedir agora e sem
+  repetir os destaques. Vazio com a opção desligada.
+- `PATCH /api/atendente/sessoes/{id}` aceita `nota_interna` (até 200 caracteres).
+  Só aparece para o atendente e o caixa, nunca nas rotas públicas; juntar mesas
+  junta os recados, e ela é apagada com o nome do cliente após 30 dias.
+- O turno traz `sangria_sugerida` quando o dinheiro esperado passa do limite: o que
+  excede o fundo de troco.
+- `GET /api/atendente/mesas` traz `ultimo_pedido_em` em cada conta (sem pedido, a
+  hora em que abriu). A tela avisa a partir de 30 minutos.
+
 ## Isolamento entre lojas
 
 1. **Aplicação:** rotas de loja usam a dependência `db_loja`, que pega o

@@ -1,6 +1,6 @@
 """Fornecedores, contas a pagar ligadas à entrada de estoque e sugestão de compra."""
 
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 from httpx import AsyncClient
@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import MovimentoEstoque
-from tests.fabrica import criar_usuario, dono_logado, logar
+from tests.fabrica import criar_usuario, dono_logado, hoje_na_loja, logar
 
 
 async def _insumo(client: AsyncClient, h: dict[str, str], nome: str, **extra: str) -> str:
@@ -62,7 +62,7 @@ async def test_compra_gera_conta_e_entra_no_estoque(client: AsyncClient, db: Asy
     fid = await _fornecedor(client, h)
     pao = await _insumo(client, h, "Pão")
     carne = await _insumo(client, h, "Carne", unidade="kg")
-    venc = (date.today() + timedelta(days=10)).isoformat()
+    venc = (hoje_na_loja() + timedelta(days=10)).isoformat()
 
     r = await client.post(
         "/api/admin/compras",
@@ -134,7 +134,7 @@ async def test_contas_avulsas_vencidas_e_cancelamento(
     client: AsyncClient, db: AsyncSession
 ) -> None:
     _, h = await dono_logado(client, db)
-    ontem = (date.today() - timedelta(days=2)).isoformat()
+    ontem = (hoje_na_loja() - timedelta(days=2)).isoformat()
     r = await client.post(
         "/api/admin/contas-pagar",
         json={"descricao": "Conta de luz", "valor": "310.50", "vencimento": ontem},
@@ -149,7 +149,7 @@ async def test_contas_avulsas_vencidas_e_cancelamento(
         json={
             "descricao": "Gás",
             "valor": "120",
-            "vencimento": (date.today() + timedelta(days=3)).isoformat(),
+            "vencimento": (hoje_na_loja() + timedelta(days=3)).isoformat(),
         },
         headers=h,
     )

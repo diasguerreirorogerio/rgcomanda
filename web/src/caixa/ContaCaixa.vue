@@ -389,6 +389,7 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
           <template v-if="conta.pessoas"> · {{ conta.pessoas }} pessoas</template>
           <template v-if="conta.nome_cliente"> · {{ conta.nome_cliente }}</template>
         </p>
+        <p v-if="conta.nota_interna" class="sub"><strong>📌 {{ conta.nota_interna }}</strong></p>
         <EntregaInfo v-if="conta.entrega" :entrega="conta.entrega" />
       </div>
       <button type="button" @click="imprimir">🖨 Conferência</button>

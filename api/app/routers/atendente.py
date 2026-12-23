@@ -168,6 +168,9 @@ def _resumo_sessao(s: Sessao, extras: dict[str, Any]) -> dict[str, Any]:
         "pessoas": s.pessoas,
         "total": str(s.total),
         "total_pago": str(s.total_pago),
+        "nota_interna": s.nota_interna,
+        # Desde quando a mesa não pede nada (o último pedido, ou a abertura).
+        "ultimo_pedido_em": (extras.get("ultimo") or s.aberta_em).isoformat(),
         "parada": s.alerta_inatividade_em is not None,
         "chamados": sorted(extras.get("chamados", set())),
         "aguardando": extras.get("aguardando", 0),
@@ -232,6 +235,16 @@ async def listar_mesas(
         ):
             chave = "aguardando" if status == "aguardando_confirmacao" else "prontos"
             extras[sessao_id][chave] = n
+        for sessao_id, ultimo in await db.execute(
+            select(Pedido.sessao_id, func.max(Pedido.criado_em))
+            .where(
+                Pedido.loja_id == ator.loja_id,
+                Pedido.sessao_id.in_(ids),
+                Pedido.status != "cancelado",
+            )
+            .group_by(Pedido.sessao_id)
+        ):
+            extras[sessao_id]["ultimo"] = ultimo
     garcons = {s.garcom_id for s in sessoes if s.garcom_id}
     if garcons:
         for uid, nome in await db.execute(
@@ -286,6 +299,7 @@ async def _sessao_detalhe(db: AsyncSession, sessao: Sessao) -> dict[str, Any]:
     garcom = await db.get(Usuario, sessao.garcom_id) if sessao.garcom_id else None
     corpo.update(
         pessoas=sessao.pessoas,
+        nota_interna=sessao.nota_interna,
         aberta_em=sessao.aberta_em.isoformat(),
         ponto={"id": str(ponto.id), "tipo": ponto.tipo, "identificador": ponto.identificador},
         garcom={"id": str(garcom.id), "nome": garcom.nome} if garcom else None,
@@ -304,11 +318,13 @@ async def detalhar_sessao(
 class SessaoAtualizar(BaseModel):
     pessoas: int | None = Field(default=None, ge=1, le=99)
     nome_cliente: str | None = Field(default=None, max_length=60)
+    # Só a equipe vê.
+    nota_interna: str | None = Field(default=None, max_length=200)
 
-    @field_validator("nome_cliente")
+    @field_validator("nome_cliente", "nota_interna")
     @classmethod
     def _limpar(cls, v: str | None) -> str | None:
-        return (v or "").strip() or None
+        return " ".join((v or "").split()) or None
 
 
 @router.patch("/sessoes/{sessao_id}")

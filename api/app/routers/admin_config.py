@@ -21,6 +21,7 @@ from app.perfis import AREAS
 from app.schemas.cardapio import HorarioDisponivel
 from app.schemas.comum import Dinheiro
 from app.services import avaliacoes, cartao, online, pix
+from app.services.cardapio import invalidar_cache
 from app.services.cifra import cifrar, decifrar
 from app.services.pagamento.base import ErroPsp
 from app.services.pagamento.efi import EfiPixProvider
@@ -99,6 +100,8 @@ class ConfigLoja(BaseModel):
     )
     meta_dia: Dinheiro = Field(default=Decimal("0"), ge=Decimal("0"), le=Decimal("9999999"))
     mostrar_tempo_preparo: bool = False
+    mostrar_mais_pedidos: bool = False
+    limite_gaveta: Dinheiro = Field(default=Decimal("0"), ge=Decimal("0"), le=Decimal("9999999"))
     # Avaliação no Google: depois de uma nota boa, o cliente vê o link.
     google_avaliacao_url: str = Field(default="", max_length=300)
     google_avaliacao_nota_minima: int = Field(default=5, ge=1, le=5)
@@ -144,6 +147,9 @@ def _config_saida(loja: Loja) -> dict[str, Any]:
             Decimal(str(cfg.get("consumacao_minima_valor") or "0")).quantize(Decimal("0.01"))
         ),
         "meta_dia": str(Decimal(str(cfg.get("meta_dia") or "0")).quantize(Decimal("0.01"))),
+        "limite_gaveta": str(
+            Decimal(str(cfg.get("limite_gaveta") or "0")).quantize(Decimal("0.01"))
+        ),
         "google_avaliacao_url": cfg.get("google_avaliacao_url") or "",
         "google_avaliacao_nota_minima": int(cfg.get("google_avaliacao_nota_minima") or 5),
         "horario_funcionamento": cfg.get("horario_funcionamento") or None,
@@ -167,6 +173,7 @@ async def salvar_config(
     dados["horario_funcionamento"] = dados["horario_funcionamento"] or {}
     loja.config = {**(loja.config or {}), **dados}
     await db.commit()
+    await invalidar_cache(ator.loja_id)
     await db.refresh(loja)
     return _config_saida(loja)
 

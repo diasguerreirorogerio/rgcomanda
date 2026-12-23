@@ -10,6 +10,7 @@ import { gravar, ler } from '@/shared/armazenamento'
 import { useAuth } from '@/shared/auth'
 import AreaInterna from '@/shared/components/AreaInterna.vue'
 import { formatarHora, quandoAbre } from '@/shared/formato'
+import { useTelaAcesa } from '@/shared/telaAcesa'
 import { useTempoReal, type AvisoEquipe } from '@/shared/tempoReal'
 import PausaPedidos from './PausaPedidos.vue'
 import {
@@ -30,6 +31,7 @@ import {
 } from './painel'
 
 const auth = useAuth()
+useTelaAcesa()
 const CHAVE_SETOR = 'rgc:painel:setor'
 const CHAVE_IMPRESSAO = 'rgc:painel:impressao-auto'
 
@@ -52,6 +54,11 @@ const impressaoAuto = ref(ler(CHAVE_IMPRESSAO) === '1')
 const CHAVE_RESUMO = 'rgc:painel:a-preparar'
 const verResumo = ref(ler(CHAVE_RESUMO) === '1')
 const resumo = computed(() => aPreparar(naFila.value))
+const CHAVE_LETRA = 'rgc:painel:letra-grande'
+const letraGrande = ref(ler(CHAVE_LETRA) === '1')
+/** Itens já feitos, riscados só neste aparelho. */
+const CHAVE_FEITOS = 'rgc:painel:feitos'
+const feitos = ref<string[]>((ler(CHAVE_FEITOS) ?? '').split(',').filter(Boolean))
 const pausadaAte = ref<string | null>(null)
 const filaImpressao: PedidoPainel[] = []
 const vistos = new Set<string>()
@@ -194,6 +201,18 @@ function alternarResumo(): void {
   gravar(CHAVE_RESUMO, verResumo.value ? '1' : '')
 }
 
+function alternarLetra(): void {
+  letraGrande.value = !letraGrande.value
+  gravar(CHAVE_LETRA, letraGrande.value ? '1' : '')
+}
+
+function riscar(id: string): void {
+  feitos.value = feitos.value.includes(id)
+    ? feitos.value.filter((x) => x !== id)
+    : [...feitos.value, id].slice(-300) // os antigos saem sozinhos
+  gravar(CHAVE_FEITOS, feitos.value.join(','))
+}
+
 let imprimindoFila = false
 const termicas = ref(0)
 const reimpresso = ref<string | null>(null)
@@ -282,6 +301,9 @@ onBeforeUnmount(() => {
           <button type="button" class="ver-resumo" :aria-pressed="verResumo" @click="alternarResumo">
             {{ verResumo ? '📋 Esconder “a preparar”' : '📋 A preparar' }}
           </button>
+          <button type="button" :aria-pressed="letraGrande" @click="alternarLetra">
+            {{ letraGrande ? 'Letra normal' : 'Letra maior' }}
+          </button>
           <PausaPedidos :ate="pausadaAte" @mudou="pausadaAte = $event" />
           <button type="button" @click="alternarTelaCheia">
             {{ telaCheia ? 'Sair da tela cheia' : 'Tela cheia' }}
@@ -320,7 +342,7 @@ onBeforeUnmount(() => {
         </ul>
       </section>
 
-      <div class="colunas">
+      <div class="colunas" :class="{ grande: letraGrande }">
         <section v-for="c in COLUNAS" :key="c.status" class="coluna" :aria-labelledby="`col-${c.status}`">
           <h2 :id="`col-${c.status}`">
             {{ c.titulo }} <span class="contagem">{{ porColuna[c.status]?.length ?? 0 }}</span>
@@ -349,13 +371,22 @@ onBeforeUnmount(() => {
             <p v-if="p.nome_cliente" class="cliente">{{ p.nome_cliente }}</p>
             <ul class="itens">
               <li v-for="i in p.itens" :key="i.id">
-                <span class="qtd">{{ formatarQtd(i) }}</span>
-                <span>
-                  <strong>{{ i.nome }}</strong>
-                  <span v-if="!setor && p.setores.length > 1" class="setor">{{ NOME_SETOR[i.setor_preparo] }}</span>
-                  <span v-if="i.adicionais.length" class="adicionais">{{ i.adicionais.join(' · ') }}</span>
-                  <span v-if="i.observacao" class="obs">⚠ {{ i.observacao }}</span>
-                </span>
+                <button
+                  type="button"
+                  class="item"
+                  :class="{ feito: feitos.includes(i.id) }"
+                  :aria-pressed="feitos.includes(i.id)"
+                  title="Toque para riscar o que já está feito"
+                  @click="riscar(i.id)"
+                >
+                  <span class="qtd">{{ feitos.includes(i.id) ? '✓' : formatarQtd(i) }}</span>
+                  <span>
+                    <strong>{{ i.nome }}</strong>
+                    <span v-if="!setor && p.setores.length > 1" class="setor">{{ NOME_SETOR[i.setor_preparo] }}</span>
+                    <span v-if="i.adicionais.length" class="adicionais">{{ i.adicionais.join(' · ') }}</span>
+                    <span v-if="i.observacao" class="obs">⚠ {{ i.observacao }}</span>
+                  </span>
+                </button>
               </li>
             </ul>
             <p v-if="p.observacao" class="obs pedido">⚠ {{ p.observacao }}</p>
@@ -597,13 +628,31 @@ onBeforeUnmount(() => {
   margin: 0.5rem 0;
   font-size: 1.125rem;
 }
+.colunas.grande .cartao {
+  zoom: 1.3;
+}
 .itens li {
-  display: flex;
-  gap: 0.5rem;
-  padding: 0.25rem 0;
   border-top: 1px dashed var(--cor-borda);
 }
-.itens li > span:last-child {
+.item {
+  display: flex;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.25rem 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.item.feito strong {
+  text-decoration: line-through;
+}
+.item.feito {
+  opacity: 0.65;
+}
+.item > span:last-child {
   display: flex;
   flex-direction: column;
 }

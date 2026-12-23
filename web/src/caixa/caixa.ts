@@ -39,6 +39,8 @@ export interface Turno {
   valor_contado: string | null
   diferenca: string | null
   resumo: ResumoTurno
+  /** Gaveta acima do limite da loja: quanto retirar. */
+  sangria_sugerida?: string | null
   movimentos: {
     id: string
     tipo: 'sangria' | 'suprimento' | 'estorno'
@@ -78,6 +80,7 @@ export interface PagamentoConta {
 }
 
 export interface Conta extends Sessao {
+  nota_interna?: string | null
   pessoas: number | null
   aberta_em: string
   fechada_em: string | null

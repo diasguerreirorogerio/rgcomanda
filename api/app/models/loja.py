@@ -38,6 +38,10 @@ CONFIG_PADRAO: dict[str, Any] = {
     "meta_dia": "0.00",
     # Mostra ao cliente o tempo de preparo estimado pelos últimos pedidos.
     "mostrar_tempo_preparo": False,
+    # Seção "Mais pedidos" no cardápio, calculada pelos últimos 30 dias.
+    "mostrar_mais_pedidos": False,
+    # Avisa o caixa quando a gaveta passa deste valor (0 = sem aviso).
+    "limite_gaveta": "0.00",
     "google_avaliacao_url": "",
     "google_avaliacao_nota_minima": 5,
 }

@@ -18,6 +18,8 @@ export interface SessaoResumo {
   aberta_em: string
   nome_cliente: string | null
   pessoas: number | null
+  nota_interna?: string | null
+  ultimo_pedido_em?: string
   total: string
   total_pago: string
   parada: boolean
@@ -61,9 +63,19 @@ export interface PedidoSalao extends Pedido {
 
 export interface SessaoDetalhe extends Sessao {
   pessoas: number | null
+  nota_interna?: string | null
   aberta_em: string
   ponto: PontoRef
   garcom?: { id: string; nome: string } | null
+}
+
+export const SEM_PEDIR_MIN = 30
+
+/** Minutos sem pedido novo, só quando já vale passar na mesa; senão, null. */
+export function semPedirHa(s: SessaoResumo | undefined, agora: number): number | null {
+  if (!s?.ultimo_pedido_em || s.status !== 'aberta' || s.parada) return null
+  const min = Math.floor((agora - new Date(s.ultimo_pedido_em).getTime()) / 60_000)
+  return min >= SEM_PEDIR_MIN ? min : null
 }
 
 /** Texto da situação: o status nunca depende só da cor. */

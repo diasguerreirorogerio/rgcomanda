@@ -7,10 +7,12 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api, ErroApi } from '@/shared/api'
 import { BRAND, RODAPE } from '@/shared/brand'
+import { useTelaAcesa } from '@/shared/telaAcesa'
 import { frase, novosProntos, numeroSenha, type PainelSenhas, type Senha } from './senhas'
 
 const props = defineProps<{ token: string }>()
 
+useTelaAcesa()
 const painel = ref<PainelSenhas | null>(null)
 const erro = ref<string | null>(null)
 const semConexao = ref(false)

@@ -10,11 +10,11 @@ import json
 import logging
 import uuid
 from collections import defaultdict
-from datetime import datetime, time
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
@@ -22,6 +22,8 @@ from app.models import (
     GrupoAdicional,
     Loja,
     OpcaoAdicional,
+    Pedido,
+    PedidoItem,
     Produto,
     ProdutoGrupoAdicional,
     Sugestao,
@@ -33,6 +35,11 @@ from app.services.promocoes import aplicar_no_cardapio, promocoes_ativas
 log = logging.getLogger(__name__)
 
 CACHE_TTL_S = 600
+
+# "Mais pedidos": quantos aparecem, em quantos dias e o mínimo de pedidos.
+MAIS_PEDIDOS_QTD = 6
+MAIS_PEDIDOS_DIAS = 30
+MAIS_PEDIDOS_MINIMO = 3
 
 
 def _chave(loja_id: uuid.UUID | str) -> str:
@@ -108,6 +115,30 @@ def traduzir(estrutura: Any, idioma: str | None) -> Any:
             if texto:
                 saida[campo] = texto
     return saida
+
+
+async def _mais_pedidos(db: AsyncSession, loja: Loja) -> list[str]:
+    """Produtos presentes em mais pedidos nos últimos dias, do maior para o menor.
+    Traz sobra, porque os indisponíveis e os destaques saem depois."""
+    if not (loja.config or {}).get("mostrar_mais_pedidos"):
+        return []
+    vezes = func.count(PedidoItem.pedido_id.distinct())
+    ids = await db.scalars(
+        select(PedidoItem.produto_id)
+        .join(Pedido, and_(Pedido.loja_id == PedidoItem.loja_id, Pedido.id == PedidoItem.pedido_id))
+        .where(
+            PedidoItem.loja_id == loja.id,
+            PedidoItem.status == "normal",
+            PedidoItem.produto_id.is_not(None),
+            Pedido.status != "cancelado",
+            Pedido.criado_em >= datetime.now(UTC) - timedelta(days=MAIS_PEDIDOS_DIAS),
+        )
+        .group_by(PedidoItem.produto_id)
+        .having(vezes >= MAIS_PEDIDOS_MINIMO)
+        .order_by(vezes.desc(), PedidoItem.produto_id)
+        .limit(MAIS_PEDIDOS_QTD * 5)
+    )
+    return [str(i) for i in ids]
 
 
 async def _montar(db: AsyncSession, loja: Loja) -> dict[str, Any]:
@@ -233,6 +264,7 @@ async def _montar(db: AsyncSession, loja: Loja) -> dict[str, Any]:
         },
         "categorias": saida_categorias,
         "promocoes": await promocoes_ativas(db, loja.id),
+        "ranking": await _mais_pedidos(db, loja),
     }
 
 
@@ -256,16 +288,27 @@ async def obter_estrutura(db: AsyncSession, loja: Loja) -> dict[str, Any]:
 
 
 def aplicar_horario(estrutura: dict[str, Any], agora_utc: datetime) -> dict[str, Any]:
-    """Acrescenta `disponivel_agora` em cada categoria e a lista de destaques."""
+    """Acrescenta `disponivel_agora` em cada categoria e as listas de destaques e
+    de mais pedidos (sem repetir os destaques)."""
     fuso = ZoneInfo(estrutura["loja"]["fuso"])
     agora = agora_utc.astimezone(fuso)
     destaques: list[str] = []
+    vendaveis: set[str] = set()
     categorias = []
     for c in estrutura["categorias"]:
         aberta = dentro_do_horario(c["horario_disponivel"], agora)
         categorias.append({**c, "disponivel_agora": aberta})
         if aberta:
             destaques.extend(p["id"] for p in c["produtos"] if p["destaque"] and p["disponivel"])
+            vendaveis.update(p["id"] for p in c["produtos"] if p["disponivel"])
+    ranking = [i for i in estrutura.get("ranking") or [] if i in vendaveis - set(destaques)]
+    base = {k: v for k, v in estrutura.items() if k != "ranking"}
     return aplicar_no_cardapio(
-        {**estrutura, "categorias": categorias, "destaques": destaques}, agora_utc
+        {
+            **base,
+            "categorias": categorias,
+            "destaques": destaques,
+            "mais_pedidos": ranking[:MAIS_PEDIDOS_QTD],
+        },
+        agora_utc,
     )

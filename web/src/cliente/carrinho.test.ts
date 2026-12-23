@@ -38,6 +38,13 @@ describe('carrinho', () => {
     expect(c.quantidadeItens).toBe(4)
   })
 
+  it('em promoção, soma pelo preço promocional', () => {
+    const c = useCarrinho()
+    c.iniciar('qr1')
+    c.adicionar(produto({ preco_promocional: '15.00', promocao: 'Happy hour' }), '2', [bacon], '')
+    expect(c.total).toBe('38.00') // (15 + 4) × 2
+  })
+
   it('kg calcula a prévia por peso', () => {
     const c = useCarrinho()
     c.iniciar('qr1')

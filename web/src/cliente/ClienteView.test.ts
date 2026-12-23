@@ -141,6 +141,22 @@ describe('cardápio do cliente', () => {
     expect(w.find('.adicionar').exists()).toBe(true)
   })
 
+  it('mostra os mais pedidos e o preço da promoção até o carrinho', async () => {
+    const c = structuredClone(cardapio)
+    c.mais_pedidos = ['p1', 'sumiu']
+    Object.assign(c.categorias[0].produtos[0], { preco_promocional: '9.00', promocao: 'Happy hour' })
+    const w = await montar(
+      vi.fn(async (url: string) => json(url.endsWith('/cardapio') ? c : info())),
+    )
+    expect(w.findAll('.cartao-destaque')).toHaveLength(1)
+    expect(w.text()).toContain('Mais pedidos')
+    expect(texto(w.get('.produto'))).toMatch(/De R\$ 12,00 por\s*R\$ 9,00/)
+    expect(w.get('.produto').text()).toContain('Happy hour')
+    await w.get('.produto').trigger('click')
+    await w.findAll('.opcao input')[1].trigger('click')
+    expect(w.get('.adicionar').text()).toContain('10,50')
+  })
+
   it('busca ignora acentos', async () => {
     const w = await montar(rotas(() => json({})))
     await w.get('input[type=search]').setValue('pao')

@@ -41,6 +41,8 @@ interface Config {
   consumacao_minima_valor?: string
   meta_dia?: string
   mostrar_tempo_preparo?: boolean
+  mostrar_mais_pedidos?: boolean
+  limite_gaveta?: string
   google_avaliacao_url?: string
   google_avaliacao_nota_minima?: number
   pix_ativo: boolean
@@ -76,6 +78,7 @@ const comissaoTexto = ref('')
 const couvertTexto = ref('')
 const consumacaoTexto = ref('')
 const metaTexto = ref('')
+const gavetaTexto = ref('')
 const temHorario = ref(false)
 const horario = ref({ inicio: '07:00', fim: '22:00', dias: [0, 1, 2, 3, 4, 5, 6] as number[] })
 const extras = ref<Horario[]>([])
@@ -102,6 +105,7 @@ function aplicar(c: Config): void {
   couvertTexto.value = paraTexto(c.couvert_valor ?? '0')
   consumacaoTexto.value = paraTexto(c.consumacao_minima_valor ?? '0')
   metaTexto.value = paraTexto(c.meta_dia ?? '0')
+  gavetaTexto.value = paraTexto(c.limite_gaveta ?? '0')
   extras.value = lerExtras(c.horarios_extras)
   especiais.value = lerEspeciais(c.dias_especiais, isoLocal(new Date()))
   temHorario.value = !!c.horario_funcionamento
@@ -155,6 +159,11 @@ async function salvarGeral(): Promise<void> {
     erro.value = 'Meta do dia inválida.'
     return
   }
+  const gaveta = paraDecimal(gavetaTexto.value || '0')
+  if (gaveta === null) {
+    erro.value = 'Limite da gaveta inválido.'
+    return
+  }
   if (temHorario.value && [horario.value, ...extras.value].some((h) => !h.dias.length)) {
     erro.value = 'Marque pelo menos um dia em cada horário.'
     return
@@ -172,6 +181,7 @@ async function salvarGeral(): Promise<void> {
         couvert_valor: couvert,
         consumacao_minima_valor: consumacao,
         meta_dia: meta,
+        limite_gaveta: gaveta,
         google_avaliacao_url: (cfg.value.google_avaliacao_url ?? '').trim(),
         horario_funcionamento: temHorario.value
           ? { inicio: horario.value.inicio, fim: horario.value.fim, dias }
@@ -277,6 +287,11 @@ onMounted(carregar)
     </label>
     <div class="grade">
       <label>
+        Avisar o caixa quando a gaveta passar de (R$)
+        <input v-model="gavetaTexto" inputmode="decimal" name="limite-gaveta" />
+        <small>0 = sem aviso. O caixa vê quanto retirar para voltar ao fundo de troco.</small>
+      </label>
+      <label>
         Meta de vendas do dia (R$)
         <input v-model="metaTexto" inputmode="decimal" name="meta" />
         <small>Aparece no início da administração. Zero desliga.</small>
@@ -338,6 +353,10 @@ onMounted(carregar)
       <input v-model="cfg.mostrar_tempo_preparo" type="checkbox" name="tempo-preparo" />
       Mostrar ao cliente o tempo de preparo estimado (calculado pelos últimos pedidos marcados como
       prontos na cozinha)
+    </label>
+    <label class="marca">
+      <input v-model="cfg.mostrar_mais_pedidos" type="checkbox" name="mais-pedidos" />
+      Mostrar "Mais pedidos" no cardápio (calculado pelos pedidos dos últimos 30 dias)
     </label>
     <label>
       Mensagem de boas-vindas no cardápio

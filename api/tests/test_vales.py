@@ -1,6 +1,6 @@
 """Vale-presente: compra online por Pix, venda no balcão e uso no caixa."""
 
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 from httpx import AsyncClient
@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Loja, MovimentoCaixa, ValePresente
 from app.services import vales
 from app.services.pagamento.fake import FakePixProvider
+from tests.fabrica import hoje_na_loja
 from tests.util_melhorias import abrir_turno, cenario, conta, pedir
 
 COMPRA = {
@@ -175,7 +176,7 @@ async def test_cancelar_e_vale_vencido(db: AsyncSession, client: AsyncClient) ->
         headers=h,
     )
     outro = await db.scalar(select(ValePresente).where(ValePresente.id == r.json()["id"]))
-    outro.validade = date.today() - timedelta(days=1)
+    outro.validade = hoje_na_loja() - timedelta(days=1)
     await db.commit()
     p = await pedir(client, mesa, (burger, 1))
     await abrir_turno(client, h)
