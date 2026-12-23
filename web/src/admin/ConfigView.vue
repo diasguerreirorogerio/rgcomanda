@@ -5,6 +5,7 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { api, ErroApi } from '@/shared/api'
+import { useAuth } from '@/shared/auth'
 import { paraDecimal, paraTexto } from '@/shared/dinheiro'
 import { isoLocal } from './gestao/util'
 import HorariosEspeciais from './HorariosEspeciais.vue'
@@ -43,6 +44,7 @@ interface Config {
   mostrar_tempo_preparo?: boolean
   mostrar_mais_pedidos?: boolean
   limite_gaveta?: string
+  desconto_max_gerente_pct?: string
   google_avaliacao_url?: string
   google_avaliacao_nota_minima?: number
   pix_ativo: boolean
@@ -79,6 +81,9 @@ const couvertTexto = ref('')
 const consumacaoTexto = ref('')
 const metaTexto = ref('')
 const gavetaTexto = ref('')
+const descontoTexto = ref('')
+const auth = useAuth()
+const dono = computed(() => auth.usuario?.perfil === 'dono')
 const temHorario = ref(false)
 const horario = ref({ inicio: '07:00', fim: '22:00', dias: [0, 1, 2, 3, 4, 5, 6] as number[] })
 const extras = ref<Horario[]>([])
@@ -106,6 +111,7 @@ function aplicar(c: Config): void {
   consumacaoTexto.value = paraTexto(c.consumacao_minima_valor ?? '0')
   metaTexto.value = paraTexto(c.meta_dia ?? '0')
   gavetaTexto.value = paraTexto(c.limite_gaveta ?? '0')
+  descontoTexto.value = paraTexto(c.desconto_max_gerente_pct ?? '100')
   extras.value = lerExtras(c.horarios_extras)
   especiais.value = lerEspeciais(c.dias_especiais, isoLocal(new Date()))
   temHorario.value = !!c.horario_funcionamento
@@ -159,6 +165,11 @@ async function salvarGeral(): Promise<void> {
     erro.value = 'Meta do dia inválida.'
     return
   }
+  const desconto = paraDecimal(descontoTexto.value || '0')
+  if (desconto === null) {
+    erro.value = 'Limite de desconto inválido.'
+    return
+  }
   const gaveta = paraDecimal(gavetaTexto.value || '0')
   if (gaveta === null) {
     erro.value = 'Limite da gaveta inválido.'
@@ -182,6 +193,7 @@ async function salvarGeral(): Promise<void> {
         consumacao_minima_valor: consumacao,
         meta_dia: meta,
         limite_gaveta: gaveta,
+        desconto_max_gerente_pct: desconto,
         google_avaliacao_url: (cfg.value.google_avaliacao_url ?? '').trim(),
         horario_funcionamento: temHorario.value
           ? { inicio: horario.value.inicio, fim: horario.value.fim, dias }
@@ -286,6 +298,16 @@ onMounted(carregar)
       marcar
     </label>
     <div class="grade">
+      <label>
+        Maior desconto do gerente (% da conta)
+        <input
+          v-model="descontoTexto"
+          inputmode="decimal"
+          name="desconto-gerente"
+          :readonly="!dono"
+        />
+        <small>100 = sem limite. O dono não tem limite, e só ele muda este valor.</small>
+      </label>
       <label>
         Avisar o caixa quando a gaveta passar de (R$)
         <input v-model="gavetaTexto" inputmode="decimal" name="limite-gaveta" />

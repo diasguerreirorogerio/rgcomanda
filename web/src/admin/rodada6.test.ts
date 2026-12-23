@@ -1,4 +1,5 @@
 /** Horários especiais, resultado, comparação, limite por dia e observações rápidas. */
+import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ProdutoFolha from '@/cliente/ProdutoFolha.vue'
@@ -64,7 +65,9 @@ describe('horários', () => {
           : json({ modo: 'desligado', psp: 'fake', credenciais: {}, psps: [] })
       }),
     )
-    const w = mount(ConfigView)
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const w = mount(ConfigView, { global: { plugins: [pinia] } })
     await flushPromises()
     await w.get('[data-teste=novo-extra]').trigger('click')
     await w.get('[data-teste=novo-especial]').trigger('click')

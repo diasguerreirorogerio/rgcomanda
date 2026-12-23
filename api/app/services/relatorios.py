@@ -15,9 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.erros import ErroApi
 from app.models import (
+    CaixaTurno,
     Categoria,
+    Chamado,
     Entrega,
     Entregador,
+    Evento,
     Pagamento,
     Pedido,
     PedidoItem,
@@ -318,6 +321,85 @@ async def cortesias(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[di
     ]
 
 
+async def caixas(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]:
+    """Caixas fechados no período, com a diferença do dinheiro contado."""
+    linhas = await db.execute(
+        select(CaixaTurno, Usuario.nome)
+        .outerjoin(Usuario, Usuario.id == CaixaTurno.aberto_por)
+        .where(
+            CaixaTurno.loja_id == loja_id,
+            CaixaTurno.status == "fechado",
+            CaixaTurno.fechado_em >= p.inicio,
+            CaixaTurno.fechado_em < p.fim,
+        )
+        .order_by(CaixaTurno.fechado_em.desc())
+        .limit(500)
+    )
+    fuso = ZoneInfo(p.fuso)
+    return [
+        {
+            "abertura": t.aberto_em.astimezone(fuso).isoformat(timespec="minutes"),
+            "fechamento": t.fechado_em.astimezone(fuso).isoformat(timespec="minutes"),
+            "operador": nome or "",
+            "recebido": _dinheiro((t.resumo or {}).get("total_recebido")),
+            "esperado": _dinheiro((t.resumo or {}).get("dinheiro_esperado")),
+            "contado": _dinheiro(t.valor_contado),
+            "diferenca": _dinheiro(t.diferenca),
+        }
+        for t, nome in linhas
+    ]
+
+
+async def descontos(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]:
+    """Descontos dados à mão nas contas fechadas no período (cupom e cashback
+    ficam de fora). Motivo e autor são os da última mudança."""
+    contas = (
+        await db.execute(
+            select(Sessao.id, Sessao.fechada_em, PontoAtendimento.identificador, Sessao.desconto)
+            .join(
+                PontoAtendimento,
+                and_(
+                    PontoAtendimento.loja_id == Sessao.loja_id,
+                    PontoAtendimento.id == Sessao.ponto_id,
+                ),
+            )
+            .where(
+                Sessao.loja_id == loja_id,
+                Sessao.status == "fechada",
+                Sessao.desconto > 0,
+                Sessao.fechada_em >= p.inicio,
+                Sessao.fechada_em < p.fim,
+            )
+            .order_by(Sessao.fechada_em.desc())
+            .limit(500)
+        )
+    ).all()
+    ultimos: dict[uuid.UUID, tuple[str, str]] = {}
+    if contas:
+        for ref, dados, nome in await db.execute(
+            select(Evento.ref_id, Evento.dados, Usuario.nome)
+            .outerjoin(Usuario, Usuario.id == Evento.usuario_id)
+            .where(
+                Evento.loja_id == loja_id,
+                Evento.tipo == "sessao.desconto",
+                Evento.ref_id.in_([c[0] for c in contas]),
+            )
+            .order_by(Evento.criado_em)
+        ):
+            ultimos[ref] = (dados.get("motivo") or "", nome or "")
+    fuso = ZoneInfo(p.fuso)
+    return [
+        {
+            "quando": quando.astimezone(fuso).isoformat(timespec="minutes"),
+            "conta": ponto,
+            "valor": _dinheiro(valor),
+            "motivo": ultimos.get(sid, ("", ""))[0],
+            "por": ultimos.get(sid, ("", ""))[1],
+        }
+        for sid, quando, ponto, valor in contas
+    ]
+
+
 async def curva_abc(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]:
     """Curva ABC pelo faturamento: A são os produtos que somam os primeiros 80%
     das vendas, B os 15% seguintes e C o resto. Produto do cardápio sem nenhuma
@@ -427,6 +509,16 @@ async def resumo(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> dict:
             PontoAtendimento.tipo == "mesa",
         )
     )
+    # Do toque em "chamar garçom" até alguém marcar como atendido.
+    chamados = await db.scalar(
+        select(func.avg(extract("epoch", Chamado.atendido_em - Chamado.criado_em))).where(
+            Chamado.loja_id == loja_id,
+            Chamado.tipo == "garcom",
+            Chamado.atendido_por.is_not(None),
+            Chamado.criado_em >= p.inicio,
+            Chamado.criado_em < p.fim,
+        )
+    )
     n_contas, soma_contas = contas
     return {
         "de": p.de.isoformat(),
@@ -438,6 +530,7 @@ async def resumo(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> dict:
         "ticket_medio": _dinheiro(Decimal(soma_contas) / n_contas if n_contas else 0),
         "tempo_medio_preparo_min": round(float(preparo) / 60, 1) if preparo is not None else None,
         "tempo_medio_mesa_min": round(float(permanencia) / 60) if permanencia is not None else None,
+        "tempo_medio_chamado_min": round(float(chamados) / 60, 1) if chamados is not None else None,
         "itens_cancelados": cancelados[0],
         "valor_cancelado": _dinheiro(cancelados[1]),
     }
@@ -566,6 +659,11 @@ RELATORIOS = {
     "cortesias": (
         cortesias,
         ["quando", "pedido", "item", "quantidade", "valor", "motivo", "por"],
+    ),
+    "descontos": (descontos, ["quando", "conta", "valor", "motivo", "por"]),
+    "caixas": (
+        caixas,
+        ["abertura", "fechamento", "operador", "recebido", "esperado", "contado", "diferenca"],
     ),
     "abc": (
         curva_abc,

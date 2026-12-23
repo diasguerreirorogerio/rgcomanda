@@ -19,7 +19,8 @@ from app.perfis import AREAS
 from app.schemas.cardapio import ProdutoDetalhe
 from app.services import cardapio_lote as lote
 from app.services import checklist, historico, operacao
-from app.services.cardapio import invalidar_cache
+from app.services.cardapio import invalidar_cache, obter_estrutura
+from app.services.cardapio_pdf import pdf_do_cardapio
 from app.services.eventos import registrar
 from app.services.relatorios import Periodo, para_csv, periodo
 from app.tenancy import Principal, db_loja, exigir_perfil
@@ -302,6 +303,24 @@ async def exportar_cardapio(
     ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
 ) -> Response:
     return _csv(await lote.exportar(db, ator.loja_id), "rgcomanda-cardapio.csv")
+
+
+@router_admin.get("/cardapio.pdf")
+async def cardapio_para_imprimir(
+    descricao: bool = Query(default=True),
+    ator: Principal = Depends(admin),
+    db: AsyncSession = Depends(db_loja),
+) -> Response:
+    """Cardápio em A4, com os produtos disponíveis agora no cadastro."""
+    loja = await _loja(db, ator)
+    pdf = pdf_do_cardapio(loja, await obter_estrutura(db, loja), com_descricao=descricao)
+    if pdf is None:
+        raise ErroApi("cardapio_vazio", "Nenhum produto disponível para imprimir.", 404)
+    return Response(
+        pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'inline; filename="cardapio.pdf"'},
+    )
 
 
 @router_admin.post("/cardapio/importar")

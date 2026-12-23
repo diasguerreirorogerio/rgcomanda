@@ -20,6 +20,7 @@ interface Resumo {
   ticket_medio: string
   tempo_medio_preparo_min: number | null
   tempo_medio_mesa_min?: number | null
+  tempo_medio_chamado_min?: number | null
   itens_cancelados: number
   valor_cancelado: string
 }
@@ -35,6 +36,8 @@ interface Relatorios {
   pagamentos: { metodo: string; nome: string; quantidade: number; total: string }[]
   cancelamentos: Linha[]
   cortesias?: Linha[]
+  descontos?: Linha[]
+  caixas?: Linha[]
   abc?: LinhaAbc[]
   garcons?: { garcom_id: string | null; garcom: string; contas: number; consumo: string; taxa_servico: string }[]
   comissoes?: { garcom_id: string; garcom: string; contas: number; consumo: string; percentual: string; comissao: string }[]
@@ -121,6 +124,13 @@ function duracao(min: number | null | undefined): string {
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}`
 }
 
+/** A falta e a sobra aparecem escritas, não só pelo sinal. */
+function diferenca(v: string): string {
+  const n = Number(v)
+  if (n === 0) return 'Bateu'
+  return `${n < 0 ? 'Falta' : 'Sobra'} ${formatarReais(v.replace('-', ''))}`
+}
+
 onMounted(carregar)
 </script>
 
@@ -152,6 +162,11 @@ onMounted(carregar)
         <small>Tempo médio de mesa</small>
         <strong>{{ duracao(dados.resumo.tempo_medio_mesa_min) }}</strong>
         <small>da abertura ao fechamento</small>
+      </div>
+      <div>
+        <small>Resposta ao chamar o garçom</small>
+        <strong>{{ dados.resumo.tempo_medio_chamado_min == null ? '—' : `${String(dados.resumo.tempo_medio_chamado_min).replace('.', ',')} min` }}</strong>
+        <small>do chamado até "Atendido"</small>
       </div>
       <div><small>Cancelamentos</small><strong>{{ dados.resumo.itens_cancelados }}</strong><small>{{ formatarReais(dados.resumo.valor_cancelado) }}</small></div>
     </section>
@@ -293,6 +308,39 @@ onMounted(carregar)
         </tbody>
       </table>
       <p v-else class="vazio">Nenhuma cortesia no período.</p>
+    </section>
+
+    <section class="bloco descontos">
+      <header><h3>Descontos nas contas</h3><button type="button" @click="csv('descontos')">CSV</button></header>
+      <table v-if="dados.descontos?.length">
+        <thead><tr><th>Quando</th><th>Conta</th><th>Motivo</th><th>Por</th><th class="num">Valor</th></tr></thead>
+        <tbody>
+          <tr v-for="(d, i) in dados.descontos" :key="i">
+            <td>{{ String(d.quando).slice(8, 10) }}/{{ String(d.quando).slice(5, 7) }} {{ String(d.quando).slice(11, 16) }}</td>
+            <td>{{ d.conta }}</td><td>{{ d.motivo }}</td><td>{{ d.por }}</td>
+            <td class="num">{{ formatarReais(String(d.valor)) }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-else class="vazio">Nenhum desconto no período.</p>
+    </section>
+
+    <section class="bloco caixas">
+      <header><h3>Fechamentos de caixa</h3><button type="button" @click="csv('caixas')">CSV</button></header>
+      <table v-if="dados.caixas?.length">
+        <thead><tr><th>Fechamento</th><th>Operador</th><th class="num">Recebido</th><th class="num">Esperado na gaveta</th><th class="num">Contado</th><th class="num">Diferença</th></tr></thead>
+        <tbody>
+          <tr v-for="(c, i) in dados.caixas" :key="i">
+            <td>{{ String(c.fechamento).slice(8, 10) }}/{{ String(c.fechamento).slice(5, 7) }} {{ String(c.fechamento).slice(11, 16) }}</td>
+            <td>{{ c.operador }}</td>
+            <td class="num">{{ formatarReais(String(c.recebido)) }}</td>
+            <td class="num">{{ formatarReais(String(c.esperado)) }}</td>
+            <td class="num">{{ formatarReais(String(c.contado)) }}</td>
+            <td class="num">{{ diferenca(String(c.diferenca)) }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-else class="vazio">Nenhum caixa fechado no período.</p>
     </section>
   </template>
 </template>

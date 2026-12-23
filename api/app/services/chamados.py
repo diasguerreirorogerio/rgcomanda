@@ -38,7 +38,12 @@ async def tipos_abertos(db: AsyncSession, sessao: Sessao) -> list[str]:
 
 
 async def criar_chamado(
-    db: AsyncSession, *, ponto: PontoAtendimento, sessao: Sessao | None, tipo: str
+    db: AsyncSession,
+    *,
+    ponto: PontoAtendimento,
+    sessao: Sessao | None,
+    tipo: str,
+    motivo: str | None = None,
 ) -> tuple[Chamado, Sessao, bool]:
     """Devolve (chamado, sessão, criado). Um chamado aberto do mesmo tipo é
     reaproveitado (tocar várias vezes não gera vários chamados)."""
@@ -57,7 +62,7 @@ async def criar_chamado(
         await db.commit()
         return existente, sessao, False
 
-    chamado = Chamado(loja_id=sessao.loja_id, sessao_id=sessao.id, tipo=tipo)
+    chamado = Chamado(loja_id=sessao.loja_id, sessao_id=sessao.id, tipo=tipo, motivo=motivo)
     db.add(chamado)
     if tipo == "conta":
         sessao.status = "conta_solicitada"
@@ -69,7 +74,7 @@ async def criar_chamado(
         "chamado.criado",
         ref_tabela="chamado",
         ref_id=chamado.id,
-        dados={"tipo": tipo},
+        dados={"tipo": tipo, **({"motivo": motivo} if motivo else {})},
     )
     await db.commit()
     await publicar(

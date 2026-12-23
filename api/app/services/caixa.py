@@ -399,8 +399,10 @@ async def aplicar_desconto(
     valor: Decimal,
     motivo: str | None,
     usuario_id: uuid.UUID,
+    limitado: bool = False,
 ) -> Sessao:
-    """Desconto em reais sobre a conta (só gerente ou dono; a rota verifica)."""
+    """Desconto em reais sobre a conta (só gerente ou dono; a rota verifica).
+    `limitado`: vale o teto do gerente. Baixar um desconto é sempre permitido."""
     sessao = await _travar_sessao(db, loja.id, sessao_id)
     exigir_ativa(sessao)
     bruto = (
@@ -419,6 +421,16 @@ async def aplicar_desconto(
             {"maximo": str(bruto)},
         )
     anterior = sessao.desconto
+    pct = Decimal(str(config_da_loja(loja).get("desconto_max_gerente_pct", "100")))
+    teto = arredondar(bruto * pct / 100)
+    if limitado and valor > teto and valor > anterior:
+        raise ErroApi(
+            "desconto_acima_do_limite",
+            f"O gerente pode dar até {pct.normalize():f}% de desconto nesta conta "
+            f"(R$ {str(teto).replace('.', ',')}). Acima disso, peça ao dono.",
+            403,
+            {"maximo": str(teto)},
+        )
     sessao.desconto = valor
     await _recalcular(db, loja, sessao)
     if sessao.total_pago > sessao.total:

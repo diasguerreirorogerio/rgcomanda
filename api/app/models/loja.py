@@ -40,6 +40,8 @@ CONFIG_PADRAO: dict[str, Any] = {
     "mostrar_tempo_preparo": False,
     # Seção "Mais pedidos" no cardápio, calculada pelos últimos 30 dias.
     "mostrar_mais_pedidos": False,
+    # Maior desconto que o gerente dá, em % da conta (100 = sem limite; dono não tem).
+    "desconto_max_gerente_pct": "100.00",
     # Avisa o caixa quando a gaveta passa deste valor (0 = sem aviso).
     "limite_gaveta": "0.00",
     "google_avaliacao_url": "",

@@ -8,6 +8,7 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '@/shared/api'
 import { useAuth } from '@/shared/auth'
+import { textoChamado } from '@/shared/chamado'
 import { formatarHora, formatarReais } from '@/shared/formato'
 import type { ItemPedido, Pedido } from '@/cliente/tipos'
 import MotivoDialogo from './MotivoDialogo.vue'
@@ -281,7 +282,7 @@ const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${N
 
     <ul v-if="chamadosAbertos.length" class="chamados">
       <li v-for="c in chamadosAbertos" :key="c.id">
-        <span>{{ c.tipo === 'conta' ? '🧾 Pediu a conta' : '🙋 Chamou o garçom' }}</span>
+        <span>{{ c.tipo === 'conta' ? '🧾' : '🙋' }} {{ textoChamado(c) }}</span>
         <button type="button" :disabled="ocupado" @click="atenderChamado(c.id)">Atendido</button>
       </li>
     </ul>

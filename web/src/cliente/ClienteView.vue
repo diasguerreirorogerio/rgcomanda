@@ -20,6 +20,8 @@ import AvaliacaoCartao from './AvaliacaoCartao.vue'
 import FidelidadeCartao from './FidelidadeCartao.vue'
 import { corDoTexto } from './escolhas'
 import { itensParaRepetir } from './repetir'
+import ChamarGarcom from './ChamarGarcom.vue'
+import type { MotivoChamado } from '@/shared/chamado'
 import PrecoProduto from './PrecoProduto.vue'
 import ProdutoFolha from './ProdutoFolha.vue'
 import { filtrarCardapio } from './busca'
@@ -292,14 +294,14 @@ function conectarEventos(): void {
   f.addEventListener('sessao', () => recarregarEmBreve())
 }
 
-async function chamar(tipo: 'garcom' | 'conta'): Promise<void> {
+async function chamar(tipo: 'garcom' | 'conta', motivo: MotivoChamado | null = null): Promise<void> {
   if (chamando.value) return
   chamando.value = tipo
   erroChamado.value = null
   try {
     const r = await api<{ sessao: Sessao }>(`/publico/${encodeURIComponent(props.token)}/chamados`, {
       method: 'POST',
-      json: { tipo },
+      json: motivo ? { tipo, motivo } : { tipo },
       headers: cabecalhoSessao(),
     })
     const antes = sessao.value
@@ -318,6 +320,13 @@ const contaPedida = computed(() => !!sessao.value?.chamados?.includes('conta'))
 
 // --- Pix ----------------------------------------------------------------------------
 let sondagemPix: ReturnType<typeof setInterval> | null = null
+
+/** Folha para dizer do que precisa. */
+const escolhendoMotivo = ref(false)
+async function chamarGarcom(motivo: MotivoChamado | null): Promise<void> {
+  await chamar('garcom', motivo)
+  escolhendoMotivo.value = false
+}
 
 const urlPix = (sufixo = ''): string =>
   `/publico/${encodeURIComponent(props.token)}/pagamentos${sufixo}`
@@ -676,7 +685,7 @@ onBeforeUnmount(() => {
           type="button"
           class="chamar"
           :disabled="garcomChamado || chamando === 'garcom'"
-          @click="chamar('garcom')"
+          @click="escolhendoMotivo = true"
         >
           {{ garcomChamado ? '✓ Garçom chamado' : '🙋 Chamar garçom' }}
         </button>
@@ -686,6 +695,13 @@ onBeforeUnmount(() => {
           </select>
         </label>
       </header>
+
+      <ChamarGarcom
+        v-if="escolhendoMotivo && !contaEncerrada"
+        :ocupado="chamando === 'garcom'"
+        @chamar="chamarGarcom"
+        @fechar="escolhendoMotivo = false"
+      />
 
       <main v-if="contaEncerrada" class="encerrada" role="status">
         <p class="icone" aria-hidden="true">✓</p>
@@ -954,7 +970,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             :disabled="garcomChamado || chamando === 'garcom'"
-            @click="chamar('garcom')"
+            @click="escolhendoMotivo = true"
           >
             {{ garcomChamado ? '✓ Garçom a caminho' : '🙋 Chamar garçom' }}
           </button>

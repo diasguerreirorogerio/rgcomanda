@@ -386,6 +386,7 @@ async def aplicar_desconto(
         valor=entrada.valor,
         motivo=(entrada.motivo or "").strip() or None,
         usuario_id=ator.usuario_id,
+        limitado=ator.perfil != "dono",
     )
     return await _conta(db, sessao)
 

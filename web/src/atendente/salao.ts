@@ -50,6 +50,7 @@ export interface PontoRef {
 export interface Chamado {
   id: string
   tipo: 'garcom' | 'conta'
+  motivo?: string | null
   sessao_id: string
   ponto: { tipo: string; identificador: string }
   criado_em: string
