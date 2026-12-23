@@ -7,7 +7,9 @@ por `loja_id` explicitamente. Cada escrita invalida o cache do cardápio públic
 import asyncio
 import uuid
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, File, Response, UploadFile
 from sqlalchemy import delete, func, select
@@ -18,6 +20,7 @@ from app.erros import ErroApi
 from app.models import (
     Categoria,
     GrupoAdicional,
+    Loja,
     OpcaoAdicional,
     Produto,
     ProdutoGrupoAdicional,
@@ -246,6 +249,18 @@ async def obter_produto(
     return await _detalhe(db, produto)
 
 
+async def _conferir_agenda(db: AsyncSession, produto: Produto) -> None:
+    """Preço agendado: valor e data juntos, a partir de amanhã na loja."""
+    if produto.preco_agendado is None and produto.preco_agendado_em is None:
+        return
+    with db.no_autoflush:
+        fuso = await db.scalar(select(Loja.fuso).where(Loja.id == produto.loja_id))
+    if produto.preco_agendado is None or produto.preco_agendado_em is None:
+        raise ErroApi("agenda_incompleta", "Informe o novo preço e a data em que ele começa.", 422)
+    if produto.preco_agendado_em <= datetime.now(ZoneInfo(fuso)).date():
+        raise ErroApi("agenda_invalida", "A mudança de preço precisa ser de amanhã em diante.", 422)
+
+
 @router.post("/produtos", response_model=ProdutoDetalhe, status_code=201)
 async def criar_produto(
     dados: ProdutoCriar, ator: Principal = Depends(admin), db: AsyncSession = Depends(db_loja)
@@ -262,6 +277,7 @@ async def criar_produto(
         ),
     )
     produto.nome = produto.nome.strip()
+    await _conferir_agenda(db, produto)
     db.add(produto)
     await _commit_produto(db, ator.loja_id)
     return await _detalhe(db, produto)
@@ -276,6 +292,7 @@ async def atualizar_produto(
 ) -> ProdutoDetalhe:
     produto = await _obter(db, Produto, produto_id, ator.loja_id, "Produto")
     preco_antes = produto.preco
+    agenda_antes = (produto.preco_agendado, produto.preco_agendado_em)
     campos = dados.model_dump(exclude_unset=True)
     nova_categoria = campos.pop("categoria_id", None)
     if nova_categoria is not None and nova_categoria != produto.categoria_id:
@@ -295,9 +312,14 @@ async def atualizar_produto(
             "fiscal",
             "validade_horas",
             "limite_dia",
+            "serve_pessoas",
+            "preco_agendado",
+            "preco_agendado_em",
         ):
             continue
         setattr(produto, campo, valor.strip() if campo == "nome" else valor)
+    if (produto.preco_agendado, produto.preco_agendado_em) != agenda_antes:
+        await _conferir_agenda(db, produto)
     if "disponivel" in campos:
         produto.esgotado_auto = False  # escolha da loja vale sobre o automático
         produto.volta_em = None

@@ -70,6 +70,9 @@ def _produto(p: dict[str, Any], com_descricao: bool) -> Table:
     esquerda = [Paragraph(_html(p["nome"]), nome)]
     if com_descricao and _texto(p["descricao"]):
         esquerda.append(Paragraph(_html(p["descricao"]), desc))
+    if p.get("serve_pessoas"):
+        n = p["serve_pessoas"]
+        esquerda.append(Paragraph(f"Serve {n} {'pessoa' if n == 1 else 'pessoas'}", desc))
     valor = _reais(p["preco"]) + ("/kg" if p["unidade"] == "kg" else "")
     t = Table([[esquerda, Paragraph(valor, preco)]], colWidths=[LARGURA - 27 * mm, 27 * mm])
     t.setStyle(

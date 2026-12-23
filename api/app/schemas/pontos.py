@@ -32,6 +32,7 @@ class PontoCriar(BaseModel):
     identificador: str = Field(min_length=1, max_length=40)
     ativo: bool = True
     ambiente: Ambiente = None
+    lugares: int | None = Field(default=None, ge=1, le=99)
 
     @field_validator("identificador")
     @classmethod
@@ -44,6 +45,7 @@ class PontoAtualizar(BaseModel):
     identificador: str | None = Field(default=None, min_length=1, max_length=40)
     ativo: bool | None = None
     ambiente: Ambiente = None  # vazio tira a mesa do ambiente
+    lugares: int | None = Field(default=None, ge=1, le=99)
 
     @field_validator("identificador")
     @classmethod
@@ -59,6 +61,7 @@ class PontoLote(BaseModel):
     inicio: int = Field(ge=0, le=9999)
     fim: int = Field(ge=0, le=9999)
     ambiente: Ambiente = None
+    lugares: int | None = Field(default=None, ge=1, le=99)
 
     @model_validator(mode="after")
     def _faixa(self) -> "PontoLote":
@@ -83,4 +86,5 @@ class PontoSaida(BaseModel):
     qr_token: str
     ativo: bool
     ambiente: str | None = None
+    lugares: int | None = None
     url: str = ""

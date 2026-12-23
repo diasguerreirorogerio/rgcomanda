@@ -223,6 +223,7 @@ async def _montar(db: AsyncSession, loja: Loja) -> dict[str, Any]:
                 "destaque": p.destaque,
                 "alergenos": list(p.alergenos or []),
                 "limite_dia": p.limite_dia,
+                "serve_pessoas": p.serve_pessoas,
                 "observacoes_rapidas": list(p.observacoes_rapidas or []),
                 "inclui": _inclui(p),
                 "grupos": [_grupo(gid) for gid in grupos_por_produto.get(p.id, [])],

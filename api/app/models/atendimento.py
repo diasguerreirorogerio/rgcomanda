@@ -66,6 +66,8 @@ class PontoAtendimento(IdMixin, LojaMixin, TimestampMixin, Base):
     ativo: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
     # Parte da casa: "Salão", "Varanda". O atendente filtra as mesas por ele.
     ambiente: Mapped[str | None] = mapped_column(String(40))
+    # Quantas pessoas cabem (vazio: não informado).
+    lugares: Mapped[int | None] = mapped_column(Integer)
 
 
 class Sessao(IdMixin, LojaMixin, TimestampMixin, Base):

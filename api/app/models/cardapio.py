@@ -7,13 +7,14 @@ RLS, então essa trava é necessária além dele.
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKeyConstraint,
     Index,
@@ -69,6 +70,11 @@ class Produto(IdMixin, LojaMixin, TimestampMixin, Base):
             postgresql_where=text("codigo IS NOT NULL"),
         ),
         CheckConstraint("preco >= 0", name="preco"),
+        CheckConstraint(
+            "(preco_agendado IS NULL) = (preco_agendado_em IS NULL) "
+            "AND (preco_agendado IS NULL OR preco_agendado >= 0)",
+            name="preco_agendado",
+        ),
         CheckConstraint("unidade IN ('un', 'kg')", name="unidade"),
         CheckConstraint(
             "setor_preparo IN ('cozinha', 'chapa', 'bar', 'balcao', 'nenhum')", name="setor"
@@ -107,6 +113,11 @@ class Produto(IdMixin, LojaMixin, TimestampMixin, Base):
     validade_horas: Mapped[int | None] = mapped_column(Integer)
     # Quanto dá para vender por dia (vazio: sem limite).
     limite_dia: Mapped[int | None] = mapped_column(Integer)
+    # "Serve 2 pessoas" no cardápio (vazio: não mostra).
+    serve_pessoas: Mapped[int | None] = mapped_column(Integer)
+    # Preço que passa a valer no começo desse dia, no fuso da loja (o worker aplica).
+    preco_agendado: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    preco_agendado_em: Mapped[date | None] = mapped_column(Date)
     # Botões de observação no pedido ("sem cebola").
     observacoes_rapidas: Mapped[list[str]] = mapped_column(
         JSONB, server_default=text("'[]'::jsonb"), default=list

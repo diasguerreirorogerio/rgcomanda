@@ -10,6 +10,7 @@ interface Ponto {
   qr_token: string
   ativo: boolean
   ambiente: string | null
+  lugares?: number | null
   url: string
 }
 
@@ -21,8 +22,8 @@ const erro = ref<string | null>(null)
 const aviso = ref<string | null>(null)
 const selecionados = ref<Set<string>>(new Set())
 
-const lote = ref({ tipo: 'mesa' as Ponto['tipo'], prefixo: 'Mesa', inicio: 1, fim: 10, ambiente: '' })
-const novo = ref({ tipo: 'balcao' as Ponto['tipo'], identificador: '', ambiente: '' })
+const lote = ref({ tipo: 'mesa' as Ponto['tipo'], prefixo: 'Mesa', inicio: 1, fim: 10, ambiente: '', lugares: '' as number | '' })
+const novo = ref({ tipo: 'balcao' as Ponto['tipo'], identificador: '', ambiente: '', lugares: '' as number | '' })
 const editando = ref<string | null>(null)
 const nomeEdicao = ref('')
 
@@ -51,7 +52,10 @@ async function carregar(): Promise<void> {
 
 async function criarLote(): Promise<void> {
   try {
-    const criados = await api<Ponto[]>('/admin/pontos/lote', { method: 'POST', json: lote.value })
+    const criados = await api<Ponto[]>('/admin/pontos/lote', {
+      method: 'POST',
+      json: { ...lote.value, lugares: lote.value.lugares || null },
+    })
     aviso.value = criados.length
       ? `${criados.length} ponto(s) criado(s).`
       : 'Esses pontos já existiam.'
@@ -64,7 +68,7 @@ async function criarLote(): Promise<void> {
 async function criarUm(): Promise<void> {
   if (!novo.value.identificador.trim()) return
   try {
-    await api('/admin/pontos', { method: 'POST', json: novo.value })
+    await api('/admin/pontos', { method: 'POST', json: { ...novo.value, lugares: novo.value.lugares || null } })
     novo.value.identificador = ''
     await carregar()
   } catch (e) {
@@ -183,6 +187,10 @@ onMounted(carregar)
           Ambiente (opcional)
           <input v-model="lote.ambiente" maxlength="40" list="ambientes" placeholder="Ex.: Varanda" />
         </label>
+        <label>
+          Lugares (opcional)
+          <input v-model.number="lote.lugares" type="number" min="1" max="99" />
+        </label>
         <button class="primario" type="submit">Criar</button>
       </form>
       <form class="cartao" @submit.prevent="criarUm">
@@ -200,6 +208,10 @@ onMounted(carregar)
         <label>
           Ambiente (opcional)
           <input v-model="novo.ambiente" maxlength="40" list="ambientes" />
+        </label>
+        <label>
+          Lugares (opcional)
+          <input v-model.number="novo.lugares" type="number" min="1" max="99" />
         </label>
         <button class="primario" type="submit">Criar</button>
       </form>
@@ -227,6 +239,7 @@ onMounted(carregar)
           <th scope="col">Ponto</th>
           <th scope="col">Tipo</th>
           <th scope="col">Ambiente</th>
+          <th scope="col">Lugares</th>
           <th scope="col">Situação</th>
           <th scope="col">Ações</th>
         </tr>
@@ -273,6 +286,18 @@ onMounted(carregar)
             />
           </td>
           <td>
+            <input
+              class="lugares"
+              type="number"
+              min="1"
+              max="99"
+              :value="p.lugares ?? ''"
+              placeholder="—"
+              :aria-label="`Lugares de ${p.identificador}`"
+              @change="alterar(p, { lugares: Number(($event.target as HTMLInputElement).value) || null })"
+            />
+          </td>
+          <td>
             <label class="situacao">
               <input
                 type="checkbox"
@@ -297,6 +322,9 @@ onMounted(carregar)
 </template>
 
 <style scoped>
+.lugares {
+  width: 4.5rem;
+}
 .ambiente {
   max-width: 9rem;
 }

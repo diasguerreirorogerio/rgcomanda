@@ -161,6 +161,38 @@ async def reabrir_produtos(db: AsyncSession, loja: Loja) -> int:
     return len(produtos)
 
 
+async def aplicar_precos_agendados(
+    db: AsyncSession, loja: Loja, agora_utc: datetime | None = None
+) -> int:
+    """Worker: o preço marcado passa a valer no começo do dia escolhido."""
+    hoje = (agora_utc or datetime.now(UTC)).astimezone(ZoneInfo(loja.fuso)).date()
+    produtos = list(
+        await db.scalars(
+            select(Produto)
+            .where(Produto.loja_id == loja.id, Produto.preco_agendado_em <= hoje)
+            .with_for_update(skip_locked=True)
+        )
+    )
+    if not produtos:
+        return 0
+    for p in produtos:
+        antes, p.preco = p.preco, p.preco_agendado
+        p.preco_agendado = p.preco_agendado_em = None
+        if p.preco != antes:
+            registrar(
+                db,
+                loja.id,
+                "produto.preco",
+                ref_tabela="produto",
+                ref_id=p.id,
+                dados={"nome": p.nome, "de": str(antes), "para": str(p.preco), "agendado": True},
+            )
+    await db.commit()
+    await invalidar_cache(loja.id)
+    await publicar(loja.id, "cardapio.disponibilidade")
+    return len(produtos)
+
+
 # --- Pausa dos pedidos do cliente ------------------------------------------------------
 
 

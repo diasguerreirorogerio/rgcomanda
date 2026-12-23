@@ -265,6 +265,7 @@ async def listar_mesas(
             "tipo": p.tipo,
             "identificador": p.identificador,
             "ambiente": p.ambiente,
+            "lugares": p.lugares,
             "situacao": _situacao(por_ponto[p.id], p.id in proximas),
             "sessoes": por_ponto[p.id],
             "reserva": (

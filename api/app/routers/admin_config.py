@@ -101,6 +101,7 @@ class ConfigLoja(BaseModel):
     meta_dia: Dinheiro = Field(default=Decimal("0"), ge=Decimal("0"), le=Decimal("9999999"))
     mostrar_tempo_preparo: bool = False
     mostrar_mais_pedidos: bool = False
+    max_unidades_pedido: int = Field(default=0, ge=0, le=99)
     # Só o dono muda (a rota confere).
     desconto_max_gerente_pct: Dinheiro = Field(
         default=Decimal("100"), ge=Decimal("0"), le=Decimal("100")

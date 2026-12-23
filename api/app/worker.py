@@ -201,6 +201,11 @@ async def reabrir_produtos(ctx: dict[str, Any]) -> int:
     return await _por_loja("reabrir_produtos", lambda loja: True, operacao.reabrir_produtos)
 
 
+async def aplicar_precos(ctx: dict[str, Any]) -> int:
+    """Mudança de preço agendada entra no começo do dia da loja."""
+    return await _por_loja("aplicar_precos", lambda loja: True, operacao.aplicar_precos_agendados)
+
+
 async def startup(ctx: dict[str, Any]) -> None:
     configurar_logs(get_settings().log_level)
     log.info("worker_iniciado")
@@ -259,6 +264,7 @@ class WorkerSettings:
         conciliar_vales,
         expirar_vales,
         reabrir_produtos,
+        aplicar_precos,
     ]
     cron_jobs = [
         cron(heartbeat, second=0),
@@ -282,6 +288,8 @@ class WorkerSettings:
         cron(conciliar_vales, minute=set(range(0, 60, 2)), second=50),
         cron(expirar_vales, hour=7, minute=5, second=0),
         cron(reabrir_produtos, minute=set(range(0, 60, 5)), second=35),
+        # Aos segundos 5, para o preço novo valer logo depois da meia-noite.
+        cron(aplicar_precos, minute=set(range(0, 60, 5)), second=5),
     ]
     on_startup = startup
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)

@@ -8,6 +8,7 @@ import {
   ICONE_SITUACAO,
   ROTULO_SITUACAO,
   ordenarMesas,
+  mesasPara,
   semPedirHa,
   useSalao,
   valorEmAberto,
@@ -35,12 +36,17 @@ function escolherAmbiente(a: string): void {
   gravar(CHAVE_AMBIENTE, a)
 }
 
+/** Só faz sentido perguntar se a loja informou os lugares das mesas. */
+const temLugares = computed(() => salao.mesas.some((m) => m.lugares))
+const pessoas = ref<number | ''>('')
+
 const mesas = computed(() => {
   const lista = ordenarMesas(
     salao.mesas.filter((m) => m.tipo === 'mesa' && (!ambiente.value || m.ambiente === ambiente.value)),
   )
   if (filtro.value === 'ocupadas') return lista.filter((m) => m.sessoes.length > 0)
-  if (filtro.value === 'livres') return lista.filter((m) => !m.sessoes.length)
+  if (filtro.value === 'livres')
+    return pessoas.value ? mesasPara(lista, pessoas.value) : lista.filter((m) => !m.sessoes.length)
   return lista
 })
 const outros = computed(() => salao.mesas.filter((m) => m.tipo !== 'mesa'))
@@ -55,7 +61,7 @@ function destino(m: Mesa) {
 
 function detalhe(m: Mesa): string {
   const s = m.sessoes[0]
-  if (!s) return 'Toque para lançar'
+  if (!s) return m.lugares ? `${m.lugares} ${m.lugares === 1 ? 'lugar' : 'lugares'}` : 'Toque para lançar'
   const partes = [formatarReais(valorEmAberto(m))]
   if (s.pessoas) partes.push(`${s.pessoas} ${s.pessoas === 1 ? 'pessoa' : 'pessoas'}`)
   return partes.join(' · ')
@@ -90,6 +96,10 @@ function detalhe(m: Mesa): string {
         {{ a }}
       </button>
     </div>
+    <label v-if="filtro === 'livres' && temLugares" class="pessoas">
+      Para quantas pessoas?
+      <input v-model.number="pessoas" type="number" min="1" max="99" inputmode="numeric" name="pessoas" />
+    </label>
     <p v-if="salao.carregado && !mesas.length" class="vazio">Nenhuma mesa aqui.</p>
     <ul class="grade">
       <li v-for="m in mesas" :key="m.id">
@@ -148,6 +158,16 @@ function detalhe(m: Mesa): string {
 </template>
 
 <style scoped>
+.pessoas {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+}
+.pessoas input {
+  width: 5rem;
+  min-height: 44px;
+}
 .cabeca {
   display: flex;
   flex-wrap: wrap;

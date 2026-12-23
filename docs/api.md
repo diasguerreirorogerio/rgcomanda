@@ -1231,6 +1231,21 @@ MTE, exigido para quem é obrigado a ter controle eletrônico de ponto.
 - `GET /api/admin/relatorios` traz `descontos` e `caixas` (também em CSV) e
   `resumo.tempo_medio_chamado_min` (do chamado ao "Atendido").
 
+## Lugares da mesa, preço agendado, máximo por pedido e movimento por mesa
+
+- Ponto: `lugares` (1 a 99; `null` = não informado), também em
+  `GET /api/atendente/mesas` e na criação em lote.
+- Produto: `serve_pessoas` (1 a 50), mostrado no cardápio e no PDF.
+- Produto: `preco_agendado` e `preco_agendado_em` (`AAAA-MM-DD`), sempre juntos e de
+  amanhã em diante (422 `agenda_incompleta` ou `agenda_invalida`). O worker troca o
+  preço até 5 minutos depois da meia-noite da loja. `null` nos dois cancela. O
+  cardápio público não mostra o agendamento.
+- `PUT /api/admin/config` aceita `max_unidades_pedido` (0 a 99; 0 = sem limite). Vale
+  por produto vendido por unidade, no pedido pelo QR e online; o item volta com o
+  erro `acima_do_maximo`. A equipe não tem limite.
+- `GET /api/admin/relatorios` traz `mesas` (também em CSV): contas, total, média por
+  conta e tempo médio de cada mesa.
+
 ## Isolamento entre lojas
 
 1. **Aplicação:** rotas de loja usam a dependência `db_loja`, que pega o
