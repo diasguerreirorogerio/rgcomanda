@@ -617,6 +617,9 @@ async def juntar(
         destino.desconto += o.desconto
         if o.nome_cliente and not destino.nome_cliente:
             destino.nome_cliente = o.nome_cliente
+        if o.nota_interna:
+            notas = [n for n in (destino.nota_interna, o.nota_interna) if n]
+            destino.nota_interna = " / ".join(notas)[:200]
         if o.pessoas:
             destino.pessoas = min(99, (destino.pessoas or 0) + o.pessoas)
         if o.rodizio_id:

@@ -109,6 +109,13 @@ async function imprimir(): Promise<void> {
   imprimindo.value = false
 }
 
+function sangriaSugerida(): void {
+  painel.value = null
+  abrirPainel('sangria')
+  valorTexto.value = paraTexto(props.turno!.sangria_sugerida!)
+  motivo.value = 'Gaveta acima do limite'
+}
+
 const sinal = (v: string | null) => (v && Number(v) > 0 ? `+${formatarReais(v)}` : formatarReais(v ?? '0'))
 </script>
 
@@ -135,6 +142,10 @@ const sinal = (v: string | null) => (v && Number(v) > 0 ? `+${formatarReais(v)}`
         <button type="button" :aria-expanded="painel === 'fechar'" @click="abrirPainel('fechar')">Fechar caixa</button>
       </div>
     </template>
+    <p v-if="turno?.sangria_sugerida && painel === null" class="aviso-gaveta" role="status">
+      ⚠ Muito dinheiro na gaveta. Sugestão: retirar {{ formatarReais(turno.sangria_sugerida) }}.
+      <button type="button" @click="sangriaSugerida">Fazer sangria</button>
+    </p>
     <p v-if="erro" class="erro" role="alert">⚠ {{ erro }}</p>
 
     <form v-if="turno && (painel === 'sangria' || painel === 'suprimento')" class="painel" @submit.prevent="movimentar">
@@ -247,6 +258,14 @@ const sinal = (v: string | null) => (v && Number(v) > 0 ? `+${formatarReais(v)}`
 </template>
 
 <style scoped>
+.aviso-gaveta {
+  margin: 0.5rem 0 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--raio);
+  background: var(--cor-aviso-fundo);
+  color: var(--cor-aviso);
+  font-weight: 600;
+}
 .turno {
   border: 1px solid var(--cor-borda);
   border-radius: var(--raio);

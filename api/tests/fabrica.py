@@ -1,6 +1,8 @@
 """Helpers para criar dados de teste."""
 
 import uuid
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -95,3 +97,9 @@ async def criar_ponto(db: AsyncSession, loja: Loja, identificador: str = "Mesa 0
 
 def chave() -> dict[str, str]:
     return {"Idempotency-Key": uuid.uuid4().hex}
+
+
+def hoje_na_loja() -> date:
+    """O dia no fuso das lojas de teste. `date.today()` é o dia do servidor (UTC),
+    que já virou entre 21h e meia-noite em São Paulo."""
+    return datetime.now(ZoneInfo("America/Sao_Paulo")).date()

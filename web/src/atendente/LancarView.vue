@@ -8,6 +8,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { api, ErroApi } from '@/shared/api'
 import { formatarReais } from '@/shared/formato'
 import CarrinhoFolha from '@/cliente/CarrinhoFolha.vue'
+import PrecoProduto from '@/cliente/PrecoProduto.vue'
 import ProdutoFolha from '@/cliente/ProdutoFolha.vue'
 import { filtrarCardapio } from '@/cliente/busca'
 import { useCarrinho } from '@/cliente/carrinho'
@@ -186,7 +187,7 @@ onMounted(async () => {
           <button type="button" class="produto" :disabled="!podePedir(p)" @click="produtoAberto = p">
             <span>{{ p.nome }}</span>
             <span v-if="!p.disponivel" class="indisponivel">Indisponível</span>
-            <span class="preco">{{ formatarReais(p.preco) }}{{ p.unidade === 'kg' ? '/kg' : '' }}</span>
+            <span class="preco"><PrecoProduto :produto="p" /></span>
           </button>
         </li>
       </ul>

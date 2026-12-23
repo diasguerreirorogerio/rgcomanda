@@ -33,7 +33,13 @@ export interface Produto {
   restam?: string
   /** Botões de observação ("sem cebola"). */
   observacoes_rapidas?: string[]
+  /** Em promoção agora: o preço que vale e o nome da promoção. */
+  preco_promocional?: string
+  promocao?: string
 }
+
+/** O preço cobrado agora (o servidor confere no envio). */
+export const precoAtual = (p: Produto): string => p.preco_promocional ?? p.preco
 
 export interface Categoria {
   id: string
@@ -47,6 +53,7 @@ export interface Cardapio {
   loja: { nome: string; fuso: string }
   categorias: Categoria[]
   destaques: string[]
+  mais_pedidos?: string[]
 }
 
 export interface ItemPedido {

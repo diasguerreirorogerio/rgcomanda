@@ -4,7 +4,8 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { formatarReais } from '@/shared/formato'
 import { deCentavos, multiplicar, paraCentavos, paraMilesimos } from './centavos'
 import { alternar, escolhaUnica, problemaNoGrupo, regraDoGrupo } from './escolhas'
-import type { Produto } from './tipos'
+import PrecoProduto from './PrecoProduto.vue'
+import { precoAtual, type Produto } from './tipos'
 import { rotulos } from '@/shared/alergenos'
 
 const props = defineProps<{
@@ -84,7 +85,7 @@ const opcoesEscolhidas = computed(() =>
 
 const total = computed(() => {
   const unit =
-    paraCentavos(props.produto.preco) +
+    paraCentavos(precoAtual(props.produto)) +
     opcoesEscolhidas.value.reduce((s, o) => s + paraCentavos(o.preco_extra), 0)
   return deCentavos(multiplicar(unit, paraMilesimos(quantidadeTexto.value ?? '0')))
 })
@@ -144,7 +145,8 @@ function confirmar(): void {
           <li v-for="r in rotulos(produto.alergenos)" :key="r">{{ r }}</li>
         </ul>
         <p class="preco">
-          {{ formatarReais(produto.preco) }}<span v-if="produto.unidade === 'kg'"> / kg</span>
+          <PrecoProduto :produto="produto" />
+          <template v-if="produto.promocao"> · 🏷 {{ produto.promocao }}</template>
         </p>
 
         <p v-if="!produto.disponivel" class="aviso">Esgotado no momento.</p>
@@ -242,7 +244,7 @@ function confirmar(): void {
               <button type="button" @click="emit('abrir', s)">
                 <img v-if="s.foto_thumb_url" :src="s.foto_thumb_url" alt="" />
                 <span>{{ s.nome }}</span>
-                <strong>{{ formatarReais(s.preco) }}</strong>
+                <strong><PrecoProduto :produto="s" /></strong>
               </button>
             </li>
           </ul>

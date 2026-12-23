@@ -1,6 +1,6 @@
 """Validade e lotes no estoque: o primeiro que vence sai primeiro."""
 
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 from httpx import AsyncClient
@@ -8,7 +8,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import LoteInsumo
-from tests.fabrica import chave, criar_categoria, criar_ponto, criar_produto, dono_logado
+from tests.fabrica import (
+    chave,
+    criar_categoria,
+    criar_ponto,
+    criar_produto,
+    dono_logado,
+    hoje_na_loja,
+)
 
 
 async def _cenario(client: AsyncClient, db: AsyncSession):  # type: ignore[no-untyped-def]
@@ -26,7 +33,7 @@ async def _entrada(client, h, insumo, qtd, dias, lote=None):  # type: ignore[no-
         json={
             "tipo": "entrada",
             "quantidade": qtd,
-            "validade": (date.today() + timedelta(days=dias)).isoformat(),
+            "validade": (hoje_na_loja() + timedelta(days=dias)).isoformat(),
             "lote": lote,
         },
         headers=h,

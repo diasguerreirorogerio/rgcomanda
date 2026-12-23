@@ -105,6 +105,21 @@ describe('painel da cozinha', () => {
     expect(colunas[2].text()).not.toContain('Entregue')
   })
 
+  it('risca o item feito e aumenta a letra, guardando no aparelho', async () => {
+    const w = await montar()
+    const item = w.get('.item')
+    await item.trigger('click')
+    expect(item.attributes('aria-pressed')).toBe('true')
+    expect(item.text()).toContain('✓')
+    expect(chamadas.some((c) => c.init.method === 'PATCH')).toBe(false)
+    await w.findAll('button').find((b) => b.text() === 'Letra maior')!.trigger('click')
+    const outra = await montar()
+    expect(outra.get('.item').classes()).toContain('feito')
+    expect(outra.get('.colunas').classes()).toContain('grande')
+    await outra.get('.item').trigger('click')
+    expect(outra.get('.item').classes()).not.toContain('feito')
+  })
+
   it('toque avança o status', async () => {
     const w = await montar()
     await w.get('.coluna .avancar').trigger('click')

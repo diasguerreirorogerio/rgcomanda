@@ -181,12 +181,17 @@ async def expirar_sessoes_inativas(db: AsyncSession, loja: Loja, agora: datetime
             Sessao.loja_id == loja.id,
             Sessao.status.in_(("fechada", "cancelada")),
             Sessao.fechada_em < agora - timedelta(days=DIAS_RETENCAO_NOME),
-            or_(Sessao.nome_cliente.is_not(None), Sessao.entrega.has_key("nome")),
+            or_(
+                Sessao.nome_cliente.is_not(None),
+                Sessao.nota_interna.is_not(None),
+                Sessao.entrega.has_key("nome"),
+            ),
         )
         # Pedido online: some nome, telefone e endereço; fica só a modalidade e o
         # bairro (relatórios).
         .values(
             nome_cliente=None,
+            nota_interna=None,
             entrega=case(
                 (
                     Sessao.entrega.is_not(None),

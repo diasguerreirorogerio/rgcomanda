@@ -1,18 +1,24 @@
 <script setup lang="ts">
 /** Mapa de mesas: situação, valor e o que pede ação. Toque abre a conta ou lança pedido. */
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { gravar, ler } from '@/shared/armazenamento'
 import { formatarHora, formatarReais } from '@/shared/formato'
+import { textoTempo } from '@/painel/painel'
 import {
   ICONE_SITUACAO,
   ROTULO_SITUACAO,
   ordenarMesas,
+  semPedirHa,
   useSalao,
   valorEmAberto,
   type Mesa,
 } from './salao'
 
 const salao = useSalao()
+const agora = ref(Date.now())
+let relogio: ReturnType<typeof setInterval> | undefined
+onMounted(() => (relogio = setInterval(() => (agora.value = Date.now()), 30_000)))
+onBeforeUnmount(() => clearInterval(relogio))
 const filtro = ref<'todas' | 'ocupadas' | 'livres'>('todas')
 
 const CHAVE_AMBIENTE = 'rgc:atendente:ambiente'
@@ -101,6 +107,10 @@ function detalhe(m: Mesa): string {
             {{ m.sessoes[0].prontos }} pronto{{ m.sessoes[0].prontos > 1 ? 's' : '' }}
           </span>
           <span v-if="m.sessoes[0]?.parada" class="marca">Parada há horas</span>
+          <span v-if="semPedirHa(m.sessoes[0], agora) !== null" class="marca">
+            ⏳ Sem pedir há {{ textoTempo(semPedirHa(m.sessoes[0], agora)!) }}
+          </span>
+          <span v-if="m.sessoes[0]?.nota_interna" class="marca">📌 {{ m.sessoes[0].nota_interna }}</span>
           <span v-if="m.sessoes[0]?.garcom" class="marca">👤 {{ m.sessoes[0].garcom.nome }}</span>
           <span v-if="m.reserva" class="marca">
             📅 {{ m.reserva.nome }} · {{ formatarHora(m.reserva.inicio) }} · {{ m.reserva.pessoas }}p

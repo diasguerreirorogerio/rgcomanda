@@ -79,6 +79,10 @@ async def _turno_saida(db: AsyncSession, turno: CaixaTurno) -> dict[str, Any]:
         resumo = turno.resumo
     else:
         resumo = await svc.resumo_turno(db, turno)
+    sugerida = None
+    if turno.status == "aberto":
+        loja = await db.scalar(select(Loja).where(Loja.id == turno.loja_id))
+        sugerida = svc.sangria_sugerida(loja, turno, Decimal(resumo["dinheiro_esperado"]))
     return {
         "id": str(turno.id),
         "status": turno.status,
@@ -90,6 +94,8 @@ async def _turno_saida(db: AsyncSession, turno: CaixaTurno) -> dict[str, Any]:
         "valor_contado": str(turno.valor_contado) if turno.valor_contado is not None else None,
         "diferenca": str(turno.diferenca) if turno.diferenca is not None else None,
         "resumo": resumo,
+        # Gaveta acima do limite da loja: quanto retirar para voltar ao fundo.
+        "sangria_sugerida": str(sugerida) if sugerida is not None else None,
         "movimentos": [
             {
                 "id": str(m.id),
@@ -279,6 +285,7 @@ async def _conta(db: AsyncSession, sessao: Sessao) -> dict[str, Any]:
         pix_modo=pix.config_pix(loja)["modo"] if pix.pix_ativo(loja) else None,
         fidelidade_ativa=fidelidade.ativa(loja),
         pessoas=sessao.pessoas,
+        nota_interna=sessao.nota_interna,
         aberta_em=sessao.aberta_em.isoformat(),
         fechada_em=sessao.fechada_em.isoformat() if sessao.fechada_em else None,
         fechada_por=nomes.get(sessao.fechada_por),

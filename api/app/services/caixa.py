@@ -116,6 +116,16 @@ async def abrir_turno(
     return turno
 
 
+def sangria_sugerida(loja: Loja, turno: CaixaTurno, esperado: Decimal) -> Decimal | None:
+    """Quanto tirar da gaveta quando ela passa do limite da loja: o que excede o
+    fundo de troco. Sem limite, ou abaixo dele, não sugere nada."""
+    limite = Decimal(str(config_da_loja(loja).get("limite_gaveta") or "0"))
+    if limite <= 0 or esperado <= limite:
+        return None
+    sobra = esperado - turno.valor_abertura
+    return arredondar(sobra) if sobra > 0 else None
+
+
 async def movimentar(
     db: AsyncSession,
     *,

@@ -20,6 +20,7 @@ import AvaliacaoCartao from './AvaliacaoCartao.vue'
 import FidelidadeCartao from './FidelidadeCartao.vue'
 import { corDoTexto } from './escolhas'
 import { itensParaRepetir } from './repetir'
+import PrecoProduto from './PrecoProduto.vue'
 import ProdutoFolha from './ProdutoFolha.vue'
 import { filtrarCardapio } from './busca'
 import { FILTROS, aplicarFiltros, rotulos, temAlergenos, type Filtro } from '@/shared/alergenos'
@@ -119,6 +120,10 @@ const categoriaDoProduto = computed(() => {
 
 const destaques = computed(() =>
   (cardapio.value?.destaques ?? []).map((id) => porId.value.get(id)).filter((p): p is Produto => !!p),
+)
+
+const maisPedidos = computed(() =>
+  (cardapio.value?.mais_pedidos ?? []).map((id) => porId.value.get(id)).filter((p): p is Produto => !!p),
 )
 
 const categoriasVisiveis = computed(() =>
@@ -811,7 +816,24 @@ onBeforeUnmount(() => {
               <button type="button" class="cartao-destaque" @click="produtoAberto = p">
                 <img v-if="p.foto_thumb_url" :src="p.foto_thumb_url" :alt="p.nome" loading="lazy" />
                 <span>{{ p.nome }}</span>
-                <strong>{{ formatarReais(p.preco) }}</strong>
+                <strong><PrecoProduto :produto="p" /></strong>
+              </button>
+            </li>
+          </ul>
+        </section>
+
+        <section
+          v-if="!busca && !filtros.length && maisPedidos.length"
+          class="destaques"
+          aria-labelledby="t-mais-pedidos"
+        >
+          <h2 id="t-mais-pedidos">Mais pedidos</h2>
+          <ul>
+            <li v-for="p in maisPedidos" :key="p.id">
+              <button type="button" class="cartao-destaque" @click="produtoAberto = p">
+                <img v-if="p.foto_thumb_url" :src="p.foto_thumb_url" :alt="p.nome" loading="lazy" />
+                <span>{{ p.nome }}</span>
+                <strong><PrecoProduto :produto="p" /></strong>
               </button>
             </li>
           </ul>
@@ -850,7 +872,8 @@ onBeforeUnmount(() => {
                     {{ rotulos(p.alergenos).join(' · ') }}
                   </span>
                   <span class="preco">
-                    {{ formatarReais(p.preco) }}<span v-if="p.unidade === 'kg'"> / kg</span>
+                    <PrecoProduto :produto="p" />
+                    <em v-if="p.promocao" class="promocao">🏷 {{ p.promocao }}</em>
                     <em v-if="!p.disponivel" class="selo">Esgotado</em>
                     <em v-else-if="p.restam && Number(p.restam) <= 10" class="selo">
                       Restam {{ p.restam.replace('.', ',') }}
@@ -1149,6 +1172,12 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.promocao {
+  margin-left: 0.5rem;
+  font-size: 0.875rem;
+  font-style: normal;
+  font-weight: 600;
+}
 .encerrada {
   text-align: center;
   padding: 3rem 1rem;

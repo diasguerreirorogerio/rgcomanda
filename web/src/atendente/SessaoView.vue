@@ -42,6 +42,7 @@ const painel = ref<'transferir' | 'juntar' | 'mover' | 'dados' | 'rodizio' | nul
 const juntarSel = ref<string[]>([])
 const pessoas = ref<number | null>(null)
 const nome = ref('')
+const nota = ref('')
 interface RodizioOpcao {
   id: string
   nome: string
@@ -154,6 +155,7 @@ async function carregarGarcons(): Promise<void> {
 function abrirDados(): void {
   pessoas.value = sessao.value?.pessoas ?? null
   nome.value = sessao.value?.nome_cliente ?? ''
+  nota.value = sessao.value?.nota_interna ?? ''
   painel.value = painel.value === 'dados' ? null : 'dados'
 }
 
@@ -161,7 +163,7 @@ async function salvarDados(): Promise<void> {
   const ok = await fazer(() =>
     api<SessaoDetalhe>(`/atendente/sessoes/${props.id}`, {
       method: 'PATCH',
-      json: { pessoas: pessoas.value || null, nome_cliente: nome.value },
+      json: { pessoas: pessoas.value || null, nome_cliente: nome.value, nota_interna: nota.value },
     }),
   )
   if (ok) painel.value = null
@@ -249,6 +251,7 @@ const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${N
           <template v-if="sessao.pessoas"> · {{ sessao.pessoas }} pessoas</template>
           <template v-if="sessao.nome_cliente"> · {{ sessao.nome_cliente }}</template>
         </p>
+        <p v-if="sessao.nota_interna" class="nota-interna">📌 {{ sessao.nota_interna }}</p>
         <p v-if="sessao.ponto.tipo === 'mesa' || sessao.garcom" class="garcom">
           👤 {{ sessao.garcom ? `Garçom: ${sessao.garcom.nome}` : 'Sem garçom' }}
           <template v-if="ativa">
@@ -388,7 +391,7 @@ const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${N
     </dl>
 
     <div v-if="ativa" class="acoes">
-      <button type="button" :aria-expanded="painel === 'dados'" @click="abrirDados">Pessoas e nome</button>
+      <button type="button" :aria-expanded="painel === 'dados'" @click="abrirDados">Pessoas, nome e recado</button>
       <button
         v-if="sessao.ponto.tipo === 'mesa'"
         type="button"
@@ -424,6 +427,10 @@ const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${N
     <form v-if="painel === 'dados'" class="painel" @submit.prevent="salvarDados">
       <label>Pessoas <input v-model.number="pessoas" type="number" min="1" max="99" inputmode="numeric" /></label>
       <label>Nome <input v-model="nome" maxlength="60" autocomplete="off" /></label>
+      <label>
+        Recado para a equipe (o cliente não vê)
+        <input v-model="nota" name="nota-interna" maxlength="200" autocomplete="off" />
+      </label>
       <button type="submit" class="primario" :disabled="ocupado">Salvar</button>
     </form>
 
@@ -507,6 +514,10 @@ const qtd = (i: ItemPedido) => (i.unidade === 'kg' ? `${i.quantidade} kg` : `${N
 </template>
 
 <style scoped>
+.nota-interna {
+  margin: 0.25rem 0;
+  font-weight: 600;
+}
 .garcom {
   display: flex;
   flex-wrap: wrap;

@@ -1,7 +1,7 @@
 """Consulta pelo Telegram: só leitura, só para os chats autorizados."""
 
 import json
-from datetime import date, timedelta
+from datetime import timedelta
 
 import httpx
 from httpx import AsyncClient
@@ -11,6 +11,7 @@ from app.models import Loja
 from app.services import telegram
 from app.services.mensageria.telegram import TelegramApi, fake_mensagem, fake_respostas
 from app.worker import responder_telegram
+from tests.fabrica import hoje_na_loja
 from tests.util_melhorias import abrir_turno, cenario, pagar_e_fechar, pedir
 
 DONO = 555001
@@ -77,7 +78,7 @@ async def test_aviso_diario_de_validade(db: AsyncSession, client: AsyncClient) -
         json={
             "tipo": "entrada",
             "quantidade": "6",
-            "validade": (date.today() + timedelta(days=1)).isoformat(),
+            "validade": (hoje_na_loja() + timedelta(days=1)).isoformat(),
             "lote": "A1",
         },
         headers=h,
