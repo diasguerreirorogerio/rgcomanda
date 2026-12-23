@@ -37,6 +37,7 @@ interface Relatorios {
   cancelamentos: Linha[]
   cortesias?: Linha[]
   descontos?: Linha[]
+  mesas?: Linha[]
   caixas?: Linha[]
   abc?: LinhaAbc[]
   garcons?: { garcom_id: string | null; garcom: string; contas: number; consumo: string; taxa_servico: string }[]
@@ -308,6 +309,23 @@ onMounted(carregar)
         </tbody>
       </table>
       <p v-else class="vazio">Nenhuma cortesia no período.</p>
+    </section>
+
+    <section class="bloco mesas">
+      <header><h3>Movimento por mesa</h3><button type="button" @click="csv('mesas')">CSV</button></header>
+      <table v-if="dados.mesas?.length">
+        <thead><tr><th>Mesa</th><th>Ambiente</th><th class="num">Contas</th><th class="num">Tempo médio</th><th class="num">Média por conta</th><th class="num">Total</th></tr></thead>
+        <tbody>
+          <tr v-for="(m, i) in dados.mesas" :key="i">
+            <td>{{ m.mesa }}</td><td>{{ m.ambiente }}</td>
+            <td class="num">{{ m.contas }}</td>
+            <td class="num">{{ m.tempo_medio_min }} min</td>
+            <td class="num">{{ formatarReais(String(m.ticket_medio)) }}</td>
+            <td class="num">{{ formatarReais(String(m.total)) }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-else class="vazio">Nenhuma conta de mesa fechada no período.</p>
     </section>
 
     <section class="bloco descontos">

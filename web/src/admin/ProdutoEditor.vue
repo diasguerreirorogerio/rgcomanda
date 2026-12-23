@@ -41,6 +41,9 @@ const form = reactive({
   alergenos: [] as string[],
   validade_horas: '' as number | '',
   limite_dia: '' as number | '',
+  serve_pessoas: '' as number | '',
+  preco_agendado: '',
+  preco_agendado_em: '',
   observacoes: '',
 })
 const gruposEscolhidos = ref<string[]>([])
@@ -72,6 +75,9 @@ function preencher(p: ProdutoDetalhe) {
     alergenos: [...(p.alergenos ?? [])],
     validade_horas: p.validade_horas ?? '',
     limite_dia: p.limite_dia ?? '',
+    serve_pessoas: p.serve_pessoas ?? '',
+    preco_agendado: p.preco_agendado ? paraTexto(p.preco_agendado) : '',
+    preco_agendado_em: p.preco_agendado_em ?? '',
     observacoes: (p.observacoes_rapidas ?? []).join(', '),
   })
   gruposEscolhidos.value = [...p.grupo_ids]
@@ -98,6 +104,15 @@ async function salvar() {
     erro.value = 'Preço inválido. Use, por exemplo, 12,50.'
     return
   }
+  const agendado = form.preco_agendado.trim() ? paraDecimal(form.preco_agendado) : null
+  if (form.preco_agendado.trim() && agendado === null) {
+    erro.value = 'Novo preço inválido. Use, por exemplo, 12,50.'
+    return
+  }
+  if ((agendado === null) !== !form.preco_agendado_em) {
+    erro.value = 'Para agendar, informe o novo preço e a data.'
+    return
+  }
   salvando.value = true
   try {
     const { observacoes, ...campos } = form
@@ -108,6 +123,9 @@ async function salvar() {
       codigo: form.codigo.trim() || null,
       validade_horas: form.validade_horas || null,
       limite_dia: form.limite_dia || null,
+      serve_pessoas: form.serve_pessoas || null,
+      preco_agendado: agendado,
+      preco_agendado_em: form.preco_agendado_em || null,
       observacoes_rapidas: observacoes.split(',').map((o) => o.trim()).filter(Boolean),
     }
     let p = produto.value
@@ -261,6 +279,24 @@ async function excluir() {
           Limite por dia (vazio: sem limite)
           <input v-model.number="form.limite_dia" type="number" min="1" max="99999" name="limite" placeholder="Ex.: 30" />
         </label>
+        <label>
+          Serve quantas pessoas (vazio: não mostra)
+          <input v-model.number="form.serve_pessoas" type="number" min="1" max="50" name="serve" placeholder="Ex.: 2" />
+        </label>
+        <fieldset>
+          <legend>Mudança de preço agendada (opcional)</legend>
+          <div class="linha">
+            <label>
+              Novo preço (R$)
+              <input v-model="form.preco_agendado" inputmode="decimal" name="preco-agendado" placeholder="0,00" />
+            </label>
+            <label>
+              Começa em
+              <input v-model="form.preco_agendado_em" type="date" name="preco-agendado-em" />
+            </label>
+          </div>
+          <small>O preço muda sozinho no começo do dia. Apague os dois campos para cancelar.</small>
+        </fieldset>
         <label>
           Observações rápidas, separadas por vírgula (até 8)
           <input v-model="form.observacoes" name="observacoes" maxlength="400" placeholder="Ex.: sem cebola, bem passado" />

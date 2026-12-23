@@ -36,9 +36,18 @@ export interface Mesa {
   identificador: string
   /** Parte da casa ("Varanda"); vazio = sem ambiente. */
   ambiente?: string | null
+  /** Quantas pessoas cabem; vazio = não informado. */
+  lugares?: number | null
   situacao: Situacao
   sessoes: SessaoResumo[]
   reserva?: { id: string; nome: string; pessoas: number; inicio: string; status: string } | null
+}
+
+/** Livres onde cabem `n` pessoas, da menor para a maior (sem gastar mesa grande à toa). */
+export function mesasPara(mesas: Mesa[], n: number): Mesa[] {
+  return mesas
+    .filter((m) => !m.sessoes.length && (m.lugares ?? 0) >= n)
+    .sort((a, b) => a.lugares! - b.lugares!)
 }
 
 export interface PontoRef {

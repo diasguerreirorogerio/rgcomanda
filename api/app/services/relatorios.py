@@ -350,6 +350,48 @@ async def caixas(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]
     ]
 
 
+async def mesas(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]:
+    """Movimento de cada mesa nas contas fechadas do período."""
+    total = func.sum(Sessao.total)
+    linhas = await db.execute(
+        select(
+            PontoAtendimento.identificador,
+            PontoAtendimento.ambiente,
+            PontoAtendimento.lugares,
+            func.count(),
+            total,
+            func.avg(extract("epoch", Sessao.fechada_em - Sessao.aberta_em)),
+        )
+        .join(
+            PontoAtendimento,
+            and_(
+                PontoAtendimento.loja_id == Sessao.loja_id, PontoAtendimento.id == Sessao.ponto_id
+            ),
+        )
+        .where(
+            Sessao.loja_id == loja_id,
+            Sessao.status == "fechada",
+            Sessao.fechada_em >= p.inicio,
+            Sessao.fechada_em < p.fim,
+            PontoAtendimento.tipo == "mesa",
+        )
+        .group_by(PontoAtendimento.id)
+        .order_by(total.desc(), PontoAtendimento.identificador)
+    )
+    return [
+        {
+            "mesa": nome,
+            "ambiente": ambiente or "",
+            "lugares": lugares or "",
+            "contas": n,
+            "total": _dinheiro(soma),
+            "ticket_medio": _dinheiro(Decimal(soma) / n),
+            "tempo_medio_min": round(float(tempo) / 60),
+        }
+        for nome, ambiente, lugares, n, soma, tempo in linhas
+    ]
+
+
 async def descontos(db: AsyncSession, loja_id: uuid.UUID, p: Periodo) -> list[dict]:
     """Descontos dados à mão nas contas fechadas no período (cupom e cashback
     ficam de fora). Motivo e autor são os da última mudança."""
@@ -659,6 +701,10 @@ RELATORIOS = {
     "cortesias": (
         cortesias,
         ["quando", "pedido", "item", "quantidade", "valor", "motivo", "por"],
+    ),
+    "mesas": (
+        mesas,
+        ["mesa", "ambiente", "lugares", "contas", "total", "ticket_medio", "tempo_medio_min"],
     ),
     "descontos": (descontos, ["quando", "conta", "valor", "motivo", "por"]),
     "caixas": (

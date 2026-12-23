@@ -267,6 +267,36 @@ async def _validar_itens(
     return validados
 
 
+def _conferir_maximo(loja: Loja, itens: list[_ItemValidado]) -> None:
+    """Máximo de unidades do mesmo produto num pedido do cliente: evita engano e
+    trote. A equipe não tem limite. Produto por quilo fica de fora."""
+    maximo = int(config_da_loja(loja).get("max_unidades_pedido") or 0)
+    if not maximo:
+        return
+    somas: dict[uuid.UUID, Decimal] = defaultdict(lambda: Decimal("0"))
+    for i in itens:
+        if i.produto.unidade == "un":
+            somas[i.produto.id] += i.quantidade
+    erros = [
+        {
+            "indice": n,
+            "produto_id": str(i.produto.id),
+            "erro": "acima_do_maximo",
+            "mensagem": f"{i.produto.nome}: até {maximo} por pedido. "
+            "Para pedir mais, fale com a loja.",
+        }
+        for n, i in enumerate(itens)
+        if somas[i.produto.id] > maximo
+    ]
+    if erros:
+        raise ErroApi(
+            "itens_invalidos",
+            "Alguns itens do pedido precisam de ajuste.",
+            409,
+            {"itens": erros},
+        )
+
+
 def _linhas_estoque(itens: list[_ItemValidado], novos: list[PedidoItem]) -> list[estoque.Linha]:
     """Uma linha por item e, no combo, uma por parte (com a quantidade multiplicada)."""
     linhas = []
@@ -465,6 +495,8 @@ async def criar_pedido(
     # Item com horário (ex.: café da manhã): vale a hora marcada, não a de agora.
     servir_em = marcado if ponto.tipo == "online" and marcado else agora_utc
     itens = await _validar_itens(db, loja, entrada, agora_utc, servir_em)
+    if origem in ("qr", "online"):
+        _conferir_maximo(loja, itens)
     entrega, taxa_entrega = None, None
     if ponto.tipo == "online" and origem == "online":
         entrega, taxa_entrega = validar_entrega(

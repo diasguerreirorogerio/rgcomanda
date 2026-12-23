@@ -31,12 +31,17 @@ export interface Produto {
   alergenos?: string[]
   /** Quantidade limitada por dia: quanto ainda dá para pedir hoje. */
   restam?: string
+  serve_pessoas?: number | null
   /** Botões de observação ("sem cebola"). */
   observacoes_rapidas?: string[]
   /** Em promoção agora: o preço que vale e o nome da promoção. */
   preco_promocional?: string
   promocao?: string
 }
+
+/** "Serve 2 pessoas", ou vazio. */
+export const textoServe = (p: Produto): string =>
+  p.serve_pessoas ? `Serve ${p.serve_pessoas} ${p.serve_pessoas === 1 ? 'pessoa' : 'pessoas'}` : ''
 
 /** O preço cobrado agora (o servidor confere no envio). */
 export const precoAtual = (p: Produto): string => p.preco_promocional ?? p.preco

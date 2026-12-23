@@ -113,6 +113,7 @@ async def criar_lote(
             identificador=n,
             qr_token=gerar_qr_token(),
             ambiente=dados.ambiente,
+            lugares=dados.lugares,
         )
         for n in novos
     ]
@@ -130,7 +131,7 @@ async def atualizar(
 ) -> PontoSaida:
     p = await _obter(db, ponto_id, ator.loja_id)
     for campo, valor in dados.model_dump(exclude_unset=True).items():
-        if valor is not None or campo == "ambiente":
+        if valor is not None or campo in ("ambiente", "lugares"):
             setattr(p, campo, valor)
     try:
         await db.commit()

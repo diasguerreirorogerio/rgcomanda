@@ -1,6 +1,6 @@
 import re
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -166,6 +166,9 @@ class ProdutoCriar(BaseModel):
     alergenos: list[Alergeno] = Field(default_factory=list, max_length=20)
     validade_horas: int | None = Field(default=None, ge=1, le=24 * 90)
     limite_dia: int | None = Field(default=None, ge=1, le=99999)
+    serve_pessoas: int | None = Field(default=None, ge=1, le=50)
+    preco_agendado: Dinheiro | None = None
+    preco_agendado_em: date | None = None
     observacoes_rapidas: list[str] = Field(default_factory=list, max_length=8)
 
     _limpar = field_validator("descricao", "codigo")(_limpar)
@@ -187,6 +190,9 @@ class ProdutoAtualizar(BaseModel):
     alergenos: list[Alergeno] | None = Field(default=None, max_length=20)
     validade_horas: int | None = Field(default=None, ge=1, le=24 * 90)
     limite_dia: int | None = Field(default=None, ge=1, le=99999)
+    serve_pessoas: int | None = Field(default=None, ge=1, le=50)
+    preco_agendado: Dinheiro | None = None
+    preco_agendado_em: date | None = None
     observacoes_rapidas: list[str] | None = Field(default=None, max_length=8)
 
     _limpar = field_validator("descricao", "codigo")(_limpar)
@@ -212,6 +218,9 @@ class ProdutoSaida(_Base):
     alergenos: list[str] = []
     validade_horas: int | None = None
     limite_dia: int | None = None
+    serve_pessoas: int | None = None
+    preco_agendado: Decimal | None = None
+    preco_agendado_em: date | None = None
     observacoes_rapidas: list[str] = []
     # Esgotado só por hoje: quando volta sozinho.
     volta_em: datetime | None = None

@@ -5,7 +5,7 @@ import { formatarReais } from '@/shared/formato'
 import { deCentavos, multiplicar, paraCentavos, paraMilesimos } from './centavos'
 import { alternar, escolhaUnica, problemaNoGrupo, regraDoGrupo } from './escolhas'
 import PrecoProduto from './PrecoProduto.vue'
-import { precoAtual, type Produto } from './tipos'
+import { precoAtual, textoServe, type Produto } from './tipos'
 import { rotulos } from '@/shared/alergenos'
 
 const props = defineProps<{
@@ -141,6 +141,7 @@ function confirmar(): void {
       <div class="corpo">
         <h2>{{ produto.nome }}</h2>
         <p v-if="produto.descricao" class="descricao">{{ produto.descricao }}</p>
+        <p v-if="textoServe(produto)" class="descricao">👥 {{ textoServe(produto) }}</p>
         <ul v-if="produto.alergenos?.length" class="alergenos" aria-label="Alérgenos e restrições">
           <li v-for="r in rotulos(produto.alergenos)" :key="r">{{ r }}</li>
         </ul>

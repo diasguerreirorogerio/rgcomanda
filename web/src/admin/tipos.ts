@@ -41,6 +41,10 @@ export interface Produto {
   alergenos?: string[]
   validade_horas?: number | null
   limite_dia?: number | null
+  serve_pessoas?: number | null
+  preco_agendado?: string | null
+  /** Dia (AAAA-MM-DD) em que o preço agendado começa. */
+  preco_agendado_em?: string | null
   observacoes_rapidas?: string[]
   /** Esgotado só por hoje: volta sozinho nesta hora. */
   volta_em?: string | null

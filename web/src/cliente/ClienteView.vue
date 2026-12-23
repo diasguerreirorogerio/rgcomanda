@@ -27,6 +27,7 @@ import ProdutoFolha from './ProdutoFolha.vue'
 import { filtrarCardapio } from './busca'
 import { FILTROS, aplicarFiltros, rotulos, temAlergenos, type Filtro } from '@/shared/alergenos'
 import { checkoutSeguro, idiomaInicial, NOME_IDIOMA, type CartaoInfo } from './cartao'
+import { textoServe } from './tipos'
 import type {
   Cardapio,
   Categoria,
@@ -884,6 +885,7 @@ onBeforeUnmount(() => {
                 <span class="texto">
                   <strong>{{ p.nome }}</strong>
                   <span v-if="p.descricao" class="desc">{{ p.descricao }}</span>
+                  <span v-if="textoServe(p)" class="desc">👥 {{ textoServe(p) }}</span>
                   <span v-if="p.alergenos?.length" class="alergenos">
                     {{ rotulos(p.alergenos).join(' · ') }}
                   </span>

@@ -169,6 +169,8 @@ def detalhes(tipo: str, dados: dict[str, Any]) -> str:
         partes.append(f"{rotulo} {texto}".strip())
     if dados.get("minutos"):
         partes.append(f"por {dados['minutos']} min")
+    if dados.get("agendado") is True:
+        partes.append("mudança agendada")
     if dados.get("so_hoje"):
         partes.append("só hoje")
     return " · ".join(partes)

@@ -43,6 +43,7 @@ interface Config {
   meta_dia?: string
   mostrar_tempo_preparo?: boolean
   mostrar_mais_pedidos?: boolean
+  max_unidades_pedido?: number
   limite_gaveta?: string
   desconto_max_gerente_pct?: string
   google_avaliacao_url?: string
@@ -379,6 +380,11 @@ onMounted(carregar)
     <label class="marca">
       <input v-model="cfg.mostrar_mais_pedidos" type="checkbox" name="mais-pedidos" />
       Mostrar "Mais pedidos" no cardápio (calculado pelos pedidos dos últimos 30 dias)
+    </label>
+    <label>
+      Máximo de unidades do mesmo produto por pedido do cliente
+      <input v-model.number="cfg.max_unidades_pedido" type="number" min="0" max="99" name="max-unidades" />
+      <small>0 = sem limite. Evita engano e trote. A equipe não tem limite.</small>
     </label>
     <label>
       Mensagem de boas-vindas no cardápio
