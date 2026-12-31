@@ -12,6 +12,7 @@ import { useTempoReal } from '@/shared/tempoReal'
 import ContaCaixa from './ContaCaixa.vue'
 import ContasFechadas from './ContasFechadas.vue'
 import EntregasCaixa from './EntregasCaixa.vue'
+import FiadoCaixa from './FiadoCaixa.vue'
 import OutrosCaixas from './OutrosCaixas.vue'
 import TurnoCaixa from './TurnoCaixa.vue'
 import type { Conta, ContaResumo, Turno } from './caixa'
@@ -102,6 +103,7 @@ onBeforeUnmount(() => recarga && clearTimeout(recarga))
     <OutrosCaixas :turnos="outros" :pode-fechar="podeFecharOutros" @mudou="carregar" />
     <p v-if="erro" class="erro" role="alert">⚠ {{ erro }}</p>
     <EntregasCaixa />
+    <FiadoCaixa :turno-aberto="!!turno" @recebido="carregar" />
 
     <div class="caixa">
       <aside aria-labelledby="t-contas">

@@ -70,6 +70,7 @@ TPAG = {
     "ifood": "99",
     "app_delivery": "99",
     "vale_presente": "05",  # crédito loja
+    "fiado": "05",
     "outro": "99",
 }
 

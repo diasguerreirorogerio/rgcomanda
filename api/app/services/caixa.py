@@ -46,6 +46,7 @@ NOME_METODO = {
     "outro": "Outro",
     "ifood": "iFood (pago no app)",
     "vale_presente": "Vale-presente",
+    "fiado": "Fiado (a receber)",
     "app_delivery": "App de delivery (pago no app)",
 }
 
@@ -213,7 +214,12 @@ async def resumo_turno(db: AsyncSession, turno: CaixaTurno) -> dict:
     devolvido = arredondar(Decimal(movs.get("estorno", 0)))
     # `valor` do pagamento em dinheiro já é o líquido (recebido − troco).
     esperado = arredondar(turno.valor_abertura + dinheiro + suprimentos - sangrias - devolvido)
-    total = sum((Decimal(str(m["total"])) for m in por_metodo.values()), ZERO)
+    # Fiado quita a conta, mas ainda não é dinheiro recebido.
+    total = sum(
+        (Decimal(str(m["total"])) for m in por_metodo.values() if m["metodo"] != "fiado"), ZERO
+    )
+    from app.services.fiado import recebido_no_turno
+
     return {
         "valor_abertura": str(turno.valor_abertura),
         "por_metodo": sorted(por_metodo.values(), key=lambda m: str(m["metodo"])),
@@ -223,6 +229,7 @@ async def resumo_turno(db: AsyncSession, turno: CaixaTurno) -> dict:
         "estornos_dinheiro": str(devolvido),
         "dinheiro_esperado": str(esperado),
         "estornados": estornados or 0,
+        "fiado_recebido": await recebido_no_turno(db, turno),
     }
 
 
@@ -681,6 +688,10 @@ async def estornar_pagamento(
         from app.services import vales
 
         await vales.devolver(db, loja, pag, usuario_id)
+    if pag.metodo == "fiado":
+        from app.services import fiado
+
+        await fiado.desfazer_compra(db, loja, pag, usuario_id)
     if gaveta is not None:
         db.add(
             MovimentoCaixa(

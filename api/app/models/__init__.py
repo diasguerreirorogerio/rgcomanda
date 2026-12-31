@@ -28,6 +28,7 @@ from app.models.extras import (
     RepasseRecebido,
     Rodizio,
 )
+from app.models.fiado import ClienteFiado, MovimentoFiado
 from app.models.fidelidade import ClienteFidelidade, MovimentoFidelidade
 from app.models.financeiro import CaixaTurno, MovimentoCaixa, Pagamento
 from app.models.gestao import ContaPagar, Entrega, Entregador, Fornecedor, Reserva
@@ -64,6 +65,8 @@ __all__ = [
     "Etiqueta",
     "FilaEspera",
     "LoteInsumo",
+    "ClienteFiado",
+    "MovimentoFiado",
     "MovimentoVale",
     "PedidoApp",
     "ValePresente",

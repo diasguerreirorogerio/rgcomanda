@@ -37,6 +37,8 @@ METODOS = (
     "vale_presente",
     # Pago no Rappi, 99Food ou aiqfome.
     "app_delivery",
+    # Vendido na conta do cliente; é recebido depois.
+    "fiado",
 )
 STATUS_PAGAMENTO = ("pendente", "pago", "expirado", "estornado", "falhou")
 # estorno: dinheiro devolvido da gaveta por um pagamento de turno já fechado.
