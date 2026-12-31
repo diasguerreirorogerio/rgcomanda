@@ -167,6 +167,10 @@ const sinal = (v: string | null) => (v && Number(v) > 0 ? `+${formatarReais(v)}`
             <td>Total recebido</td>
             <td class="num">{{ formatarReais(turno.resumo.total_recebido) }}</td>
           </tr>
+          <tr v-for="m in turno.resumo.fiado_recebido ?? []" :key="`f${m.metodo}`">
+            <td>Fiado recebido em {{ m.nome }}<small v-if="m.metodo === 'dinheiro'"> (já nos suprimentos)</small></td>
+            <td class="num">{{ formatarReais(m.total) }}</td>
+          </tr>
         </tbody>
       </table>
       <p>
@@ -205,6 +209,10 @@ const sinal = (v: string | null) => (v && Number(v) > 0 ? `+${formatarReais(v)}`
             <td>Total</td>
             <td class="num">{{ formatarReais(relatorio.resumo.total_recebido) }}</td>
           </tr>
+          <tr v-for="m in relatorio.resumo.fiado_recebido ?? []" :key="`f${m.metodo}`">
+            <td>Fiado recebido em {{ m.nome }}<small v-if="m.metodo === 'dinheiro'"> (já nos suprimentos)</small></td>
+            <td class="num">{{ formatarReais(m.total) }}</td>
+          </tr>
           <tr>
             <td>Dinheiro esperado</td>
             <td class="num">{{ formatarReais(relatorio.resumo.dinheiro_esperado) }}</td>
@@ -236,6 +244,9 @@ const sinal = (v: string | null) => (v && Number(v) > 0 ? `+${formatarReais(v)}`
           <span>{{ m.nome }} ({{ m.quantidade }})</span><span>{{ formatarReais(m.total) }}</span>
         </p>
         <p class="i-linha"><strong>Total</strong><strong>{{ formatarReais(relatorio.resumo.total_recebido) }}</strong></p>
+        <p v-for="m in relatorio.resumo.fiado_recebido ?? []" :key="`f${m.metodo}`" class="i-linha">
+          <span>Fiado recebido: {{ m.nome }}</span><span>{{ formatarReais(m.total) }}</span>
+        </p>
         <hr />
         <p class="i-linha"><span>Fundo de troco</span><span>{{ formatarReais(relatorio.resumo.valor_abertura) }}</span></p>
         <p class="i-linha"><span>Suprimentos</span><span>{{ formatarReais(relatorio.resumo.suprimentos) }}</span></p>

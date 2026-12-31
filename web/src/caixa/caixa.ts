@@ -14,6 +14,17 @@ export const METODOS: { id: Metodo; nome: string; icone: string }[] = [
   { id: 'outro', nome: 'Outro', icone: '•' },
 ]
 
+export interface ClienteFiado {
+  id: string
+  nome: string
+  /** Quanto deve. */
+  saldo: string
+  limite: string | null
+  /** Quanto ainda pode comprar; nulo = sem limite. */
+  disponivel: string | null
+  ativo: boolean
+}
+
 export interface ResumoTurno {
   valor_abertura: string
   por_metodo: { metodo: string; nome: string; total: string; quantidade: number }[]
@@ -24,6 +35,8 @@ export interface ResumoTurno {
   estornos_dinheiro?: string
   dinheiro_esperado: string
   estornados: number
+  /** Dívida de fiado paga neste turno (dinheiro já conta como suprimento). */
+  fiado_recebido?: { metodo: string; nome: string; total: string; quantidade: number }[]
   /** Contagem por nota e moeda, se o operador contou assim. */
   cedulas?: { valor: string; quantidade: number }[]
 }

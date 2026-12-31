@@ -220,6 +220,11 @@ export const routes: RouteRecordRaw[] = [
         component: () => import('./admin/GestaoView.vue'),
       },
       {
+        path: 'fiado',
+        name: 'admin-fiado',
+        component: () => import('./admin/FiadoView.vue'),
+      },
+      {
         path: 'vales',
         name: 'admin-vales',
         component: () => import('./admin/ValesView.vue'),

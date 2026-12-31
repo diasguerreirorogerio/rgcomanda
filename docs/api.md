@@ -1258,6 +1258,24 @@ MTE, exigido para quem é obrigado a ter controle eletrônico de ponto.
 - `GET /api/admin/relatorios` traz `preparo` (também em CSV): tempo médio e maior
   tempo dos pedidos em que cada produto saiu.
 
+## Fiado
+
+O cliente cadastrado leva agora e paga depois. A venda é um pagamento com método
+`fiado`: quita a conta e aumenta a dívida, até o limite. Não entra no
+`total_recebido` do turno. O recebimento entra no turno de quem recebe
+(`resumo.fiado_recebido`, por método); em dinheiro, vira suprimento. Estornar o
+pagamento da conta tira o valor da dívida, se o cliente ainda não a pagou.
+
+| Método | Rota | O que faz |
+|---|---|---|
+| GET | `/caixa/fiado` | clientes, dívida e quanto ainda podem comprar |
+| POST | `/caixa/sessoes/{id}/fiado` | `{cliente_id, valor?}` põe a conta no fiado (409 `limite_fiado`, `fiado_bloqueado`) |
+| POST | `/caixa/fiado/{id}/receber` | `{valor, metodo, saldo}`; `saldo` é a dívida mostrada na tela (409 `saldo_mudou`) |
+| GET/POST | `/admin/fiado` | total a receber e clientes; cadastro `{nome, telefone, limite, observacao, ativo}` (`limite` nulo = sem limite) |
+| PUT/DELETE | `/admin/fiado/{id}` | edita; exclui os dados pessoais de quem não deve |
+| POST | `/admin/fiado/{id}/ajuste` | `{saldo, motivo}` corrige a dívida sem mexer no caixa |
+| GET | `/admin/fiado/{id}/movimentos` | extrato |
+
 ## Isolamento entre lojas
 
 1. **Aplicação:** rotas de loja usam a dependência `db_loja`, que pega o

@@ -13,6 +13,7 @@ import { formatarDataHora, formatarHora, formatarReais } from '@/shared/formato'
 import { formatarQuantidade } from '@/cliente/centavos'
 import { porPessoa } from '@/cliente/porPessoa'
 import QrPix from '@/shared/pix/QrPix.vue'
+import FiadoConta from './FiadoConta.vue'
 import EntregaInfo from '@/shared/EntregaInfo.vue'
 import {
   METODOS,
@@ -255,6 +256,10 @@ async function identificarCliente(): Promise<void> {
     telefoneFid.value = ''
     emit('atualizada', c)
   }
+}
+async function recarregarConta(): Promise<void> {
+  const c = await fazer(() => api<Conta>(base.value))
+  if (c) emit('atualizada', c)
 }
 const valeCodigo = ref('')
 const valeValor = ref('')
@@ -539,6 +544,14 @@ const qtd = (q: string, u: 'un' | 'kg') => (u === 'kg' ? formatarQuantidade(q, u
             <button type="submit" :disabled="ocupado">Identificar</button>
           </form>
         </div>
+
+        <FiadoConta
+          v-if="ativa && turnoAberto && Number(conta.pendente) > 0"
+          :key="conta.id"
+          :sessao-id="conta.id"
+          :pendente="conta.pendente"
+          @pago="recarregarConta"
+        />
 
         <form v-if="ativa && Number(conta.pendente) > 0" class="vale" @submit.prevent="pagarComVale">
           <label>
